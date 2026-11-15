@@ -16,7 +16,7 @@ This release does not support BungeeCord. This candidate is not a published rele
 8. View the status and inventory for all networks in Your servers.
 9. On each server, run `pp control enable` in the console to approve plugin changes from the dashboard and proxy.
 10. On each proxy, use `ppv control enable` in the console.
-11. From the proxy, use `/ppv servers`, `/ppv list --server lobby`, or `/ppv install LuckPerms --from modrinth --servers lobby,proxy`.
+11. From the proxy, use `/ppv servers`, `/ppv list --servers all`, or `/ppv install LuckPerms --from modrinth --servers lobby,proxy`.
 12. Inspect `/ppv history`.
 13. Restart affected servers and proxies to apply JAR changes.
 
@@ -29,7 +29,7 @@ On a linked server, run `/pp link` to see the saved link status.
 This status includes the account, network, node ID, role, connection, approval for plugin changes, and restart count.
 
 From a proxy, use `/ppv refresh --servers lobby,proxy` to refresh explicit inventories.
-`--server` is an alias. Without targets, the command never selects every server.
+`--servers all` selects every linked server. `--server` still works. Without targets, the command never selects every server.
 Names refer to servers and proxies in the same network.
 If names are ambiguous, use UUIDs.
 

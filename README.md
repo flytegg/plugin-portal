@@ -74,11 +74,11 @@ Remote plugin changes start disabled.
 On each server, run `pp control enable` in the console to approve plugin changes from the dashboard and proxy.
 On a proxy, use `ppv control enable`.
 
-Use `/pp servers`, `/pp history`, and the plugin commands with `--server` or `--servers`.
+Use `/pp servers`, `/pp history`, and the plugin commands with `--servers`.
 Use `/ppv servers` to see names and UUIDs on Velocity.
-Select targets with `--server` or `--servers`.
+Select targets with `--servers <names>`, or every server with `--servers all`. `/ppv list --servers all` shows each plugin once across the network.
 On the proxy, tab completion also lists the servers in `velocity.toml` that are not linked yet. Link each of them in its own console before you target it.
-Use `/ppv history` or the dashboard to inspect results.
+Results appear in chat when the servers answer. Use `/ppv history` or the dashboard to inspect them later.
 See [commands](COMMANDS.md).
 
 The network skips offline nodes. It does not automatically retry plugin changes.

@@ -351,13 +351,15 @@ The proxy requires a current paid owner entitlement to list the network and send
 
 Commands without a target flag remain local.
 Remote commands require the action permission, `pluginportal.network`, and a proxy linked in the same network.
-Use exact server names or UUIDs.
-If names are duplicates, use UUIDs. Always specify the targets.
+Use exact server names or UUIDs, or `all` for every linked server that is not revoked.
+If names are duplicates, use UUIDs. Always specify the targets; type `all` on its own.
+With `all`, plugin changes go only to servers that allow them, and `update` and `uninstall` skip servers without the plugin.
 
 On a proxy, a server can also use its name from `velocity.toml`.
 The proxy compares addresses: the ports must be equal, and the hosts must be equal or local (`127.0.0.1`, `localhost`, `0.0.0.0`, or empty).
 If more than one server matches, the name does not apply.
-Tab completion for `--server` and `--servers` lists the linked servers, then the `velocity.toml` servers that are not linked.
+Tab completion for `--servers` lists `all`, the linked servers, then the `velocity.toml` servers that are not linked.
+`--server` still works, but help and Tab completion show only `--servers`.
 A server that is not linked cannot be a target. Run `/pp link` in that server's console.
 The proxy never links a server or approves plugin changes on it.
 If this proxy is not linked, tab completion shows `(link this proxy first: /ppv link)`.
@@ -368,20 +370,23 @@ If this proxy is not linked, tab completion shows `(link this proxy first: /ppv 
 | `/pp link` | On a linked server, shows the account, network, node ID, role, connection, last error, approval for plugin changes, and restart count. |
 | `/pp link cancel` | Stops the waiting link request. |
 | `/pp unlink` | Removes the local credential and clears approval for plugin changes. Requires the console. |
-| `/pp servers [--page <number>] [--full]` | Lists linked servers and proxies with their connection status. Run it on the proxy. |
-| `/pp refresh --servers lobby,proxy` | Refreshes inventories on explicit targets. Run it on the proxy. Accepts `--server` as an alias. |
+| `/pp servers [--page <number>] [--full]` | Lists linked servers and proxies with their connection status. Marks servers with changes waiting for a restart as Restart needed. Run it on the proxy. |
+| `/pp refresh --servers lobby,proxy` | Refreshes inventories on explicit targets, or every server with `--servers all`. Run it on the proxy. |
 | `/pp history [operationId] [--page <number>] [--full]` | Shows operations and results for each target. Run it on the proxy. |
-| `/pp list --server lobby` | Shows a remote inventory. |
+| `/pp list --servers lobby` | Shows a remote inventory. |
+| `/pp list --servers all` | Shows each plugin once across the servers: its version, out of sync, updates with an [Update] button, and pending restarts. The console prints a table. |
 | `/pp install LuckPerms --from modrinth --servers lobby,proxy` | Installs a plugin on explicit targets. |
-| `/pp update LuckPerms --server lobby` | Updates one tracked remote plugin. |
-| `/pp uninstall LuckPerms --server lobby` | Removes a tracked remote plugin. Keeps its data. |
+| `/pp update LuckPerms --servers lobby` | Updates one tracked remote plugin. |
+| `/pp update LuckPerms --servers all` | Updates it on every server that has it and allows plugin changes. |
+| `/pp uninstall LuckPerms --servers lobby` | Removes a tracked remote plugin. Keeps its data. |
 | `/pp control [enable\|disable\|status]` | Approves or disables plugin changes from the dashboard and proxy on this target. Requires admin permission and the console. |
 
 On Velocity, use `/ppv`. The server's `/pp` command remains available.
 Remote `list` supports `--page`, `--full`, `--untracked`, `--all`, and `--detailed`.
-Remote commands do not support `--outdated`, `--external`, `--ignoreServerType`, `update --refresh`, or `update --ignoreOutdated`.
-Remote installs and updates support `--ignoreMinecraftVersion`, with or without `--version`.
-Remote results give the same reasons. For a build for another server type, run the install or update in that server's console.
+Remote commands do not support `--outdated`, `--external`, `install --ignoreServerType`, `update --refresh`, or `update --ignoreOutdated`.
+Remote installs and updates support `--ignoreMinecraftVersion`, with or without `--version`. Remote updates support `--ignoreServerType`.
+Remote results give the same reasons. To install a build for another server type, run the install in that server's console. To update to one, add `--ignoreServerType`.
+After an install, update, uninstall, or refresh, each server's result appears in chat once every server has answered. After about a minute without an answer, one line says which servers are still pending, with a [Results] button for `/pp history <id>`.
 For other Minecraft versions, the result says to retry with `--ignoreMinecraftVersion`, or to select **Install anyway** in the dashboard.
 After a remote install or update, the result also gives the Minecraft version warning, the prerelease notice, and one line for each missing dependency.
 A missing dependency names the project and marketplace when the marketplace lists it, for example `Multiverse-Portals needs Multiverse-Core. Install Multiverse-Core from Modrinth.` Otherwise it says to search.
