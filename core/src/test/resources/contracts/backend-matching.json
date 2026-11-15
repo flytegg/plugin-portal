@@ -1,0 +1,56 @@
+{
+  "_comment": "Shared contract: plugin-portal NetworkTargetsTest and plugin-portal-api packages/shared network-backends.test.ts both run this table. Edit it here and copy it byte for byte to plugin-portal-api/packages/shared/src/fixtures/; make check compares the copies.",
+  "parse": [
+    { "address": "127.0.0.1:25566", "expected": { "host": "127.0.0.1", "port": 25566 } },
+    { "address": "Lobby.Example.com:30000", "expected": { "host": "Lobby.Example.com", "port": 30000 } },
+    { "address": "[::1]:25567", "expected": { "host": "::1", "port": 25567 } },
+    { "address": "[::1]", "expected": { "host": "::1", "port": 25565 } },
+    { "address": "survival", "expected": { "host": "survival", "port": 25565 } },
+    { "address": "::1", "expected": { "host": "::1", "port": 25565 } },
+    { "address": " lobby:25566 ", "expected": { "host": "lobby", "port": 25566 } },
+    { "address": "host:0", "expected": null },
+    { "address": "host:65536", "expected": null },
+    { "address": "host:abc", "expected": null },
+    { "address": "host:", "expected": null },
+    { "address": "[::1]:x", "expected": null },
+    { "address": "[::1", "expected": null }
+  ],
+  "match": [
+    {
+      "case": "pairs each entry with exactly one node",
+      "nodes": [
+        { "id": "lobby", "listen": { "host": "", "port": 25566 } },
+        { "id": "survival", "listen": { "host": "10.0.0.5", "port": 25565 } },
+        { "id": "creative", "listen": { "host": "10.0.0.6", "port": 25565 } },
+        { "id": "old-jar" }
+      ],
+      "backends": [
+        { "name": "lobby", "address": "127.0.0.1:25566", "nodeId": "lobby" },
+        { "name": "survival", "address": "10.0.0.5:25565", "nodeId": "survival" },
+        { "name": "case", "address": "10.0.0.6:25565", "nodeId": "creative" },
+        { "name": "minigames", "address": "10.0.0.7:25570" },
+        { "name": "broken", "address": "nonsense:port" }
+      ]
+    },
+    {
+      "case": "loopback and wildcard match on port alone, hosts ignore case",
+      "nodes": [
+        { "id": "wild", "listen": { "host": "0.0.0.0", "port": 25580 } },
+        { "id": "named", "listen": { "host": "paper.lan", "port": 25581 } }
+      ],
+      "backends": [
+        { "name": "a", "address": "10.9.9.9:25580", "nodeId": "wild" },
+        { "name": "b", "address": "PAPER.LAN:25581", "nodeId": "named" },
+        { "name": "c", "address": "other.lan:25581" }
+      ]
+    },
+    {
+      "case": "an address several nodes could be is not matched",
+      "nodes": [
+        { "id": "a", "listen": { "port": 25565 } },
+        { "id": "b", "listen": { "host": "0.0.0.0", "port": 25565 } }
+      ],
+      "backends": [{ "name": "any", "address": "localhost:25565" }]
+    }
+  ]
+}

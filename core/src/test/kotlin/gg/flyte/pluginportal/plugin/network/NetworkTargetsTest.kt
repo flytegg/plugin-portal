@@ -40,28 +40,25 @@ class NetworkTargetsTest {
     }
     private fun proxy(state: JsonObject = network, backends: List<ProxyBackend> = velocityToml) = FakeSource(state = state, backends = backends)
 
-    @Test fun `matching mirrors the API rule`() {
-        fun parse(value: String) = BackendMatch.parse(value)
-        assertEquals(ListenAddress("lobby.internal", 25565), parse("lobby.internal"))
-        assertEquals(ListenAddress("::1", 25570), parse("[::1]:25570"))
-        assertEquals(ListenAddress("::1", 25565), parse("::1"))
-        assertNull(parse("host:"))
-        assertNull(parse("host:70000"))
-        assertNull(parse("[::1"))
-
-        fun match(a: String, b: ListenAddress) = BackendMatch.matches(parse(a)!!, b)
-        assertTrue(match("127.0.0.1:25566", ListenAddress("", 25566)), "loopback matches on port alone")
-        assertTrue(match("10.0.0.5:25566", ListenAddress("0.0.0.0", 25566)), "wildcard matches on port alone")
-        assertTrue(match("LOBBY:25566", ListenAddress("lobby", 25566)), "hosts compare without case")
-        assertFalse(match("10.0.0.5:25566", ListenAddress("10.0.0.6", 25566)))
-        assertFalse(match("127.0.0.1:25566", ListenAddress("", 25567)))
-
-        val twoOnOnePort = listOf(
-            JsonParser.parseString(node(lobbyId, "a", """{"port":25565}""")).asJsonObject,
-            JsonParser.parseString(node(smpId, "b", """{"host":"0.0.0.0","port":25565}""")).asJsonObject,
-        )
-        assertNull(BackendMatch.match(listOf(ProxyBackend("x", "127.0.0.1:25565")), twoOnOnePort).single().second, "ambiguous is no match")
-        assertNull(BackendMatch.match(listOf(ProxyBackend("x", "nonsense:port")), twoOnOnePort).single().second)
+    @Test fun `matching follows the shared contract table`() {
+        val table = JsonParser.parseString(javaClass.getResource("/contracts/backend-matching.json")!!.readText()).asJsonObject
+        for (case in table.getAsJsonArray("parse").map { it.asJsonObject }) {
+            val address = case.get("address").asString
+            val expected = case.get("expected").takeUnless { it.isJsonNull }?.asJsonObject
+            assertEquals(expected?.let { ListenAddress(it.get("host").asString, it.get("port").asInt) }, BackendMatch.parse(address), address)
+        }
+        for (case in table.getAsJsonArray("match").map { it.asJsonObject }) {
+            // The API reads listen from each node's inventory.
+            val nodes = case.getAsJsonArray("nodes").map { node ->
+                JsonObject().apply {
+                    add("id", node.asJsonObject.get("id"))
+                    node.asJsonObject.get("listen")?.let { listen -> add("inventory", JsonObject().apply { add("listen", listen) }) }
+                }
+            }
+            val backends = case.getAsJsonArray("backends").map { it.asJsonObject }
+            val matched = BackendMatch.match(backends.map { ProxyBackend(it.get("name").asString, it.get("address").asString) }, nodes)
+            assertEquals(backends.map { it.get("nodeId")?.asString }, matched.map { it.second?.get("id")?.asString }, case.get("case").asString)
+        }
     }
 
     @Test fun `completion lists linked servers then unlinked velocity entries`() {

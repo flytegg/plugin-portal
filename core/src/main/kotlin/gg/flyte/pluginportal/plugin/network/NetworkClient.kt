@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.runtime.ListenAddress
+import gg.flyte.pluginportal.common.runtime.PluginInventory
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.common.runtime.ProxyBackend
 import gg.flyte.pluginportal.common.types.enums.ServerType
@@ -256,17 +257,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         scheduler.schedule({ if (retryGeneration == generation.get()) connect() }, delay, TimeUnit.SECONDS)
     }
 
-    private fun inventory() = JsonObject().apply {
-        addProperty("platform", platform)
-        addProperty("pluginVersion", runtime.description.version.take(120))
-        addProperty("minecraftVersion", runtime.server.minecraftVersion.take(120))
-        addProperty("remoteControl", Config.allowsRemoteWrites())
-        addProperty("observedAt", System.currentTimeMillis())
-        val snapshot = runtime.inventory.snapshot()
-        addProperty("restartRequired", snapshot.restartRequired)
-        add("plugins", GSON.toJsonTree(snapshot.plugins.take(500).map { it.json() }))
-        addAddresses(this, runtime.listen, runtime.backends)
-    }
+    private fun inventory() = inventory(runtime, platform, Config.allowsRemoteWrites(), System.currentTimeMillis(), runtime.inventory.snapshot())
     private fun publishInventory(target: PortalHttp.TextSocket? = socket) { target?.send(JsonObject().apply { addProperty("v", 1); addProperty("type", "inventory"); add("inventory", inventory()) }.toString()) }
     fun refreshInventory() = publishInventory()
     private fun sendResult(id: String, result: JsonObject) { socket?.send(JsonObject().apply { addProperty("v", 1); addProperty("type", "result"); addProperty("id", id); add("result", result) }.toString()) }
@@ -289,6 +280,18 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
          * Adds `listen` and `backends` within the API's limits; one value over a limit rejects the
          * whole inventory, so entries that do not fit are left out.
          */
+        /** The inventory frame body the API parses with InventorySchema. */
+        internal fun inventory(runtime: PortalRuntime, platform: String, remoteControl: Boolean, observedAt: Long, snapshot: PluginInventory.Snapshot) = JsonObject().apply {
+            addProperty("platform", platform)
+            addProperty("pluginVersion", runtime.description.version.take(120))
+            addProperty("minecraftVersion", runtime.server.minecraftVersion.take(120))
+            addProperty("remoteControl", remoteControl)
+            addProperty("observedAt", observedAt)
+            addProperty("restartRequired", snapshot.restartRequired)
+            add("plugins", GSON.toJsonTree(snapshot.plugins.take(500).map { it.json() }))
+            addAddresses(this, runtime.listen, runtime.backends)
+        }
+
         internal fun addAddresses(inventory: JsonObject, listen: ListenAddress?, backends: List<ProxyBackend>) {
             if (listen != null && listen.port in 1..65535) inventory.add("listen", JsonObject().apply {
                 listen.host.trim().takeIf { it.isNotEmpty() && it.length <= 120 }?.let { addProperty("host", it) }
