@@ -92,8 +92,12 @@ internal class NetworkMessages {
             var row: Component = textPrimary(node.get("name").asString.take(28))
                 .append(textDark("  ${node.get("platform").asString}"))
                 .append(Component.text("  $state", color))
-                .append(textSecondary("  ")).append(identifier(id, actor))
+            val restart = restartPending(node)
+            if (restart != null) row = row.append(Component.text("  Restart needed", YELLOW)
+                .hoverEvent(HoverEvent.showText(textSecondary((listOf("Restart to apply:") + restart.take(8).map { it.take(40) }).joinToString("\n")))))
+            row = row.append(textSecondary("  ")).append(identifier(id, actor))
             if (actor.isConsole) row = row.append(Component.newline()).append(textDark("  Role: ${node.get("role").asString}"))
+                .append(restart?.let { textDark("; restart to apply: ${it.joinToString(", ")}") } ?: Component.empty())
             row
         } }
         sendPagedRows(actor.audience, rows, page, full, commandPath)
@@ -141,6 +145,17 @@ internal class NetworkMessages {
             }
         }
         sendPagedRows(actor.audience, rows, page, full, commandPath)
+    }
+
+    /** Plugins waiting for a restart on [node], from its last inventory; null when none is pending. */
+    private fun restartPending(node: JsonObject): List<String>? {
+        if (node.get("revoked")?.asBoolean == true) return null
+        val inventory = node.getAsJsonObject("inventory")?.takeIf { it.get("restartRequired")?.asBoolean == true } ?: return null
+        val names = inventory.getAsJsonArray("plugins")?.map { it.asJsonObject }
+            ?.filter { it.get("state")?.asString.let { state -> state != null && state != "running" } }
+            ?.map { it.get("name").asString }.orEmpty()
+        // A pending file that matches no plugin still needs a restart.
+        return names.ifEmpty { listOf("pending files") }
     }
 
     private fun operationSummary(operation: JsonObject): Component {
