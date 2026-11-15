@@ -102,6 +102,10 @@ class EntitlementManager(private val plugin: PortalRuntime) {
             if (response.code in 200..299 && parsed?.valid == true) {
                 plugin.logger.info("Premium entitlement verified.")
                 EntitlementState.Valid
+            } else if (response.code == 429 || response.code >= 500) {
+                // An outage is not an answer about the key. Premium stays locked, and the next premium command checks again.
+                plugin.logger.warning("Premium entitlement check failed (HTTP ${response.code}). Premium actions stay locked until the API answers.")
+                EntitlementState.ApiUnavailable("HTTP ${response.code}")
             } else {
                 plugin.logger.warning("Premium entitlement check failed (HTTP ${response.code}). Premium actions will stay locked.")
                 EntitlementState.Invalid(parsed?.message)
