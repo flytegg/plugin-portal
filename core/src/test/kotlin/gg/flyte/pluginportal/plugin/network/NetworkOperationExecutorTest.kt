@@ -1,0 +1,185 @@
+package gg.flyte.pluginportal.plugin.network
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.runtime.PluginDescription
+import gg.flyte.pluginportal.common.runtime.PortalRuntime
+import gg.flyte.pluginportal.common.runtime.ServerDescription
+import gg.flyte.pluginportal.common.types.LocalPlugin
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.types.enums.ServerType
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.util.logging.Logger
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Drives the executor with operations as the relay delivers them. Inventory operations run injected
+ * work, so these tests can observe what was persisted while the work ran; writes are refused before
+ * any plugin action, which the result and the untouched journal show.
+ */
+class NetworkOperationExecutorTest {
+    @TempDir lateinit var root: File
+    private val self = "00000000-0000-4000-8000-000000000001"
+    private val other = "00000000-0000-4000-8000-000000000002"
+    private val results = mutableListOf<Pair<String, JsonObject>>()
+    private var inventoryRuns = 0
+    private var journalDuringRun: JsonObject? = null
+    private lateinit var runtime: PortalRuntime
+    private lateinit var store: NetworkStateStore
+
+    private fun runtime() = object : PortalRuntime() {
+        override val dataFolder = File(root, "plugins/pluginportal")
+        override val logger: Logger = Logger.getAnonymousLogger()
+        override val description = PluginDescription("PluginPortal", "4")
+        override val jarFile = File(root, "plugins/PluginPortal.jar")
+        override val serverTypes = listOf(ServerType.PAPER)
+        override val updateDirectory = File(root, "plugins/update")
+        override val server = ServerDescription("Test", "1", "1", true, emptyList())
+    }
+
+    @BeforeEach fun setUp() {
+        runtime = runtime()
+        Config.init(runtime)
+        store = NetworkStateStore(runtime.dataFolder)
+    }
+
+    @AfterEach fun tearDown() {
+        LocalPluginCache.clear()
+        runtime.close()
+    }
+
+    private fun executor(nodeId: String? = self) = NetworkOperationExecutor(
+        runtime, store, { nodeId }, { false },
+        inventory = {
+            inventoryRuns++
+            journalDuringRun = File(runtime.dataFolder, "network-operations.json").takeIf(File::exists)?.readText()?.let { JsonParser.parseString(it).asJsonObject }
+            JsonObject().apply { addProperty("fixture", true) }
+        },
+        sendResult = { id, result -> results += id to result.deepCopy() },
+        publishInventory = {},
+    )
+
+    private fun operation(
+        id: String = "10000000-0000-4000-8000-000000000001",
+        action: JsonObject = JsonObject().apply { addProperty("kind", "inventory") },
+        targets: List<String> = listOf(self),
+        expiresAt: Long = System.currentTimeMillis() + 60_000,
+        source: String = "dashboard",
+    ) = JsonObject().apply {
+        addProperty("id", id)
+        add("action", action)
+        add("targets", JsonArray().apply { targets.forEach(::add) })
+        addProperty("expiresAt", expiresAt)
+        addProperty("source", source)
+    }
+
+    private fun install(id: String = "LuckPerms", platform: String = "MODRINTH") = JsonObject().apply {
+        addProperty("kind", "install"); addProperty("platform", platform); addProperty("id", id)
+    }
+
+    private fun statuses() = results.map { it.second.get("status").asString }
+    private fun journal() = store.readJournal()
+
+    @Test
+    fun `an operation not targeting this node does nothing`() {
+        executor().execute(operation(targets = listOf(other)), self)
+        executor(nodeId = other).execute(operation(), self) // relinked as another node since it was queued
+        assertEquals(0, inventoryRuns)
+        assertTrue(results.isEmpty())
+        assertEquals(null, journal())
+    }
+
+    @Test
+    fun `the executing reservation is on disk before the work runs`() {
+        executor().execute(operation(), self)
+        val reserved = journalDuringRun!!.getAsJsonObject("10000000-0000-4000-8000-000000000001")
+        assertEquals("executing", reserved.getAsJsonObject("result").get("status").asString)
+        assertEquals(listOf("executing", "succeeded"), statuses())
+        assertEquals("succeeded", journal()!!.getAsJsonObject("10000000-0000-4000-8000-000000000001").getAsJsonObject("result").get("status").asString)
+    }
+
+    @Test
+    fun `a replayed id returns the stored result once and never reruns, and a different action under that id is ignored`() {
+        val executor = executor()
+        executor.execute(operation(), self)
+        results.clear()
+        executor.execute(operation(), self)
+        assertEquals(1, inventoryRuns)
+        assertEquals(listOf("succeeded"), statuses())
+        results.clear()
+        executor.execute(operation(source = "controller"), self)
+        assertEquals(1, inventoryRuns)
+        assertTrue(results.isEmpty())
+    }
+
+    @Test
+    fun `expired and far-future operations are skipped without a reservation`() {
+        val now = System.currentTimeMillis()
+        executor().execute(operation(id = "10000000-0000-4000-8000-000000000001", expiresAt = now - 1), self)
+        executor().execute(operation(id = "10000000-0000-4000-8000-000000000002", expiresAt = now + 3_600_000), self)
+        assertEquals(0, inventoryRuns)
+        assertEquals(listOf("skipped", "skipped"), statuses())
+        assertEquals(null, journal())
+    }
+
+    @Test
+    fun `with remote writes off a plugin change fails and nothing is reserved`() {
+        Config.setRemoteWrites(false)
+        executor().execute(operation(action = install()), self)
+        assertEquals(listOf("failed"), statuses())
+        assertEquals(null, journal())
+        // Inventory reads still work, because they change nothing.
+        executor().execute(operation(id = "10000000-0000-4000-8000-000000000002"), self)
+        assertEquals(1, inventoryRuns)
+    }
+
+    @Test
+    fun `unknown actions and unknown fields are rejected without a reservation`() {
+        Config.setRemoteWrites(true)
+        val shell = JsonObject().apply { addProperty("kind", "shell"); addProperty("platform", "MODRINTH"); addProperty("id", "x") }
+        val url = install().apply { addProperty("url", "https://example.com/evil.jar") }
+        executor().execute(operation(id = "10000000-0000-4000-8000-000000000001", action = shell), self)
+        executor().execute(operation(id = "10000000-0000-4000-8000-000000000002", action = url), self)
+        executor().execute(operation(id = "10000000-0000-4000-8000-000000000003", action = install(platform = "CURSEFORGE")), self)
+        assertTrue(results.isEmpty(), results.toString())
+        assertEquals(null, journal())
+    }
+
+    @Test
+    fun `Plugin Portal itself cannot be managed remotely`() {
+        Config.setRemoteWrites(true)
+        LocalPluginCache.add(LocalPlugin("68813756d1528bfc8a6782f6", "5qkQnnWO", "PluginPortal", "4", MarketplacePlatform.MODRINTH, "", "", 0))
+        executor().execute(operation(action = JsonObject().apply {
+            addProperty("kind", "uninstall"); addProperty("platform", "MODRINTH"); addProperty("id", "5qkQnnWO")
+        }), self)
+        assertEquals(listOf("failed"), statuses())
+        assertEquals(null, journal())
+    }
+
+    @Test
+    fun `an operation still executing at restart loads as unknown`() {
+        val id = "10000000-0000-4000-8000-000000000001"
+        store.saveJournal(JsonObject().apply {
+            add(id, JsonObject().apply {
+                addProperty("action", "{\"kind\":\"inventory\"}:dashboard")
+                addProperty("createdAt", System.currentTimeMillis())
+                add("result", JsonObject().apply { addProperty("status", "executing") })
+            })
+        })
+        val executor = executor()
+        executor.load()
+        assertEquals("unknown", journal()!!.getAsJsonObject(id).getAsJsonObject("result").get("status").asString)
+        // The relay's retry gets the unknown outcome; the interrupted work is not run again.
+        executor.execute(operation(id = id), self)
+        assertEquals(0, inventoryRuns)
+        assertEquals(listOf("unknown"), statuses())
+    }
+}
