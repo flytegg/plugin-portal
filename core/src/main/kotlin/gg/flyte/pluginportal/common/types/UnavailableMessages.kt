@@ -33,8 +33,10 @@ data class InstallChoice(
     /**
      * Network and editor installs return text only, and a proxy and the dashboard show the same text.
      * It names the flag for a proxy and the choice for the dashboard, or the console command.
+     * Remote updates take --ignoreServerType; remote installs do not.
      */
-    fun networkHint(platformId: String, marketplace: MarketplacePlatform): String = when {
+    fun networkHint(platformId: String, marketplace: MarketplacePlatform, update: Boolean = false): String = when {
+        ignoreServerType && update -> "To update it anyway, add --ignoreServerType to the update command. It may not load."
         ignoreServerType -> "To install it anyway, run ${installCommand(platformId, marketplace).removePrefix("/")} in that server's console."
         ignoreMinecraftVersion -> "Retry with --ignoreMinecraftVersion to install it anyway. In the dashboard, pick a version and select Install anyway."
         else -> "Choose the $channel channel to install it."

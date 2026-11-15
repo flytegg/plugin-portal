@@ -189,6 +189,20 @@ class NetworkOperationExecutorTest {
     }
 
     @Test
+    fun `allowing other server types reaches the action only for updates`() {
+        Config.setRemoteWrites(true)
+        val ran = mutableListOf<Pair<String, JsonObject>>()
+        val executor = executor(runAction = { kind, action -> ran += kind to action; PluginActionResponse(true) })
+        executor.execute(operation(id = "10000000-0000-4000-8000-000000000001",
+            action = install().apply { addProperty("kind", "update"); addProperty("ignoreServerType", true) }), self)
+        executor.execute(operation(id = "10000000-0000-4000-8000-000000000002", action = install().apply { addProperty("ignoreServerType", true) }), self)
+        executor.execute(operation(id = "10000000-0000-4000-8000-000000000003",
+            action = install().apply { addProperty("kind", "update"); addProperty("ignoreServerType", "true") }), self)
+        assertEquals(listOf("update" to true), ran.map { (kind, action) -> kind to action.get("ignoreServerType").asBoolean })
+        assertEquals(listOf("executing", "staged"), statuses())
+    }
+
+    @Test
     fun `an operation still executing at restart loads as unknown`() {
         val id = "10000000-0000-4000-8000-000000000001"
         store.saveJournal(JsonObject().apply {

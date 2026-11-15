@@ -54,8 +54,7 @@ class UpdateSubCommand {
     ) {
         if (ServerTargets.requested(actor, server, servers) { selection ->
             require(!ignoreOutdated && !refresh) { "Remote updates do not support --ignoreOutdated or --refresh." }
-            require(!ignoreServerType) { "Remote updates do not support --ignoreServerType. Run the update in that server's console." }
-            ServerTargets.change(actor, selection, "update", name, byId, versionNumber, channel, ignoreMinecraftVersion)
+            ServerTargets.change(actor, selection, "update", name, byId, versionNumber, channel, ignoreMinecraftVersion, ignoreServerType)
         }) return
 
         LocalPluginCache.searchPluginsWithFeedback(

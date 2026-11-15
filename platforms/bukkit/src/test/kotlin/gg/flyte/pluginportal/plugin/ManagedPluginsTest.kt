@@ -150,7 +150,7 @@ class ManagedPluginsTest {
     }
 
     @Test
-    fun `update takes a build for another server type only with --ignoreServerType, and only locally`() {
+    fun `update takes a build for another server type only with --ignoreServerType`() {
         val runtime = currentServerTypePreference()
         val otherType = runtime.withOtherServerTypes().first { it !in runtime }
         publish("Crossover", "1.0")
@@ -165,14 +165,33 @@ class ManagedPluginsTest {
         val offered = Regex("/pp update [^\\n]+").findAll(refusal).single().value.trim()
         assertTrue("--ignoreServerType" in offered, offered)
 
-        api.requests.clear()
-        val remote = text(console("pp update Crossover --ignoreServerType --server lobby"))
-        assertTrue("--ignoreServerType" in remote && "console" in remote, remote)
-        assertFalse(api.requests.any { it.startsWith("/network/operations") }, "a refused remote update must not send an operation")
-
         val updated = text(console(offered.removePrefix("/")))
         assertEquals("2.0", records("Crossover").single().version, updated)
         assertTrue("2.0" in jars("Crossover").values, updated)
+    }
+
+    @Test
+    fun `a remote update takes a build for another server type only when the operation allows it`() {
+        val runtime = currentServerTypePreference()
+        val otherType = runtime.withOtherServerTypes().first { it !in runtime }
+        publish("Crossremote", "1.0")
+        console("pp install Crossremote")
+        TestServer.fixtures.removeIf { it.name == "Crossremote" }
+        catalog("Crossremote", version("Crossremote", "2.0", types = listOf(otherType), released = 2_000_000_000_000))
+        gg.flyte.pluginportal.common.managers.MarketplacePluginCache.refreshPluginById(MarketplacePlatform.MODRINTH, "crossremote")
+        // The node runs what the relay delivers: the action from /pp update --servers.
+        fun action(ignoreServerType: Boolean) = com.google.gson.JsonObject().apply {
+            addProperty("platform", "MODRINTH"); addProperty("id", "crossremote")
+            if (ignoreServerType) addProperty("ignoreServerType", true)
+        }
+        val refused = gg.flyte.pluginportal.common.types.SocketActions().update.run(action(false))
+        assertFalse(refused.success, refused.message)
+        assertTrue("--ignoreServerType" in refused.message!!, refused.message)
+        assertEquals("1.0", records("Crossremote").single().version)
+
+        val updated = gg.flyte.pluginportal.common.types.SocketActions().update.run(action(true))
+        assertTrue(updated.success, updated.message)
+        assertEquals("2.0", records("Crossremote").single().version)
     }
 
     @Test

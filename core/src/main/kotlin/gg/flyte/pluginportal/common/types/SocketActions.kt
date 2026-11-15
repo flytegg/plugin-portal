@@ -126,7 +126,8 @@ class SocketActions {
             ?: return@SocketAction PluginActionResponse(false, "Plugin not found on this marketplace")
         val versionNumber = data.get("version")?.asString?.takeIf { it.isNotBlank() }
         val channel = data.get("channel")?.asString?.takeIf { it.isNotBlank() } ?: localPlugin.preferredChannel
-        val types = currentServerTypePreference()
+        val ignoreServerType = data.get("ignoreServerType")?.asBoolean == true
+        val types = currentServerTypePreference().let { if (ignoreServerType) it.withOtherServerTypes() else it }
         val actualMinecraft = currentMinecraftVersion()
         val ignoreMinecraft = data.get("ignoreMinecraftVersion")?.asBoolean == true
         val minecraft = if (ignoreMinecraft) null else actualMinecraft
@@ -137,14 +138,14 @@ class SocketActions {
                 is ExactVersionSelection.Ambiguous -> return@SocketAction PluginActionResponse(false, "Version is ambiguous; select a channel")
                 ExactVersionSelection.NotFound -> return@SocketAction PluginActionResponse(false, (fetched ?: platformPlugin.versions).exactVersionFailure(versionNumber, channel, types, actualMinecraft))
             }
-        } else if (data.has("channel") || ignoreMinecraft) {
+        } else if (data.has("channel") || ignoreMinecraft || ignoreServerType) {
             when (val selection = platformPlugin.selectNewestCompatibleVersion(channel, types, minecraft) { API.getPluginVersions(platformPlugin.platformWithId)?.toList() }) {
                 is VersionSelection.Found -> selection.version
-                is VersionSelection.Refused -> return@SocketAction refusal(remote.name, platformPlugin, selection.reason, types, minecraft)
+                is VersionSelection.Refused -> return@SocketAction refusal(remote.name, platformPlugin, selection.reason, types, minecraft, update = true)
             }
         } else localPlugin.targetUpdateVersion(remote)
             ?: return@SocketAction localPlugin.whyNoCompatibleUpdate(remote)
-                ?.let { reason -> refusal(remote.name, platformPlugin, reason, types, minecraft) }
+                ?.let { reason -> refusal(remote.name, platformPlugin, reason, types, minecraft, update = true) }
             ?: PluginActionResponse(true, "Plugin is already up to date")
         if (localPlugin.matchesVersion(selected)) return@SocketAction PluginActionResponse(true, "Plugin is already up to date")
             
@@ -223,10 +224,10 @@ class SocketActions {
 }
 
 /** Remote results are text: the reason, then the dashboard choice or console command that would install it. */
-private fun refusal(pluginName: String, platformPlugin: PlatformPlugin, reason: Unavailable, serverTypes: List<gg.flyte.pluginportal.common.types.enums.ServerType>, minecraftVersion: String?) =
+private fun refusal(pluginName: String, platformPlugin: PlatformPlugin, reason: Unavailable, serverTypes: List<gg.flyte.pluginportal.common.types.enums.ServerType>, minecraftVersion: String?, update: Boolean = false) =
     PluginActionResponse(false, listOfNotNull(
         reason.describe(pluginName, serverTypes, minecraftVersion),
-        reason.choice?.networkHint(platformPlugin.platformId, platformPlugin.platform),
+        reason.choice?.networkHint(platformPlugin.platformId, platformPlugin.platform, update),
     ).joinToString(" "))
 
 /**
