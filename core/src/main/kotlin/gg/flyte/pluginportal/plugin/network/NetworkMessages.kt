@@ -33,7 +33,7 @@ internal class NetworkMessages {
             var message: Component = status(Status.INFO, "Open ")
                 .append(textPrimary(pending.verificationUrl).hyperlink().clickEvent(ClickEvent.openUrl(pending.verificationUrl)))
                 .append(textSecondary(" and approve this server. Code: "))
-                .append(textPrimary(pending.userCode).bold())
+                .append(textPrimary(pending.userCode))
                 .append(textSecondary(". Expires in $minutes ${if (minutes == 1L) "minute" else "minutes"}."))
             if (waiting && name != null) message = message.append(Component.newline())
                 .append(textDark("This request was already waiting; change the name on the website."))

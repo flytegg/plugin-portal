@@ -110,7 +110,7 @@ class EditorSubCommand {
 
         audience.sendMessage(
             status(Status.SUCCESS, "Plugin Portal Editor ready! ").append(
-                text("[Open Editor]").colorPrimary().bold().clickEvent(ClickEvent.openUrl(editorURL))
+                text("[Open Editor]").colorPrimary().clickEvent(ClickEvent.openUrl(editorURL))
             ).boxed()
         )
     }
@@ -219,7 +219,7 @@ class EditorSubCommand {
         } else {
             audience.sendMessage(
                 status(Status.SUCCESS, "Current Editor URL: ").append(
-                    text("[Open Editor]").colorPrimary().bold().clickEvent(ClickEvent.openUrl(currentURL))
+                    text("[Open Editor]").colorPrimary().clickEvent(ClickEvent.openUrl(currentURL))
                 ).boxed()
             )
         }

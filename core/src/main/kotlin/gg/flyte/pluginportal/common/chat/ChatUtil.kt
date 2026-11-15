@@ -39,7 +39,9 @@ fun Component.boxed(): Component = Component.empty()
     .append(endLine())
 
 
-fun status(status: Status, text: String): TextComponent = text("[${status.name}]: ", status.color)
+/** Tag and text are siblings under an unstyled parent, so the tag's colour never leaks into the message. */
+fun status(status: Status, text: String): TextComponent = Component.empty()
+    .append(text("[${status.name}]: ", status.color))
     .append(text(text, GRAY))
 
 fun textPrimary(text: String) = text(text).colorPrimary()

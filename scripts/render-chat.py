@@ -811,6 +811,21 @@ def render_interactions(font, sprites, items, width, scale):
     return parts
 
 
+def bold_leaks(component, path="message"):
+    """Bold set on a component with children makes all of them bold. Bold belongs on leaf text only."""
+    if isinstance(component, str) or not isinstance(component, dict):
+        return []
+    children = component.get("extra", [])
+    found = [path] if component.get("bold") and children else []
+    for i, child in enumerate(children):
+        found += bold_leaks(child, f"{path}.extra[{i}]")
+    hover = component.get("hover_event") or component.get("hoverEvent") or {}
+    value = hover.get("value") or hover.get("contents")
+    if isinstance(value, (dict, list)):
+        found += bold_leaks(value if isinstance(value, dict) else {"extra": value}, f"{path}.hover")
+    return found
+
+
 def render_scenario(font, sprites, scenario):
     messages = scenario["messages"]
     console = scenario["sender"] == "console"
@@ -873,14 +888,20 @@ def main():
     out = folder / "png"
     out.mkdir(exist_ok=True)
     entries = []
+    leaks = []
     for item in json.loads(index_file.read_text())["scenarios"]:
         scenario = json.loads((folder / f"{item['id']}.json").read_text())
+        for i, message in enumerate(scenario["messages"]):
+            leaks += [f"{scenario['id']}: {where}" for where in bold_leaks(message, f"message[{i}]")]
         page, thumb = render_scenario(font, sprites, scenario)
         page.save(out / f"{scenario['id']}.png")
         entries.append((scenario, thumb))
         print(f"{out.relative_to(ROOT) if out.is_relative_to(ROOT) else out}/{scenario['id']}.png")
     contact_sheet(font, entries, out)
     print(f"{len(entries)} scenarios rendered; contact sheet: {out / 'index.png'}")
+    if leaks:
+        print("Bold set on components with children (their children inherit it):", *leaks, sep="\n  ")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -19,13 +19,13 @@ class DumpSubCommand {
         Paste.dump().let { url ->
             audience.sendMessage(
                 status(Status.SUCCESS, "Dumped log to")
-                    .appendSecondary(" $url.").clickEvent(ClickEvent.openUrl(url))
+                    .append(textSecondary(" $url").clickEvent(ClickEvent.openUrl(url)))
+                    .appendSecondary(".")
                     .appendSecondary(" Join our ")
                     .append(
                         Component.text("Discord")
                             .clickEvent(ClickEvent.openUrl("https://flyte.gg/discord"))
                             .color(TextColor.fromHexString("#5865F2"))
-                            .bold()
                     )
                     .appendSecondary(" for support")
                     .boxed()

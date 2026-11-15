@@ -146,7 +146,7 @@ class UpgradeSubCommand {
             // Version header with arrow
             message = message.append(text("  ", DARK_GRAY))
             message = message.append(text("→ ", GOLD))
-            message = message.append(text(version.version, WHITE, TextDecoration.BOLD))
+            message = message.append(text(version.version, WHITE))
             message = message.append(text(" (", DARK_GRAY))
             message = message.append(text(version.channel.uppercase(), getChannelColor(version.channel)))
             message = message.append(text(")", DARK_GRAY))
@@ -175,7 +175,7 @@ class UpgradeSubCommand {
                 centerComponentLine(
                     Component.empty()
                         .append(text("To upgrade, run: ", GRAY))
-                        .append(text(upgradeCommand, GREEN, TextDecoration.BOLD))
+                        .append(text(upgradeCommand, GREEN))
                 )
             )
         } else {
@@ -208,7 +208,7 @@ class UpgradeSubCommand {
                 .append(startLine())
                 .append(text("[PluginPortal] ", DARK_GRAY))
                 .append(text("Starting upgrade to ", GRAY))
-                .append(text(versionString, AQUA, TextDecoration.BOLD))
+                .append(text(versionString, AQUA))
                 .append(text("...", GRAY))
                 .append(Component.newline())
                 .append(endLine())
@@ -257,7 +257,7 @@ class UpgradeSubCommand {
         audience.sendMessage(
             Component.empty()
                 .append(startLine())
-                .append(text("[SUCCESS] ", GREEN, TextDecoration.BOLD))
+                .append(text("[SUCCESS] ", GREEN))
                 .append(text("Plugin Portal has been upgraded to ", GRAY))
                 .append(text(versionString, AQUA))
                 .append(Component.newline())
