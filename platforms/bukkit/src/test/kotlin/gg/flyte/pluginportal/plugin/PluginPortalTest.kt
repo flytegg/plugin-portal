@@ -216,6 +216,19 @@ class PluginPortalTest {
     }
 
     @Test
+    fun `install offers flags once the plugin name is given`() {
+        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
+        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
+
+        val afterName = complete("pp install LuckPerms ")
+        assertTrue(afterName.containsAll(listOf("MODRINTH", "--servers", "--version")), afterName.toString())
+        assertEquals(listOf("--server", "--servers"), complete("pp install LuckPerms --ser").sorted())
+        assertFalse(complete("pp install LuckPerms --servers lobby ").contains("--servers"))
+        assertTrue(complete("pp install LuckPerms --version 1.0 ").contains("--servers"))
+        assertFalse(complete("pp install ").any { it.startsWith("--") }, "the name is still required")
+    }
+
+    @Test
     fun `marketplace choices page with the command that listed them`() {
         val plugins = (1..10).map { number ->
             val entry = ModrinthPlatformEntry(
