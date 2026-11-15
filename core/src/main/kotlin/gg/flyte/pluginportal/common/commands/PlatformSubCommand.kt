@@ -100,7 +100,7 @@ class PlatformSubCommand {
                 marketplacePlatform = targetPlatform,
                 audience = audience,
                 version = targetVersion,
-                preferredChannel = localPlugin.preferredChannel ?: targetVersion.releaseChannel,
+                preferredChannel = localPlugin.preferredChannel,
                 excludedFromUpdates = localPlugin.excludedFromUpdates,
             ) ?: return audience.sendFailure("Failed to switch ${localPlugin.name} to ${targetPlatform.name}.")
 

@@ -54,7 +54,9 @@ data class LocalPlugin(
         includeCurrent: Boolean = false,
         fetchVersions: () -> List<Version>?,
     ): Version? {
+        // Without a saved channel, a cached prerelease may hide a stable build beyond the slice.
         val cachedTarget = platformPlugin.newestCompatibleVersion(preferredChannel, serverTypes, minecraftVersion)
+            ?.takeIf { preferredChannel != null || it.isStable }
 
         if (
             cachedTarget != null
@@ -79,7 +81,26 @@ data class LocalPlugin(
     private fun isNewerThanInstalled(target: Version): Boolean {
         if (matchesVersion(target)) return false
         val comparison = compareCoreVersions(target.versionNumber, version)
+        if (comparison == 0) return comparePrereleaseTags(target.versionNumber, version) > 0
         return comparison == null || comparison > 0
+    }
+
+    /** Same core version: a stable build is newer than its prereleases, and beta.4 is newer than beta.3. */
+    private fun comparePrereleaseTags(left: String, right: String): Int {
+        fun tag(value: String) = value.substringBefore('+').substringAfter('-', "").lowercase()
+            .split('-').filter { it.isNotBlank() && it !in serverTypeTokens }
+            .flatMap { it.split('.') }.filter(String::isNotBlank)
+        val leftTag = tag(left)
+        val rightTag = tag(right)
+        if (leftTag.isEmpty() || rightTag.isEmpty()) return rightTag.isNotEmpty().compareTo(leftTag.isNotEmpty())
+        leftTag.zip(rightTag).forEach { (a, b) ->
+            val diff = when {
+                a.toLongOrNull() != null && b.toLongOrNull() != null -> a.toLong().compareTo(b.toLong())
+                else -> a.compareTo(b)
+            }
+            if (diff != 0) return diff
+        }
+        return leftTag.size.compareTo(rightTag.size)
     }
 
     private fun comparableVersionParts(version: String): List<Int> {

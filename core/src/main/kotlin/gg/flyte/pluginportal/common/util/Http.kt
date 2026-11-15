@@ -124,7 +124,7 @@ fun Plugin.download(
         sha256 = HashType.SHA256.hash(file),
         sha512 = HashType.SHA512.hash(file),
         installedAt = System.currentTimeMillis(),
-        preferredChannel = preferredChannel ?: version.releaseChannel,
+        preferredChannel = preferredChannel,
         excludedFromUpdates = excludedFromUpdates,
     )
 

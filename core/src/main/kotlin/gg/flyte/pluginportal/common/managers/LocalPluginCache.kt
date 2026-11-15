@@ -185,7 +185,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             marketplacePlatform = platform,
             audience = null,
             version = targetVersion,
-            preferredChannel = preferredChannelOverride ?: preferredChannel ?: targetVersion.releaseChannel,
+            preferredChannel = preferredChannelOverride ?: preferredChannel,
             excludedFromUpdates = excludedFromUpdatesOverride,
             onFailure = { failure = it },
         )

@@ -225,7 +225,6 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
             platform,
             audience,
             version = latestVersion,
-            preferredChannel = latestVersion.releaseChannel,
         )
         return if (newPlugin != null) {
             PortalLogger.log(audience, PortalLogger.Action.INSTALL, targetMessage)

@@ -69,7 +69,7 @@ class StandardMarketplaceAdapter : DownloadAdapter {
                     sha256 = HashType.SHA256.hash(downloaded),
                     sha512 = HashType.SHA512.hash(downloaded),
                     installedAt = System.currentTimeMillis(),
-                    preferredChannel = request.versionFilter ?: version.releaseChannel,
+                    preferredChannel = request.versionFilter,
                 )
                 
                 return DownloadResult(true, downloaded, localPlugin = localPlugin)

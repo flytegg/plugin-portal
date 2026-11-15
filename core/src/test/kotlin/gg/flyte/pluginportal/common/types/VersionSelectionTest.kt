@@ -61,12 +61,20 @@ class VersionSelectionTest {
     }
 
     @Test
-    fun `full lookup with incompatible stable does not resurrect cached alpha`() {
+    fun `full lookup with only an incompatible stable picks the compatible prerelease`() {
         val alpha = cachedAlpha()
         val selected = platformEntry(listOf(alpha)).newestCompatibleVersionWithFallback(null, listOf(ServerType.PAPER), "1.21.4") {
             listOf(alpha, version("2.0", "2026-06-02T00:00:00Z", ServerType.PAPER, minecraftVersions = listOf("1.20.6")))
         }
-        assertNull(selected)
+        assertEquals(alpha, selected)
+    }
+
+    @Test
+    fun `cached beta does not hide an older stable beyond the slice`() {
+        val beta = version("3.0-beta.1", "2026-06-03T00:00:00Z", ServerType.PAPER, channel = "beta", minecraftVersions = listOf("1.21.4"))
+        val stable = version("2.0", "2026-06-01T00:00:00Z", ServerType.PAPER, minecraftVersions = listOf("1.21.4"))
+        assertEquals(stable, platformEntry(listOf(beta)).newestCompatibleVersionWithFallback(null, listOf(ServerType.PAPER), "1.21.4") { listOf(beta, stable) })
+        assertEquals(beta, platformEntry(listOf(beta)).newestCompatibleVersionWithFallback(null, listOf(ServerType.PAPER), "1.21.4") { listOf(beta) })
     }
 
     @Test
@@ -76,10 +84,12 @@ class VersionSelectionTest {
     }
 
     @Test
-    fun `prerelease only project is refused by default and offered as an explicit channel`() {
+    fun `prerelease only project installs its prerelease by default and is refused on the release channel`() {
         val alpha = cachedAlpha()
         val selection = platformEntry(listOf(alpha)).selectNewestCompatibleVersion(null, listOf(ServerType.PAPER), "1.21.4") { listOf(alpha) }
-        assertEquals(VersionSelection.Refused(Unavailable.Prerelease(alpha)), selection)
+        assertEquals(VersionSelection.Found(alpha), selection)
+        val release = platformEntry(listOf(alpha)).selectNewestCompatibleVersion("release", listOf(ServerType.PAPER), "1.21.4") { listOf(alpha) }
+        assertEquals(VersionSelection.Refused(Unavailable.EmptyChannel("release")), release)
         assertEquals(alpha, platformEntry(listOf(alpha)).newestCompatibleVersionWithFallback("alpha", listOf(ServerType.PAPER), "1.21.4") { listOf(alpha) })
     }
 
@@ -157,15 +167,59 @@ class VersionSelectionTest {
     }
 
     @Test
-    fun `does not silently cross to alpha when stable versions are incompatible`() {
+    fun `falls back to a prerelease only when no stable build fits`() {
         val versions = listOf(
             version("2.0.0-alpha", "2026-06-02T00:00:00Z", ServerType.PAPER, channel = "alpha", minecraftVersions = listOf("1.21.4")),
             version("1.9.0", "2026-06-01T00:00:00Z", ServerType.PAPER, minecraftVersions = listOf("1.20.6")),
         )
 
-        val selected = versions.newestCompatibleVersion(null, listOf(ServerType.PAPER), "1.21.4")
+        assertEquals("2.0.0-alpha", versions.newestCompatibleVersion(null, listOf(ServerType.PAPER), "1.21.4")?.versionNumber)
+        assertEquals("1.9.0", versions.newestCompatibleVersion(null, listOf(ServerType.PAPER), "1.20.6")?.versionNumber)
+        assertNull(versions.newestCompatibleVersion("release", listOf(ServerType.PAPER), "1.21.4"))
+    }
 
-        assertNull(selected)
+    @Test
+    fun `default fallback prefers a beta over a newer alpha`() {
+        val versions = listOf(
+            version("3.0-alpha", "2026-06-03T00:00:00Z", ServerType.PAPER, channel = "alpha"),
+            version("2.0-beta.2", "2026-06-02T00:00:00Z", ServerType.PAPER, channel = "beta"),
+            version("2.0-beta.1", "2026-06-01T00:00:00Z", ServerType.PAPER, channel = "beta"),
+        )
+
+        assertEquals("2.0-beta.2", versions.newestCompatibleVersion(null, listOf(ServerType.PAPER))?.versionNumber)
+        assertEquals("3.0-alpha", versions.newestCompatibleVersion("alpha", listOf(ServerType.PAPER))?.versionNumber)
+    }
+
+    @Test
+    fun `a default-channel beta updates to a newer beta, then to a stable release`() {
+        val local = installedPlugin().copy(version = "2.1.0-beta.3")
+        val beta3 = version("2.1.0-beta.3", "2026-06-01T00:00:00Z", ServerType.PAPER, channel = "beta")
+        val beta4 = version("2.1.0-beta.4", "2026-06-02T00:00:00Z", ServerType.PAPER, channel = "beta")
+        val stable = version("2.1.0", "2026-06-03T00:00:00Z", ServerType.PAPER)
+
+        assertNull(local.targetUpdateVersion(platformEntry(listOf(beta3)), listOf(ServerType.PAPER), null) { listOf(beta3) })
+        assertEquals(beta4, local.targetUpdateVersion(platformEntry(listOf(beta4, beta3)), listOf(ServerType.PAPER), null) { listOf(beta4, beta3) })
+        assertEquals(stable, local.targetUpdateVersion(platformEntry(listOf(stable, beta4, beta3)), listOf(ServerType.PAPER), null) { listOf(stable, beta4, beta3) })
+    }
+
+    @Test
+    fun `a stable install does not update to a newer beta while a stable release fits`() {
+        val local = installedPlugin().copy(version = "2.0")
+        val stable = version("2.0", "2026-06-01T00:00:00Z", ServerType.PAPER)
+        val beta = version("2.1-beta.1", "2026-06-02T00:00:00Z", ServerType.PAPER, channel = "beta")
+        val newerStable = version("2.0.1", "2026-06-03T00:00:00Z", ServerType.PAPER)
+
+        assertNull(local.targetUpdateVersion(platformEntry(listOf(beta, stable)), listOf(ServerType.PAPER), null) { listOf(beta, stable) })
+        assertEquals(newerStable, local.targetUpdateVersion(platformEntry(listOf(newerStable, beta, stable)), listOf(ServerType.PAPER), null) { listOf(newerStable, beta, stable) })
+    }
+
+    @Test
+    fun `an explicit beta channel stays on beta`() {
+        val local = installedPlugin().copy(version = "2.1.0-beta.3", preferredChannel = "beta")
+        val beta3 = version("2.1.0-beta.3", "2026-06-01T00:00:00Z", ServerType.PAPER, channel = "beta")
+        val stable = version("2.1.0", "2026-06-03T00:00:00Z", ServerType.PAPER)
+
+        assertNull(local.targetUpdateVersion(platformEntry(listOf(stable, beta3)), listOf(ServerType.PAPER), null) { listOf(stable, beta3) })
     }
 
     @Test

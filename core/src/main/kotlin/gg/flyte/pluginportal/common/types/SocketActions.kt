@@ -68,7 +68,7 @@ class SocketActions {
             marketplacePlatform = marketplacePlatform,
             audience = Audience.empty(),
             version = version,
-            preferredChannel = channel ?: version.releaseChannel,
+            preferredChannel = if (versionNumber != null) version.releaseChannel else channel,
             excludedFromUpdates = versionNumber != null,
             onFailure = { failure = it },
         )
@@ -199,7 +199,7 @@ class SocketActions {
             marketplacePlatform = targetPlatform,
             audience = Audience.empty(),
             version = version,
-            preferredChannel = localPlugin.preferredChannel ?: version.releaseChannel,
+            preferredChannel = localPlugin.preferredChannel,
             excludedFromUpdates = localPlugin.excludedFromUpdates,
             onFailure = { failure = it },
         ) ?: return@SocketAction PluginActionResponse(false, failure?.let { "Platform switch failed: $it" } ?: "Platform switch failed")

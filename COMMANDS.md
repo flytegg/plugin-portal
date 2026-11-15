@@ -101,14 +101,17 @@ Plugin Portal installs the newest release that has a build for the server softwa
 If that release has separate files, such as a Paper file and a Bukkit file, it picks the file for your server type.
 Folia only gets builds marked for Folia. Folia does not load other plugins.
 
-Without a channel, Plugin Portal installs only release builds. Builds without a channel count as releases.
-Plugin Portal never installs a prerelease, a build for another server type, or a build for another Minecraft version on its own.
+Without a channel, Plugin Portal installs the newest compatible release. Builds without a channel count as releases.
+If no release is compatible, it installs the newest compatible beta, or else alpha, and says so.
+Updates follow the same rule: a plugin on a release stays on releases, and a beta installed this way updates to a newer beta or to a release.
+`--channel <channel>` installs only from that channel, and updates stay on it.
+Plugin Portal never installs a build for another server type or another Minecraft version on its own.
 If no build qualifies, the message gives the reason and the command for the alternative.
 Click the command to fill it in. The console shows it as text.
 
 | Reason | Alternative |
 | --- | --- |
-| Only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> --from modrinth --channel beta --byId`. |
+| `--channel release` was given, but only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> --from modrinth --channel beta --byId`. |
 | Only a build for another server type is compatible, such as a Paper-only build on Spigot. | Add `--ignoreServerType`. The build may not load. |
 | The builds support only other Minecraft versions. The message lists them. | Add `--version <version> --ignoreMinecraftVersion` to install that exact version. |
 

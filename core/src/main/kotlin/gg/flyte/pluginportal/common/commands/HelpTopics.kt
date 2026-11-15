@@ -49,7 +49,7 @@ private fun server(action: String, note: String? = null) =
     HelpOption("--server", "<name>", "$action a remote server", note ?: "Name or UUID. On a proxy, velocity.toml names work too.", advanced = true)
 private fun servers(action: String) =
     HelpOption("--servers", "<names>", "$action several servers", "Comma-separated names or UUIDs. On a proxy, velocity.toml names work too.", advanced = true)
-private val channel = HelpOption("--channel", "<channel>", "Allow beta or alpha builds", "Channels: release, beta or alpha. Without --channel only release builds install.")
+private val channel = HelpOption("--channel", "<channel>", "Allow beta or alpha builds", "Channels: release, beta or alpha. Without --channel the newest release installs, or a beta if no release fits.")
 private val savedChannel = HelpOption("--channel", "<channel>", "Save a channel for updates", "Channels: release, beta or alpha.")
 
 /** Every help topic, in overview order within [helpPages]. */

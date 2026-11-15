@@ -24,6 +24,7 @@ import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.types.VersionSelection
 import gg.flyte.pluginportal.common.types.choice
 import gg.flyte.pluginportal.common.types.describe
+import gg.flyte.pluginportal.common.types.prereleaseNotice
 import gg.flyte.pluginportal.common.types.exactCompatibleVersionWithFallback
 import gg.flyte.pluginportal.common.types.selectNewestCompatibleVersion
 import gg.flyte.pluginportal.common.types.whyUnavailable
@@ -154,7 +155,7 @@ class InstallSubCommand {
                         marketplacePlatform = targetPlatform.platform,
                         audience = audience,
                         version = targetVersion,
-                        preferredChannel = if (exactVersionNumber != null) targetVersion.releaseChannel else targetChannel ?: targetVersion.releaseChannel,
+                        preferredChannel = if (exactVersionNumber != null) targetVersion.releaseChannel else targetChannel,
                         excludedFromUpdates = exactVersionNumber != null,
                     )
 
@@ -162,6 +163,7 @@ class InstallSubCommand {
                     
                     if (newPlugin != null) {
                         audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.platform))
+                        if (targetChannel == null && exactVersionNumber == null) targetVersion.prereleaseNotice(plugin.name)?.let(audience::sendInfo)
                         if (exactVersionNumber != null) audience.sendInfo("${plugin.name} is excluded from updateAll because you installed a specific version.")
                     }
                 }

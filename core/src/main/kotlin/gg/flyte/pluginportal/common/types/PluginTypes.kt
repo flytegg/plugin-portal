@@ -150,18 +150,30 @@ private fun List<Version>.bestCompatibleVersion(serverTypePreference: List<Serve
     )
 }
 
-private val serverTypeTokens = ServerType.values().map { it.name.lowercase() }.toSet() + "bungee"
+internal val serverTypeTokens = ServerType.values().map { it.name.lowercase() }.toSet() + "bungee"
 
 /** One release can ship per-server files such as `2.8.0-paper` and `2.8.0-bukkit`. */
 internal val Version.releaseKey: String
     get() = versionNumber.lowercase().split('-', '+', '_').filterNot { it in serverTypeTokens }.joinToString("-")
 
-/** Without a channel, only stable builds qualify; prereleases are an explicit choice (see [whyUnavailable]). */
-fun List<Version>.newestCompatibleVersion(channel: String?, serverTypePreference: List<ServerType>, minecraftVersion: String? = null): Version? =
-    mapNotNull { version -> version.forRuntime(serverTypePreference) }
-        .filter { version -> version.inChannel(channel) }
-        .preferMinecraftVersion(minecraftVersion)
-        .bestCompatibleVersion(serverTypePreference)
+/**
+ * With a channel, only that channel qualifies. Without one, the newest compatible stable build wins;
+ * when no stable build fits, the newest compatible beta, then any other prerelease.
+ */
+fun List<Version>.newestCompatibleVersion(channel: String?, serverTypePreference: List<ServerType>, minecraftVersion: String? = null): Version? {
+    val runtime = mapNotNull { version -> version.forRuntime(serverTypePreference) }
+    val tiers = if (channel != null) listOf(runtime.filter { version -> version.releaseChannel.equals(channel, ignoreCase = true) })
+    else runtime.groupBy { version -> version.defaultTier }.toSortedMap().values
+    return tiers.firstNotNullOfOrNull { tier -> tier.preferMinecraftVersion(minecraftVersion).bestCompatibleVersion(serverTypePreference) }
+}
+
+/** The default order without a channel: stable, beta, then other prereleases. */
+private val Version.defaultTier: Int
+    get() = when {
+        isStable -> 0
+        releaseChannel.equals("beta", ignoreCase = true) -> 1
+        else -> 2
+    }
 
 /** Channels, lowercase, in which [newestCompatibleVersion] finds a build for this server: release, beta, alpha, then others. */
 fun List<Version>.compatibleChannels(serverTypePreference: List<ServerType>, minecraftVersion: String? = null): List<String> =
@@ -174,7 +186,7 @@ fun List<Version>.compatibleChannels(serverTypePreference: List<ServerType>, min
 val knownChannels = listOf("release", "beta", "alpha")
 
 private fun Version.inChannel(channel: String?): Boolean =
-    if (channel == null) isStable else releaseChannel.equals(channel, ignoreCase = true)
+    channel == null || releaseChannel.equals(channel, ignoreCase = true)
 
 fun PlatformPlugin.newestCompatibleVersionWithFallback(
     channel: String?,
@@ -182,7 +194,10 @@ fun PlatformPlugin.newestCompatibleVersionWithFallback(
     minecraftVersion: String? = null,
     fetchVersions: () -> List<Version>?
 ): Version? {
+    // The cached slice is partial: a prerelease from it is final only when a channel was asked for,
+    // since an older stable build may sit beyond the slice.
     val cached = newestCompatibleVersion(channel, serverTypePreference, minecraftVersion)
+        ?.takeIf { channel != null || it.isStable }
     if (cached != null && cached.isSpecificMatch(serverTypePreference, minecraftVersion)) return cached
 
     // A successful lookup with no match is authoritative, not a reason to reuse the slice.
@@ -236,10 +251,8 @@ fun List<Version>.whyUnavailable(
     val candidates = if (versionNumber == null) this else filter { it.versionNumber == versionNumber }
     if (versionNumber != null && candidates.isEmpty()) return Unavailable.VersionNotFound(versionNumber)
     if (channel != null && candidates.none { it.releaseChannel.equals(channel, ignoreCase = true) }) return Unavailable.EmptyChannel(channel)
-    // An exact version ignores the stable default, so only the channel narrows it.
-    val selectable: (Version) -> Boolean = { version ->
-        if (versionNumber != null) channel == null || version.releaseChannel.equals(channel, ignoreCase = true) else version.inChannel(channel)
-    }
+    // Without a channel any build may install, so only an explicit channel narrows the alternatives.
+    val selectable: (Version) -> Boolean = { version -> version.inChannel(channel) }
     val runtime = candidates.mapNotNull { it.forRuntime(serverTypes) }
 
     if (versionNumber == null && (channel == null || isStableChannel(channel))) {

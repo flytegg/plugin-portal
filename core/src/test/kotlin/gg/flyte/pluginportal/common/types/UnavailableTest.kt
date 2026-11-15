@@ -19,12 +19,12 @@ class UnavailableTest {
     private val velocity = listOf(ServerType.VELOCITY)
 
     @Test
-    fun `a compatible beta is offered when stable builds only fit other minecraft versions`() {
+    fun `a compatible beta is offered when the release channel only fits other minecraft versions`() {
         val beta = version("1.0.1", "2026-10-01T00:00:00Z", ServerType.PAPER, channel = "beta", mc = listOf("1.21.11"))
         val versions = listOf(beta, version("1.0.0", "2026-09-24T00:00:00Z", ServerType.PAPER, mc = listOf("26.2")))
 
-        assertNull(versions.newestCompatibleVersion(null, paper, "1.21.11"))
-        val reason = versions.whyUnavailable(null, paper, "1.21.11")
+        assertNull(versions.newestCompatibleVersion("release", paper, "1.21.11"))
+        val reason = versions.whyUnavailable("release", paper, "1.21.11")
 
         assertEquals(Unavailable.Prerelease(beta), reason)
         assertEquals("/pp install \"Enchanted Timber\" --from modrinth --channel beta --byId", reason.choice!!.installCommand("Enchanted Timber", MarketplacePlatform.MODRINTH))
@@ -33,6 +33,21 @@ class UnavailableTest {
             reason.describe("Timber", paper, "1.21.11"),
         )
         assertEquals(beta, versions.newestCompatibleVersion("beta", paper, "1.21.11"))
+        assertEquals(beta, versions.newestCompatibleVersion(null, paper, "1.21.11"))
+    }
+
+    @Test
+    fun `prerelease notice names the channel only for prereleases`() {
+        assertEquals(
+            "Installed Enchanted Timber 2.1.0-beta.3. This plugin has no stable release for your server, so this is a beta.",
+            version("2.1.0-beta.3", "2026-10-01T00:00:00Z", ServerType.PAPER, channel = "beta").prereleaseNotice("Enchanted Timber"),
+        )
+        assertEquals(
+            "Installed X 3.0-alpha. This plugin has no stable release for your server, so this is an alpha.",
+            version("3.0-alpha", "2026-10-01T00:00:00Z", ServerType.PAPER, channel = "alpha").prereleaseNotice("X"),
+        )
+        assertNull(version("2.0", "2026-10-01T00:00:00Z", ServerType.PAPER).prereleaseNotice("X"))
+        assertNull(version("2.0", "2026-10-01T00:00:00Z", ServerType.PAPER, channel = null).prereleaseNotice("X"))
     }
 
     @Test
@@ -191,7 +206,8 @@ class UnavailableTest {
         val beta = version("2.0", "2026-06-02T00:00:00Z", ServerType.PAPER, channel = "beta")
         val entry = ModrinthPlatformEntry("entry", MarketplacePlatform.MODRINTH, "id", "author", null, null, 0, null, listOf(cached), 0, Date())
 
-        assertEquals(VersionSelection.Refused(Unavailable.Prerelease(beta)), entry.selectNewestCompatibleVersion(null, paper, null) { listOf(cached, beta) })
+        assertEquals(VersionSelection.Refused(Unavailable.Prerelease(beta)), entry.selectNewestCompatibleVersion("release", paper, null) { listOf(cached, beta) })
+        assertEquals(VersionSelection.Found(beta), entry.selectNewestCompatibleVersion(null, paper, null) { listOf(cached, beta) })
         assertEquals(VersionSelection.Refused(Unavailable.NoServerBuild(listOf(ServerType.FABRIC))), entry.selectNewestCompatibleVersion(null, paper, null) { null })
     }
 

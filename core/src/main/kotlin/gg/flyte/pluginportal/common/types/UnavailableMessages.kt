@@ -51,6 +51,13 @@ val Unavailable.choice: InstallChoice?
         else -> null
     }
 
+/** Said after an install or update without a channel picks a prerelease because no stable build fits. */
+fun Version.prereleaseNotice(pluginName: String): String? {
+    val channel = releaseChannel?.lowercase()?.takeUnless { isStable } ?: return null
+    val article = if (channel.first() in "aeiou") "an" else "a"
+    return "Installed $pluginName $versionNumber. This plugin has no stable release for your server, so this is $article $channel."
+}
+
 /** One or two short sentences. Proxies have no Minecraft version, so [minecraftVersion] is null there. */
 fun Unavailable.describe(pluginName: String, runtimeTypes: List<ServerType>, minecraftVersion: String?): String {
     val server = runtimeTypes.first().label

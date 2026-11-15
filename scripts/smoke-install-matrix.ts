@@ -8,8 +8,8 @@
 //   bun scripts/smoke-install-matrix.ts [--runtime paper-1.21.11] [--api http://localhost:3001]
 //
 // The expected build is computed from the API's version list with a deliberately simple
-// rule (newest by release date; release channel only unless a channel is given; serverTypes the
-// platform can run; exact Minecraft version or no version data). It does not reuse the plugin's
+// rule (newest by release date; without a channel the release channel, else beta, else any other
+// channel; serverTypes the platform can run; exact Minecraft version or no version data). It does not reuse the plugin's
 // selection code. A refusal must explain itself, not just say "No compatible version".
 import { createHash } from "node:crypto";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -54,7 +54,7 @@ const CASES: Case[] = [
   { market: "MODRINTH", id: "P1OZGk5p", label: "ViaVersion" },
   { market: "MODRINTH", id: "DKY9btbd", label: "WorldGuard" },
   { market: "MODRINTH", id: "FfpCagQb", label: "Enchanted Timber" },
-  // Explicit channel: no stable-channel preference, so only platform and Minecraft rules apply.
+  // Beta-only for most runtimes: installs the newest beta without --channel. Explicit channel forces beta.
   { market: "MODRINTH", id: "FfpCagQb", label: "Enchanted Timber", channel: "beta" },
   { market: "MODRINTH", id: "quLDfyDl", label: "SimpleClans" },
   { market: "MODRINTH", id: "Q10irTG0", label: "Velocitab" },
@@ -226,8 +226,12 @@ function compatibleBuilds(versions: ApiVersion[], runtime: Runtime): Build[] {
 }
 
 function newestCompatible(versions: ApiVersion[], runtime: Runtime, channel?: string): Build | undefined {
-  // No prereleases by default: without a channel only release builds qualify.
-  return compatibleBuilds(versions, runtime).find((build) => build.channel === (channel ?? "release"));
+  const builds = compatibleBuilds(versions, runtime);
+  if (channel) return builds.find((build) => build.channel === channel);
+  // Without a channel: the newest release, else the newest beta, else the newest other prerelease.
+  return builds.find((build) => build.channel === "release")
+    ?? builds.find((build) => build.channel === "beta")
+    ?? builds[0];
 }
 
 function matchBuild(versions: ApiVersion[], runtime: Runtime, versionNumber: string) {
