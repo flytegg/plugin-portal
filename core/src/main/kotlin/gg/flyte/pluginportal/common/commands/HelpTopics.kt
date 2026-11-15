@@ -40,7 +40,7 @@ data class CommandHelp(
 }
 
 private const val MARKETPLACES = "Marketplaces: modrinth, hangar, spigotmc or polymart."
-private val from = HelpOption("--from", "<marketplace>", "Choose the marketplace", MARKETPLACES)
+private val from = HelpOption("--from", "<marketplace>", "Choose the marketplace", "Short form -F. $MARKETPLACES")
 private val byId = HelpOption("--byId", text = "Treat <plugin> as an ID", note = "Requires --from. On Modrinth, use the project ID, not the slug.")
 private val exact = HelpOption("--exact", text = "Match the full name", note = "Short form -e. Case does not matter.")
 private fun page(advanced: Boolean = false) = HelpOption("--page", "<number>", "Show another page", "Chat shows eight entries per page.", advanced)
@@ -48,7 +48,7 @@ private fun full(advanced: Boolean = false) = HelpOption("--full", text = "Show 
 private fun server(action: String, note: String? = null) =
     HelpOption("--server", "<name>", "$action a remote server", note ?: "Name or UUID. On a proxy, velocity.toml names work too.", advanced = true)
 private fun servers(action: String) =
-    HelpOption("--servers", "<names>", "$action several servers", "Comma-separated names or UUIDs. On a proxy, velocity.toml names work too.", advanced = true)
+    HelpOption("--servers", "<names>", "$action several servers", "Short form -S. Comma-separated names or UUIDs. On a proxy, velocity.toml names work too.", advanced = true)
 private val channel = HelpOption("--channel", "<channel>", "Allow beta or alpha builds", "Channels: release, beta or alpha. Without --channel the newest release installs, or a beta if no release fits.")
 private val savedChannel = HelpOption("--channel", "<channel>", "Save a channel for updates", "Channels: release, beta or alpha.")
 
@@ -70,7 +70,7 @@ val helpTopics: List<CommandHelp> = listOf(
     ),
     CommandHelp(
         "search", "Find a plugin", "Search the marketplace catalog.", "<query>",
-        options = listOf(from.copy(text = "Search one marketplace"), page(), full()),
+        options = listOf(from.copy(text = "Search one marketplace"), exact, page(), full()),
         notes = listOf("Quote queries with spaces."),
         example = "search ViaVersion --from modrinth",
     ),
@@ -85,8 +85,8 @@ val helpTopics: List<CommandHelp> = listOf(
             from, channel,
             HelpOption("--version", "<version>", "Install an exact version", "An exact version is excluded from updateAll."),
             byId, exact,
-            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Accepts builds for other Bukkit-family servers. They may not load. Local installs only.", advanced = true),
-            HelpOption("--ignoreMinecraftVersion", text = "Skip the version check", note = "Installs the newest build for this server type, whatever Minecraft version it lists. Add --version to pick one.", advanced = true),
+            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts builds for other Bukkit-family servers. They may not load. Local installs only.", advanced = true),
+            HelpOption("--ignoreMinecraftVersion", text = "Skip the version check", note = "Short form -M. Installs the newest build for this server type, whatever Minecraft version it lists. Add --version to pick one.", advanced = true),
             page(advanced = true).copy(text = "Show more matches"),
             server("Install on"), servers("Install on"),
         ),
@@ -105,7 +105,8 @@ val helpTopics: List<CommandHelp> = listOf(
             HelpOption("--version", "<version>", "Pick an exact version", "An exact version is excluded from updateAll."),
             HelpOption("--ignoreOutdated", text = "Reinstall this version", note = "Reinstalls the selected compatible version. Local only."),
             byId,
-            HelpOption("--ignoreMinecraftVersion", text = "Skip the version check", note = "Updates to the newest build for this server type, whatever Minecraft version it lists. updateAll keeps the check.", advanced = true),
+            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts builds for other Bukkit-family servers. They may not load. Local updates only.", advanced = true),
+            HelpOption("--ignoreMinecraftVersion", text = "Skip the version check", note = "Short form -M. Updates to the newest build for this server type, whatever Minecraft version it lists. updateAll keeps the check.", advanced = true),
             server("Update on"), servers("Update on"),
         ),
         notes = listOf("Restart the server to apply the update."),
@@ -297,7 +298,12 @@ val helpTopics: List<CommandHelp> = listOf(
         "dump", "Support diagnostics", "Upload sanitized diagnostics for support.",
         notes = listOf("Review diagnostic files before you share them publicly."),
     ),
-    CommandHelp("support", "Get help", "Show the support link."),
+    CommandHelp(
+        "support", "Send a support bundle", "Upload diagnostics with a support code.", "<code>",
+        notes = listOf("Plugin Portal support gives you the 8-digit code.", "The bundle expires after 24 hours."),
+        example = "support 12345678",
+        permission = "pluginportal.admin",
+    ),
     CommandHelp(
         "help", "Command help", "Show help pages, or help for one command.",
         options = listOf(

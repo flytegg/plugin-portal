@@ -176,6 +176,22 @@ class PluginPortalTest {
     }
 
     @Test
+    fun `help lists exactly the flags and short forms each command takes`() {
+        val commands = PluginPortalBase.lamp.registry().commands().filter { !it.isSecret && it.path().contains(' ') }
+        for ((topic, group) in commands.groupBy { gg.flyte.pluginportal.common.commands.helpTopic(it.path().split(' ')[1])!! }) {
+            val flags = group.flatMap { it.parameters().values }.filter { it.isFlag || it.isSwitch }
+                .associateBy { "--" + (if (it.isFlag) it.flagName() else it.switchName()) }
+            val help = (listOf(topic.args) + topic.notes + topic.options.flatMap { listOfNotNull(it.flag, it.note) }).joinToString("\n")
+            flags.keys.forEach { assertTrue(it in help, "help for ${topic.name} misses $it") }
+            topic.options.filter { it.flag.startsWith("--") }.forEach { assertTrue(it.flag in flags, "help for ${topic.name} lists ${it.flag}, which it does not take") }
+            for (option in topic.options) {
+                val short = option.note?.let { Regex("Short form -(\\w)").find(it) }?.groupValues?.get(1) ?: continue
+                assertEquals(short.single(), flags.getValue(option.flag).shorthand(), "${topic.name} ${option.flag}")
+            }
+        }
+    }
+
+    @Test
     fun `usage errors show the required form and where to find options in one message`() {
         for (input in listOf("pp search", "pp search ViaVersion --page two", "pp delete")) {
             val text = plain.serialize(dispatchAs("ppv", input).single())
