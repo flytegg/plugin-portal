@@ -168,7 +168,7 @@ class VersionSelectionTest {
     }
 
     @Test
-    fun `prefers a more specific server type over a newer fallback type`() {
+    fun `a newer bukkit release beats an older paper release on paper`() {
         val versions = listOf(
             version("1.1.0-bukkit", "2026-06-02T00:00:00Z", ServerType.BUKKIT),
             version("1.0.0-paper", "2026-06-01T00:00:00Z", ServerType.PAPER),
@@ -176,7 +176,32 @@ class VersionSelectionTest {
 
         val selected = versions.newestCompatibleVersion("release", listOf(ServerType.PAPER, ServerType.SPIGOT, ServerType.BUKKIT))
 
-        assertEquals("1.0.0-paper", selected?.versionNumber)
+        assertEquals("1.1.0-bukkit", selected?.versionNumber)
+    }
+
+    @Test
+    fun `within one release the paper file beats a later bukkit file on paper`() {
+        val paper = listOf(ServerType.PAPER, ServerType.SPIGOT, ServerType.BUKKIT)
+        val versions = listOf(
+            version("2.0.0-bukkit", "2026-06-02T00:00:05Z", ServerType.BUKKIT),
+            version("2.0.0-paper", "2026-06-02T00:00:00Z", ServerType.PAPER),
+            version("1.9.0-paper", "2026-06-01T00:00:00Z", ServerType.PAPER),
+        )
+
+        assertEquals("2.0.0-paper", versions.newestCompatibleVersion(null, paper)?.versionNumber)
+        assertEquals("2.0.0-bukkit", versions.newestCompatibleVersion(null, listOf(ServerType.SPIGOT, ServerType.BUKKIT))?.versionNumber)
+    }
+
+    @Test
+    fun `same version number with separate paper and bukkit files picks the paper file`() {
+        val versions = listOf(
+            version("3.0", "2026-06-02T00:00:09Z", ServerType.BUKKIT, ServerType.SPIGOT),
+            version("3.0", "2026-06-02T00:00:00Z", ServerType.PAPER),
+        )
+
+        val selected = versions.newestCompatibleVersion(null, listOf(ServerType.PAPER, ServerType.SPIGOT, ServerType.BUKKIT))
+
+        assertEquals(listOf(ServerType.PAPER), selected?.serverTypes?.toList())
     }
 
     @Test

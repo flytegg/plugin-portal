@@ -140,14 +140,21 @@ fun List<Version>.exactCompatibleVersion(versionNumber: String, channel: String?
     return ExactVersionSelection.Found(matches.bestCompatibleVersion(serverTypePreference)!!)
 }
 
-private fun List<Version>.bestCompatibleVersion(serverTypePreference: List<ServerType>): Version? =
-    minWithOrNull(
-        compareBy<Version> { version ->
-            version.bestServerTypeRank(serverTypePreference)
-        }.thenByDescending { version ->
-            version.releasedAt
-        }
+/** The newest release wins; within that release, the file built for the most specific server type. */
+private fun List<Version>.bestCompatibleVersion(serverTypePreference: List<ServerType>): Version? {
+    val newest = maxByOrNull { version -> version.releasedAt } ?: return null
+    val release = newest.releaseKey
+    return filter { version -> version.releaseKey == release }.minWithOrNull(
+        compareBy<Version> { version -> version.bestServerTypeRank(serverTypePreference) }
+            .thenByDescending { version -> version.releasedAt }
     )
+}
+
+private val serverTypeTokens = ServerType.values().map { it.name.lowercase() }.toSet() + "bungee"
+
+/** One release can ship per-server files such as `2.8.0-paper` and `2.8.0-bukkit`. */
+internal val Version.releaseKey: String
+    get() = versionNumber.lowercase().split('-', '+', '_').filterNot { it in serverTypeTokens }.joinToString("-")
 
 fun List<Version>.newestCompatibleVersion(channel: String?, serverTypePreference: List<ServerType>, minecraftVersion: String? = null): Version? =
     mapNotNull { version -> version.forRuntime(serverTypePreference) }
