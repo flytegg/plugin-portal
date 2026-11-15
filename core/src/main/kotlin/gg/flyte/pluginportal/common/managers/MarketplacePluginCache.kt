@@ -58,8 +58,9 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         }
 
         if (!Features.UPDATE.isEnabled()) return
+        val configured = Config.getUpdateAllExclusions()
         pluginUpdateCount = LocalPluginCache
-            .filter { !it.excludedFromUpdates && it.name != pp.description.name }
+            .filter { Config.updateAllExclusion(it, configured) == null && it.name != pp.description.name }
             .count { local -> runCatching { local.targetUpdateVersion() != null }.getOrDefault(false) }
         // Console hears about updates once per startup; joins read the latest count.
         if (updatesAnnounced) return

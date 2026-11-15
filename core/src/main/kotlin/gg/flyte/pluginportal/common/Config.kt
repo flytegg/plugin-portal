@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.common
 
 import gg.flyte.pluginportal.common.commands.lamp.Features
+import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import java.util.*
@@ -11,6 +12,7 @@ object Config {
     private const val DISCORD_WEBHOOK_URL_PATH = "DiscordWebhook.Url"
     private const val TELEMETRY_ENABLED_PATH = "Telemetry.Enabled"
     private const val REMOTE_CONTROL_PATH = "RemoteControl.AllowWrites"
+    private const val UPDATE_ALL_EXCLUDE_PATH = "UpdateAll.Exclude"
     private val initialized get() = ::plugin.isInitialized
     
     fun init(plugin: PortalRuntime) {
@@ -221,6 +223,17 @@ object Config {
 
     fun isDownloadPlatformEnabled(platform: MarketplacePlatform): Boolean =
         platform !in getDisabledDownloadPlatforms()
+
+    /** Plugin names that updateAll skips. A missing key means none, so 3.x configs need no change. */
+    fun getUpdateAllExclusions(): List<String> =
+        if (!initialized) emptyList() else plugin.config.getStringList(UPDATE_ALL_EXCLUDE_PATH)
+
+    /** Why updateAll skips this plugin, or null when it is eligible. */
+    fun updateAllExclusion(plugin: LocalPlugin, configured: List<String> = getUpdateAllExclusions()): String? = when {
+        plugin.excludedFromUpdates -> "excluded with /pp blacklist"
+        configured.any { it.trim().equals(plugin.name, ignoreCase = true) } -> "listed in $UPDATE_ALL_EXCLUDE_PATH"
+        else -> null
+    }
 
     fun getDiscordWebhookUrl(): String? =
         getString(DISCORD_WEBHOOK_URL_PATH)?.trim()?.takeIf { it.isNotEmpty() }

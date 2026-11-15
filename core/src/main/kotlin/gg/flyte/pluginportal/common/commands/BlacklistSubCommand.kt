@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.commands
 
+import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
@@ -32,8 +33,9 @@ class BlacklistSubCommand {
     ) {
         if (name.isNullOrBlank()) {
             async {
+                val configured = Config.getUpdateAllExclusions()
                 val blacklisted = LocalPluginCache
-                    .filter { it.excludedFromUpdates && it.name != PluginPortalBase.plugin.description.name }
+                    .filter { Config.updateAllExclusion(it, configured) != null && it.name != PluginPortalBase.plugin.description.name }
                     .sortedBy { it.name }
 
                 if (blacklisted.isEmpty()) return@async audience.sendInfo("No plugins are blacklisted from updateAll.")
@@ -44,6 +46,7 @@ class BlacklistSubCommand {
                         .append(textDark(" - "))
                         .appendPrimary(plugin.name)
                         .append(textDark(" (${plugin.platform.name})"))
+                    if (!plugin.excludedFromUpdates) message = message.append(textDark(" config.yml"))
                 }
                 audience.sendMessage(message.boxed())
             }
@@ -59,6 +62,10 @@ class BlacklistSubCommand {
                 LocalPluginCache.save()
                 val state = if (plugin.excludedFromUpdates) "blacklisted from" else "removed from the blacklist for"
                 audience.sendSuccess("${plugin.name} is now $state updateAll.")
+                val configReason = Config.updateAllExclusion(plugin)
+                if (!plugin.excludedFromUpdates && configReason != null) {
+                    audience.sendInfo("${plugin.name} is still $configReason in config.yml, so updateAll skips it.")
+                }
             }.async(),
             ifMore = { plugins: List<LocalPlugin> ->
                 sendLocalPluginListMessage(

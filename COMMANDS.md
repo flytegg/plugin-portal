@@ -111,6 +111,8 @@ If a version label exists on more than one channel, specify the channel too.
 `updateAll` excludes exact versions that you select through a command.
 The dashboard also excludes exact installs from automatic updates.
 To permit bulk updates again, use `/pp blacklist <name>` to remove that exclusion.
+To skip a plugin in every bulk update, add its name to `UpdateAll.Exclude` in `config.yml`.
+`/pp blacklist` lists both kinds of exclusion. Config entries show `config.yml`.
 
 The dashboard's **Install anyway** option bypasses Minecraft-version metadata for an exact release.
 It still requires a JAR for the correct server platform.
@@ -252,7 +254,7 @@ Before you share a support dump link, review the dump.
 
 | Path in `plugins/PluginPortal/` | Purpose |
 | --- | --- |
-| `config.yml` | Stores authentication, feature flags, disabled platforms, telemetry, and webhook options. |
+| `config.yml` | Stores authentication, feature flags, disabled platforms, `updateAll` exclusions, telemetry, and webhook options. |
 | `plugins.json` | Records tracked marketplace plugins, versions, channels, and exclusions from bulk updates. |
 | `external-plugins.yml` | Defines external sources and update policies. |
 | `external-plugins-state.json` | Records installed and staged external versions, hashes, and check results. |
@@ -267,6 +269,7 @@ A disabled feature blocks its related commands.
 It does not schedule updates for all installed marketplace plugins.
 
 - `DownloadPlatforms.Disabled` lists marketplace names to exclude from downloads.
+- `UpdateAll.Exclude` lists plugin names that `updateAll` skips. Names ignore case. The default is empty.
 - `Telemetry.Enabled` controls telemetry.
 - `DiscordWebhook.Url` sets the notification destination. Keep it private.
 - `Authentication.ApiKey` stores the configured key.

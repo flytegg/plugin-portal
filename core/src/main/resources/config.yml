@@ -6,6 +6,14 @@ DownloadPlatforms:
   #   - HANGAR
   Disabled: []
 
+UpdateAll:
+  # Plugin names that /pp updateAll skips. Names match /pp list and ignore case.
+  # /pp update <name> still updates a listed plugin.
+  # Example:
+  # Exclude:
+  #   - ViaVersion
+  Exclude: []
+
 Telemetry:
   # Sends minimal Plugin Portal startup telemetry to help track compatibility and update health.
   # Includes Plugin Portal version, server software/version, and managed plugin count.

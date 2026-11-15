@@ -28,6 +28,7 @@ See [external sources](docs/adapters.md) for GitHub Releases and GeyserMC config
 Plugin Portal selects JARs for the server software and Minecraft version.
 You can select a release channel or an exact compatible version.
 Bulk updates exclude exact versions until you remove the exclusion with `/pp blacklist`.
+To skip a plugin in every bulk update, add its name to `UpdateAll.Exclude` in `config.yml`.
 Updates apply after a server restart.
 
 The shared plugin code targets Java 17 or later.

@@ -152,6 +152,7 @@ class HelpSubCommand {
         "updateall" to ("/pp updateAll [--ignoreOutdated]" to listOf(
             "update tracked marketplace plugins. Restart to apply updates.",
             "Excluded plugins are skipped. Use /pp blacklist to view exclusions.",
+            "Add names to UpdateAll.Exclude in config.yml to skip them too.",
             "External plugins use /pp external updateAll."
         )),
         "list" to ("/pp list [--all] [--untracked] [--outdated] [--external] [--detailed] [--page <number>] [--full]" to listOf(
@@ -175,6 +176,7 @@ class HelpSubCommand {
         "blacklist" to ("/pp blacklist [name] [--byId]" to listOf(
             "Without a name, list plugins excluded from updateAll.",
             "With a name, toggle the exclusion. The plugin stays tracked.",
+            "The list includes names from UpdateAll.Exclude in config.yml.",
             "A deliberate /pp update still works."
         )),
         "platform" to ("/pp platform <name> <platform> [--byId]" to listOf(

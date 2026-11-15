@@ -17,6 +17,7 @@
 - Report loaded plugins and staged installs, updates, and removals. Show changes that require a restart in list, info, and link output.
 - Remove `/pp network …` and `/ppnetwork` in this beta. Use `link`, `unlink`, `servers`, `history`, `refresh`, and plugin commands with explicit targets.
 - Tell the console once per startup, and Bukkit operators on join, how many tracked plugins have updates.
+- Add `UpdateAll.Exclude` to `config.yml`. `updateAll` skips listed plugin names and says why.
 
 ## Unreleased
 

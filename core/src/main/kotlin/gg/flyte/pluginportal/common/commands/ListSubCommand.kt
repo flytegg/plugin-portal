@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.Constants
+import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.adapters.external.ExternalPluginConfig
 import gg.flyte.pluginportal.common.adapters.external.ExternalPluginState
 import gg.flyte.pluginportal.common.chat.*
@@ -206,7 +207,7 @@ class ListSubCommand {
             .appendDark(" → ")
             .append(Component.text(update.version.versionNumber, NamedTextColor.GREEN))
 
-        if (plugin.excludedFromUpdates) line = line.appendDark(" (skipped by updateAll)")
+        if (Config.updateAllExclusion(plugin) != null) line = line.appendDark(" (skipped by updateAll)")
         if (!console) {
             line = line.appendSecondary("  ").append(
                 textPrimary("Update")

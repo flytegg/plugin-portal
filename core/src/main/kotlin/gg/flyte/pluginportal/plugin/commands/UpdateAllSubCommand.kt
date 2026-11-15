@@ -3,6 +3,7 @@ package gg.flyte.pluginportal.plugin.commands
 import gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth
 
 import gg.flyte.pluginportal.common.API
+import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
 import gg.flyte.pluginportal.common.commands.lamp.Features
@@ -47,9 +48,9 @@ class UpdateAllSubCommand {
 
                 audience.sendInfo("Checking updates for $numLocalPlugins ${"plugin".plural(numLocalPlugins)}...")
 
-                val eligible = LocalPluginCache.filter { !it.excludedFromUpdates }
-                val excluded = LocalPluginCache.filter { it.excludedFromUpdates }
-                excluded.forEach { audience.sendInfo("Skipped ${it.name}: excluded from updateAll") }
+                val configured = Config.getUpdateAllExclusions()
+                val (eligible, excluded) = LocalPluginCache.partition { Config.updateAllExclusion(it, configured) == null }
+                excluded.forEach { audience.sendInfo("Skipped ${it.name}: ${Config.updateAllExclusion(it, configured)}") }
                 if (eligible.isEmpty()) return@async audience.sendInfo("No plugins eligible for update.")
 
                 val marketplacePlugins = API.getAllPluginsByPlatformIds(eligible.map { it.platformWithId })
