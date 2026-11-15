@@ -163,6 +163,16 @@ fun List<Version>.newestCompatibleVersion(channel: String?, serverTypePreference
         .preferMinecraftVersion(minecraftVersion)
         .bestCompatibleVersion(serverTypePreference)
 
+/** Channels, lowercase, in which [newestCompatibleVersion] finds a build for this server: release, beta, alpha, then others. */
+fun List<Version>.compatibleChannels(serverTypePreference: List<ServerType>, minecraftVersion: String? = null): List<String> =
+    mapNotNull { version -> version.releaseChannel?.lowercase()?.takeIf(String::isNotBlank) }
+        .distinct()
+        .filter { channel -> newestCompatibleVersion(channel, serverTypePreference, minecraftVersion) != null }
+        .sortedWith(compareBy<String> { channel -> knownChannels.indexOf(channel).let { if (it < 0) knownChannels.size else it } }.thenBy { it })
+
+/** The channels marketplaces use, in order of stability. */
+val knownChannels = listOf("release", "beta", "alpha")
+
 private fun Version.inChannel(channel: String?): Boolean =
     if (channel == null) isStable else releaseChannel.equals(channel, ignoreCase = true)
 

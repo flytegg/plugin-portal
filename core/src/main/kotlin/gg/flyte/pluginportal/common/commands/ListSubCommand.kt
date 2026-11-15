@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.commands
 
+import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.PluginPortalBase
@@ -194,7 +195,7 @@ class ListSubCommand {
             .append(
                 textPrimary(plugin.name)
                     .showOnHover("View ${plugin.name}")
-                    .suggestCommand("/pp view \"${plugin.platformId}\" ${plugin.platform} --byId")
+                    .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
             )
             .appendDark(" (${plugin.platform.name}) ")
 
@@ -349,7 +350,7 @@ class ListSubCommand {
                     .hoverEvent(
                         HoverEvent.showText(
                             Component.text("Click to view ", NamedTextColor.GRAY).appendPrimary(plugin.name)))
-                    .suggestCommand("/pp view \"${plugin.platformId}\" ${plugin.platform} --byId")
+                    .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
             )
             .append(textDark(" (${plugin.platform.name}) "))
             .append(SharedComponents.getUpdateButton(plugin))
@@ -372,7 +373,7 @@ class ListSubCommand {
                     .hoverEvent(
                         HoverEvent.showText(
                             Component.text("Click to view ", NamedTextColor.GRAY).appendPrimary(plugin.name)))
-                    .suggestCommand("/pp view \"${plugin.platformId}\" ${plugin.platform} --byId")
+                    .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
             )
             .append(textDark(" (${plugin.platform.name}) "))
             .append(textSecondary("id="))

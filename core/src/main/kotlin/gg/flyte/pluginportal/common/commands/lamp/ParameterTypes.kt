@@ -19,6 +19,6 @@ class MarketplacePlatformType: ParameterType<PortalCommandActor, MarketplacePlat
     }
 
     override fun defaultSuggestions(): SuggestionProvider<PortalCommandActor> {
-        return SuggestionProvider.of(MarketplacePlatform.entries.map { it.toString() })
+        return SuggestionProvider.of(MarketplacePlatform.entries.map { it.commandName })
     }
 }

@@ -10,6 +10,8 @@ import gg.flyte.pluginportal.plugin.PortalApplication
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import revxrsal.commands.autocomplete.AsyncSuggestionProvider
+import revxrsal.commands.command.ExecutableCommand
+import revxrsal.commands.stream.StringStream
 import revxrsal.commands.node.ExecutionContext
 import revxrsal.commands.node.ParameterNode
 import java.util.concurrent.CompletableFuture
@@ -23,43 +25,69 @@ object ServerTargets {
      * Completes any argument; a name with spaces is quoted unless the user already opened a quote.
      * Lamp offers flags only after every optional positional, so add them once the required
      * arguments are present (e.g. `install LuckPerms --servers`), or when the user types `-`.
+     * For the same reason, a flag's value (`--from <marketplace>`) is completed here.
      */
     fun complete(actor: PortalCommandActor, input: String): List<String> {
-        val suggestions = PluginPortalBase.lamp.autoCompleter().complete(actor, input)
+        val typed = Typed.of(input)
+        val flagValues = typed?.let { flagValueSuggestions(actor, input, it) }
+        val suggestions = flagValues ?: PluginPortalBase.lamp.autoCompleter().complete(actor, input)
         if (input.count { it == '"' } % 2 == 1) return suggestions.filter { it.startsWith('"') }
         val quoted = suggestions.map { if (' ' in it && !it.startsWith('"')) "\"$it\"" else it }
-        return (quoted + flagSuggestions(input)).distinct()
+        if (flagValues != null || typed == null) return quoted.distinct()
+        return (quoted + flagSuggestions(typed)).distinct()
     }
 
-    private fun flagSuggestions(input: String): List<String> {
-        val words = tokens(input)
-        val current = if (input.endsWith(' ')) "" else words.lastOrNull().orEmpty()
-        val typed = if (input.endsWith(' ')) words else words.dropLast(1)
-        val (command, path) = PluginPortalBase.lamp.registry().commands()
-            .map { it to it.literalPath() }
-            .filter { (_, path) -> path.size <= typed.size && path.indices.all { typed[it].equals(path[it], true) } }
-            .maxByOrNull { (_, path) -> path.size } ?: return emptyList()
-        val parameters = command.parameters().values
-        val flags = parameters.filter { it.isFlag || it.isSwitch }
+    /** The command being typed: the words before the cursor and the partial word under it. */
+    private class Typed(val command: ExecutableCommand<PortalCommandActor>, val words: List<String>, val current: String, val start: Int) {
+        val parameters: Collection<ParameterNode<PortalCommandActor, Any>> get() = command.parameters().values
+        val flags get() = parameters.filter { it.isFlag || it.isSwitch }
+
+        fun flag(word: String) = flags.firstOrNull { "--${it.flagNameOrSwitch()}".equals(word, true) || (it.shorthand() != null && word == "-${it.shorthand()}") }
+
+        companion object {
+            fun of(input: String): Typed? {
+                val words = tokens(input)
+                val current = if (input.endsWith(' ')) "" else words.lastOrNull().orEmpty()
+                val typed = if (input.endsWith(' ')) words else words.dropLast(1)
+                val (command, path) = PluginPortalBase.lamp.registry().commands()
+                    .map { it to it.literalPath() }
+                    .filter { (_, path) -> path.size <= typed.size && path.indices.all { typed[it].equals(path[it], true) } }
+                    .maxByOrNull { (_, path) -> path.size } ?: return null
+                return Typed(command, typed, current, path.size)
+            }
+        }
+    }
+
+    /** Values for the flag just typed, such as `--from `; null when the cursor is not on a flag value. */
+    private fun flagValueSuggestions(actor: PortalCommandActor, input: String, typed: Typed): List<String>? {
+        if (typed.words.size <= typed.start) return null
+        val flag = typed.flag(typed.words.last())?.takeIf { it.isFlag } ?: return null
+        val context = ExecutionContext.createMutable(typed.command, actor, StringStream.create(input))
+        val current = typed.current.trimStart('"')
+        return flag.complete(context).filter { it.trimStart('"').startsWith(current, ignoreCase = true) }
+    }
+
+    private fun flagSuggestions(typed: Typed): List<String> {
+        val flags = typed.flags
+        val current = typed.current
         if (flags.isEmpty() || !(current.isEmpty() || current.startsWith('-'))) return emptyList()
 
         var positional = 0
-        var index = path.size
-        while (index < typed.size) {
-            val word = typed[index++]
-            val flag = flags.firstOrNull { "--${it.flagNameOrSwitch()}".equals(word, true) || (it.shorthand() != null && word == "-${it.shorthand()}") }
+        var index = typed.start
+        while (index < typed.words.size) {
+            val flag = typed.flag(typed.words[index++])
             if (flag == null) positional++ else if (flag.isFlag) index++ // a flag's value follows it
         }
-        val required = parameters.count { !it.isFlag && !it.isSwitch && !it.isOptional }
+        val required = typed.parameters.count { !it.isFlag && !it.isSwitch && !it.isOptional }
         if (positional < required) return emptyList()
 
-        val used = typed.map { it.lowercase() }.toSet()
+        val used = typed.words.map { it.lowercase() }.toSet()
         return flags.map { "--${it.flagNameOrSwitch()}" }
             .filter { it.lowercase() !in used && it.startsWith(current, ignoreCase = true) }
     }
 
     /** The command words without argument placeholders: "pp install <name>" -> [pp, install]. */
-    private fun revxrsal.commands.command.ExecutableCommand<*>.literalPath(): List<String> =
+    private fun ExecutableCommand<*>.literalPath(): List<String> =
         path().split(' ').takeWhile { !it.startsWith('<') && !it.startsWith('[') }
 
     private fun ParameterNode<*, *>.flagNameOrSwitch(): String = (if (isFlag) flagName() else switchName()) ?: name()
@@ -99,7 +127,7 @@ object ServerTargets {
         MarketplacePluginCache.handlePluginSearchFeedback(actor.audience, name, platform, byId,
             ifSingle = { plugin -> work(actor) {
                 val source = platform?.let { plugin.platform(it) } ?: plugin.platforms.bestDownloadable
-                    ?: error("No downloadable marketplace was found. Specify a marketplace.")
+                    ?: error("No enabled marketplace offers ${plugin.name}. Check DownloadPlatforms.Disabled in config.yml.")
                 submit(actor, targets, action("install", source.platform.name, source.platformId, version, channel).apply {
                     if (ignoreMinecraftVersion) addProperty("ignoreMinecraftVersion", true)
                 })

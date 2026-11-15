@@ -27,7 +27,7 @@ class UnavailableTest {
         val reason = versions.whyUnavailable(null, paper, "1.21.11")
 
         assertEquals(Unavailable.Prerelease(beta), reason)
-        assertEquals("/pp install \"Enchanted Timber\" MODRINTH beta --byId", reason.choice!!.installCommand("Enchanted Timber", MarketplacePlatform.MODRINTH))
+        assertEquals("/pp install \"Enchanted Timber\" --from modrinth --channel beta --byId", reason.choice!!.installCommand("Enchanted Timber", MarketplacePlatform.MODRINTH))
         assertEquals(
             "No stable build of Timber is compatible with Minecraft 1.21.11 on Paper. The beta build 1.0.1 is.",
             reason.describe("Timber", paper, "1.21.11"),
@@ -65,7 +65,7 @@ class UnavailableTest {
             reason.describe("Example", spigot, "1.21.11"),
         )
         assertEquals("To install it anyway, run: ", reason.choice!!.lead)
-        assertEquals("/pp install example HANGAR --byId --ignoreServerType", reason.choice!!.installCommand("example", MarketplacePlatform.HANGAR))
+        assertEquals("/pp install example --from hangar --byId --ignoreServerType", reason.choice!!.installCommand("example", MarketplacePlatform.HANGAR))
         assertEquals(paperOnly, versions.newestCompatibleVersion(null, spigot.withOtherServerTypes(), "1.21.11"))
     }
 
@@ -110,7 +110,7 @@ class UnavailableTest {
             "No build of Example is compatible with Minecraft 1.21.11 on Paper. Its Paper builds support Minecraft 1.19.4, 1.20.4, 1.20.6.",
             reason.describe("Example", paper, "1.21.11"),
         )
-        assertEquals("/pp install abc MODRINTH --byId --version 2.0 --ignoreMinecraftVersion", reason.choice!!.installCommand("abc", MarketplacePlatform.MODRINTH))
+        assertEquals("/pp install abc --from modrinth --byId --version 2.0 --ignoreMinecraftVersion", reason.choice!!.installCommand("abc", MarketplacePlatform.MODRINTH))
         // The override is an exact install without the Minecraft check.
         assertEquals(newest, (versions.exactCompatibleVersion("2.0", null, paper, null) as ExactVersionSelection.Found).version)
     }
@@ -162,7 +162,7 @@ class UnavailableTest {
         val reason = versions.whyUnavailable(null, paper, "1.21.11", "2.0")
         assertIs<Unavailable.OtherMinecraftVersions>(reason)
         val requested = InstallChoice(versionNumber = "2.0")
-        assertEquals("/pp install x MODRINTH --byId --version 2.0 --ignoreMinecraftVersion", (requested + reason.choice!!).installCommand("x", MarketplacePlatform.MODRINTH))
+        assertEquals("/pp install x --from modrinth --byId --version 2.0 --ignoreMinecraftVersion", (requested + reason.choice!!).installCommand("x", MarketplacePlatform.MODRINTH))
     }
 
     @Test
@@ -171,7 +171,7 @@ class UnavailableTest {
         val offer = InstallChoice(versionNumber = "1.0 rc", ignoreMinecraftVersion = true)
 
         assertEquals(
-            "/pp install \"My Plugin\" SPIGOTMC beta --byId --version \"1.0 rc\" --ignoreServerType --ignoreMinecraftVersion",
+            "/pp install \"My Plugin\" --from spigotmc --channel beta --byId --version \"1.0 rc\" --ignoreServerType --ignoreMinecraftVersion",
             (requested + offer).installCommand("My Plugin", MarketplacePlatform.SPIGOTMC),
         )
     }
@@ -179,7 +179,7 @@ class UnavailableTest {
     @Test
     fun `network hints name the dashboard choice or the console command`() {
         assertEquals("Choose the beta channel to install it.", InstallChoice(channel = "beta").networkHint("x", MarketplacePlatform.MODRINTH))
-        assertEquals("To install it anyway, run pp install x MODRINTH --byId --ignoreServerType in that server's console.",
+        assertEquals("To install it anyway, run pp install x --from modrinth --byId --ignoreServerType in that server's console.",
             InstallChoice(ignoreServerType = true).networkHint("x", MarketplacePlatform.MODRINTH))
         assertEquals("To install it anyway, choose version 2.0 and select Install anyway.",
             InstallChoice(versionNumber = "2.0", ignoreMinecraftVersion = true).networkHint("x", MarketplacePlatform.MODRINTH))

@@ -26,7 +26,7 @@ class LampExceptionHandler: DefaultExceptionHandler<PortalCommandActor>() {
     @HandleException
     fun handleMarketplaceException(ex: InvalidMarketplaceException, actor: PortalCommandActor) {
         var comp = status(Status.FAILURE, "Invalid Marketplace Platform: ${ex.input()}")
-            .appendSecondary("\n\n- Acceptable values are: ${MarketplacePlatform.entries.joinToString()}")
+            .appendSecondary("\n\n- Acceptable values are: ${MarketplacePlatform.entries.joinToString { it.commandName }}")
 
         actor.audience.sendMessage(comp.boxed())
     }

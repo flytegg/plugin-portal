@@ -114,7 +114,7 @@ class HelpSubCommand {
             "reload" to "Reload configuration",
             "key" to "Manage your API key",
             "upgrade" to "Update Plugin Portal",
-            "platform <plugin> <platform>" to "Change marketplace",
+            "platform <plugin> --from <marketplace>" to "Change marketplace",
             "install-url <url>" to "Direct install, console only",
             "dump" to "Support diagnostics",
             "support" to "Get help"
@@ -133,18 +133,18 @@ class HelpSubCommand {
             "Choose page 1 to 3, or a command name.",
             "Example: /pp help platform"
         )),
-        "install" to ("/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion] [--page <number>]" to listOf(
+        "install" to ("/pp install <name> [--from <marketplace>] [--channel <channel>] [--byId] [--exact] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion] [--page <number>]" to listOf(
             "Install a compatible plugin. Restart the server to load it.",
-            "Quote names with spaces. --byId requires a platform and its project ID.",
-            "The channel is positional: release, beta, alpha, or a provider channel.",
+            "Quote names with spaces. --byId requires --from and the project ID.",
+            "Marketplaces: modrinth, hangar, spigotmc, polymart. Channels: release, beta, alpha.",
             "Without a channel, only release builds install. A refusal shows why and the command for the alternative.",
             "--ignoreServerType accepts builds for other Bukkit-family servers. They may not load.",
             "--ignoreMinecraftVersion skips the Minecraft check for the --version you choose.",
             "An exact version is excluded from updateAll.",
             "Add --server <name> or --servers <name,name> for explicit remote targets.",
-            "Example: /pp install LuckPerms MODRINTH release"
+            "Example: /pp install LuckPerms --from modrinth --channel beta"
         )),
-        "update" to ("/pp update <name> [--byId] [--refresh] [--channel <name>] [--version <version>] [--ignoreOutdated]" to listOf(
+        "update" to ("/pp update <name> [--byId] [--refresh] [--channel <channel>] [--version <version>] [--ignoreOutdated]" to listOf(
             "Update one tracked plugin. Restart the server to apply the update.",
             "--refresh bypasses the local marketplace cache, not the API scanner.",
             "--ignoreOutdated reinstalls the selected compatible version.",
@@ -168,14 +168,14 @@ class HelpSubCommand {
             "Add --server <name> or --servers <name,name> to view remote inventories.",
             "Pending changes show Restart to apply, with the staged version for updates."
         )),
-        "search" to ("/pp search <query> [platform] [--page <number>] [--full]" to listOf(
+        "search" to ("/pp search <query> [--from <marketplace>] [--page <number>] [--full]" to listOf(
             "Search the marketplace. Quote queries with spaces.",
-            "Example: /pp search \"ViaVersion\" MODRINTH"
+            "Example: /pp search \"ViaVersion\" --from modrinth"
         )),
-        "view" to ("/pp view <name> [platform] [--byId] [--exact] [--page <number>]" to listOf(
-            "View marketplace details. --byId requires a platform.",
+        "view" to ("/pp view <name> [--from <marketplace>] [--byId] [--exact] [--page <number>]" to listOf(
+            "View marketplace details. --byId requires --from.",
             "If several plugins match, use --page to see more choices.",
-            "Example: /pp view LuckPerms MODRINTH --exact"
+            "Example: /pp view LuckPerms --from modrinth --exact"
         )),
         "blacklist" to ("/pp blacklist [name] [--byId] [--page <number>] [--full]" to listOf(
             "Without a name, list plugins excluded from updateAll.",
@@ -183,10 +183,10 @@ class HelpSubCommand {
             "The list includes names from UpdateAll.Exclude in config.yml.",
             "A deliberate /pp update still works."
         )),
-        "platform" to ("/pp platform <name> <platform> [--byId]" to listOf(
+        "platform" to ("/pp platform <name> --from <marketplace> [--byId]" to listOf(
             "Switch to another marketplace source for the same merged plugin.",
-            "Platforms: MODRINTH, HANGAR, SPIGOTMC, POLYMART.",
-            "Example: /pp platform LuckPerms MODRINTH",
+            "Marketplaces: modrinth, hangar, spigotmc, polymart.",
+            "Example: /pp platform LuckPerms --from modrinth",
             "Restart after the download."
         )),
         "uninstall" to ("/pp uninstall <name> [--byId] [--server <name>] [--servers <names>]" to listOf(
@@ -201,16 +201,16 @@ class HelpSubCommand {
             "Set a catalog or legacy purchase key. Keys never link a server or grant remote control.",
             "Do not share keys, screenshots of keys, or command logs that contain keys."
         )),
-        "upgrade" to ("/pp upgrade [--channel <name>] [--yes]" to listOf(
+        "upgrade" to ("/pp upgrade [--channel <channel>] [--yes]" to listOf(
             "Check for a Plugin Portal update. The default channel is release.",
             "--yes downloads the update. Restart the server to apply it."
         )),
-        "recognize" to ("/pp recognize <file> [--channel <name>]" to listOf(
+        "recognize" to ("/pp recognize <file> [--channel <channel>]" to listOf(
             "track a manually installed JAR that a marketplace recognizes.",
             "The file must be in plugins/. Recognition can rename it.",
             "--channel saves the channel for future updates."
         )),
-        "recognizeall" to ("/pp recognizeAll [--channel <name>]" to listOf(
+        "recognizeall" to ("/pp recognizeAll [--channel <channel>]" to listOf(
             "recognize untracked JARs in plugins/.",
             "Plugin Portal skips itself and managed external files.",
             "An unknown file remains untracked."

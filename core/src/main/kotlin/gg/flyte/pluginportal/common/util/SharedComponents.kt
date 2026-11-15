@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.util
 
+import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.LocalPlugin
@@ -50,7 +51,7 @@ object SharedComponents {
 
         return button(install.capitaliseFirst(),
             "",
-            "/pp $install \"$id\"${if (installed) "" else " $platform"} --byId", // no platform for uninstall
+            "/pp $install \"$id\"${if (installed) "" else platform.fromArgument()} --byId", // no platform for uninstall
             color)
             .showOnHover("Click here to $install $name", color)
     }

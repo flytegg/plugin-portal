@@ -8,7 +8,12 @@ import gg.flyte.pluginportal.common.adapters.DownloadRequest
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
 import gg.flyte.pluginportal.common.commands.lamp.Features
+import gg.flyte.pluginportal.common.commands.lamp.MarketplaceArguments
 import gg.flyte.pluginportal.common.commands.lamp.MarketplacePluginSuggestionProvider
+import gg.flyte.pluginportal.common.commands.lamp.MarketplaceSuggestionProvider
+import gg.flyte.pluginportal.common.commands.lamp.NoSuggestionProvider
+import gg.flyte.pluginportal.common.commands.lamp.channelArgument
+import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import gg.flyte.pluginportal.common.commands.lamp.ReleaseChannelSuggestionProvider
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
@@ -47,8 +52,10 @@ class InstallSubCommand {
         audience: Audience,
         actor: PortalCommandActor,
         @Named("name") @SuggestWith(MarketplacePluginSuggestionProvider::class) name: String,
-        @Optional @Named("platform") platform: MarketplacePlatform? = null,
-        @Optional @Named("channel") @SuggestWith(ReleaseChannelSuggestionProvider::class) channel: String? = null,
+        @Optional @Named("platform") @SuggestWith(NoSuggestionProvider::class) positionalPlatform: MarketplacePlatform? = null,
+        @Optional @Named("channel") @SuggestWith(NoSuggestionProvider::class) positionalChannel: String? = null,
+        @Optional @Flag("from") @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null,
+        @Optional @Flag("channel") @Named("channelFlag") @SuggestWith(ReleaseChannelSuggestionProvider::class) channelFlag: String? = null,
         @Optional @Switch("byId") byId: Boolean = false,
         @Optional @Switch(value="exact", shorthand='e') exact: Boolean = false,
         @Optional @Flag("version") @Named("version") versionNumber: String? = null,
@@ -58,6 +65,8 @@ class InstallSubCommand {
         @Optional @Flag("server") @SuggestWith(ServerTargetSuggestionProvider::class) server: String? = null,
         @Optional @Flag(value = "servers", shorthand = 'S') @SuggestWith(ServerTargetSuggestionProvider::class) servers: String? = null,
     ) {
+        val platform = MarketplaceArguments.marketplace(positionalPlatform, from)
+        val channel = MarketplaceArguments.channel(positionalChannel, channelFlag)
         if (ignoreMinecraftVersion && versionNumber.isNullOrBlank()) {
             audience.sendFailure("Add --version <version> to choose the build that --ignoreMinecraftVersion installs.")
             return
@@ -120,7 +129,7 @@ class InstallSubCommand {
                         when (selection) {
                             is ExactVersionSelection.Found -> selection.version
                             is ExactVersionSelection.Ambiguous -> {
-                                audience.sendFailure("Multiple compatible versions named $exactVersionNumber exist: ${selection.channels.joinToString(", ")}. Rerun with /pp install \"$name\" ${targetPlatform.platform.name} <channel> --exact --version \"$exactVersionNumber\".")
+                                audience.sendFailure("Multiple compatible versions named $exactVersionNumber exist: ${selection.channels.joinToString(", ")}. Rerun with /pp install ${name.quotedArgument()}${targetPlatform.platform.fromArgument()} --channel <channel> --exact --version ${exactVersionNumber.quotedArgument()}.")
                                 return@async
                             }
                             ExactVersionSelection.NotFound -> {
@@ -166,7 +175,7 @@ class InstallSubCommand {
                     "install",
                     suffix,
                     page = page,
-                    pageCommand = "/pp install ${name.quotedArgument()}${platform?.let { " $it" } ?: ""}$suffix",
+                    pageCommand = "/pp install ${name.quotedArgument()}${platform.fromArgument()}$suffix",
                 )
             }
         )
@@ -181,7 +190,7 @@ class InstallSubCommand {
         ignoreMinecraftVersion: Boolean,
     ): String {
         val parts = mutableListOf<String>()
-        if (!channel.isNullOrBlank()) parts += channel
+        if (!channel.isNullOrBlank()) parts += channel.channelArgument().trim()
         if (exact) parts += "--exact"
         versionNumber?.takeIf { it.isNotBlank() }?.let { parts += "--version \"$it\"" }
         if (ignoreServerType) parts += "--ignoreServerType"

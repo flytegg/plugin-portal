@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.chat
 
+import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
@@ -120,7 +121,7 @@ fun sendPluginListMessage(
         if (console) {
             var row: Component = textPrimary(plugin.name)
             downloadablePlatforms.forEach { entry ->
-                row = row.append(Component.newline()).append(textSecondary("  /pp $command \"${entry.platformId}\" ${entry.platform}$commandSuffix --byId"))
+                row = row.append(Component.newline()).append(textSecondary("  /pp $command \"${entry.platformId}\"${entry.platform.fromArgument()}$commandSuffix --byId"))
             }
             return@mapNotNull message to { row }
         }
@@ -131,7 +132,7 @@ fun sendPluginListMessage(
                 platformSuffix = platformSuffix.append(
                     textDark(platformPlugin.platform.name)
                         .hoverEvent(text("Click to $command with ${platformPlugin.platform.name}"))
-                        .suggestCommand("/pp $command \"${platformPlugin.platformId}\" ${platformPlugin.platform}$commandSuffix --byId")
+                        .suggestCommand("/pp $command \"${platformPlugin.platformId}\"${platformPlugin.platform.fromArgument()}$commandSuffix --byId")
                 )
                 if (index != downloadablePlatforms.size - 1) platformSuffix = platformSuffix.appendDark(", ")
             }
@@ -143,7 +144,7 @@ fun sendPluginListMessage(
                 .hoverEvent(
                     text("Click to $command ${plugin.name}", AQUA).append(Component.newline())
                         .append(text(plugin.sanitisedDescription ?: "", GRAY))
-                ).suggestCommand("/pp $command \"${plugin.platform(platform)?.platformId}\" $platform$commandSuffix --byId")
+                ).suggestCommand("/pp $command \"${plugin.platform(platform)?.platformId}\"${platform.fromArgument()}$commandSuffix --byId")
                 .append(platformSuffix.appendDark(")"))
         }
     }
@@ -180,7 +181,7 @@ fun sendPluginSearchResultsMessage(audience: Audience, query: String, plugins: L
             textPrimary("View")
                 .hyperlink()
                 .showOnHover("View ${plugin.name}")
-                .suggestCommand("/pp view \"${viewPlatform.platformId}\" ${viewPlatform.platform} --byId")
+                .suggestCommand("/pp view \"${viewPlatform.platformId}\"${viewPlatform.platform.fromArgument()} --byId")
         )
 
         if (installPlatform != null) {
@@ -188,15 +189,15 @@ fun sendPluginSearchResultsMessage(audience: Audience, query: String, plugins: L
                 textPrimary("Install")
                     .hyperlink()
                     .showOnHover("Install ${plugin.name} from ${installPlatform.platform.name}")
-                    .suggestCommand("/pp install \"${installPlatform.platformId}\" ${installPlatform.platform} --byId")
+                    .suggestCommand("/pp install \"${installPlatform.platformId}\"${installPlatform.platform.fromArgument()} --byId")
             )
         }
 
         if (audience.isConsole()) {
             row = textPrimary(plugin.name).appendSecondary(" ($platformSummary)")
-                .append(Component.newline()).appendSecondary("  /pp view \"${viewPlatform.platformId}\" ${viewPlatform.platform} --byId")
+                .append(Component.newline()).appendSecondary("  /pp view \"${viewPlatform.platformId}\"${viewPlatform.platform.fromArgument()} --byId")
             if (installPlatform != null) row = row.append(Component.newline())
-                .appendSecondary("  /pp install \"${installPlatform.platformId}\" ${installPlatform.platform} --byId")
+                .appendSecondary("  /pp install \"${installPlatform.platformId}\"${installPlatform.platform.fromArgument()} --byId")
         }
         "Search results for \"$query\"" to { row }
     }

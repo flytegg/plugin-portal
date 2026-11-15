@@ -20,8 +20,8 @@ data class InstallChoice(
 
     /** The exact command, usable in chat and, without the slash, in the console. */
     fun installCommand(platformId: String, marketplace: MarketplacePlatform): String = buildString {
-        append("/pp install ").append(quote(platformId)).append(' ').append(marketplace.name)
-        channel?.let { append(' ').append(quote(it)) }
+        append("/pp install ").append(quote(platformId)).append(" --from ").append(marketplace.commandName)
+        channel?.let { append(" --channel ").append(quote(it.lowercase())) }
         append(" --byId")
         versionNumber?.let { append(" --version ").append(quote(it)) }
         if (ignoreServerType) append(" --ignoreServerType")

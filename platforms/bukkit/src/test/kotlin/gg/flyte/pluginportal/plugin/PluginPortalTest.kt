@@ -5,7 +5,14 @@ import gg.flyte.pluginportal.common.commands.lamp.CommandAliasAudience
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import gg.flyte.pluginportal.common.chat.sendPagedRows
 import gg.flyte.pluginportal.common.chat.sendPluginListMessage
+import gg.flyte.pluginportal.common.PlatformId
+import gg.flyte.pluginportal.common.PlatformVersions
+import gg.flyte.pluginportal.common.types.HangarPlatformEntry
 import gg.flyte.pluginportal.common.types.ModrinthPlatformEntry
+import gg.flyte.pluginportal.common.types.SpigotMCPlatformEntry
+import gg.flyte.pluginportal.common.types.SpigotMCRating
+import gg.flyte.pluginportal.common.types.Version
+import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.types.Platforms
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
@@ -221,7 +228,7 @@ class PluginPortalTest {
         fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
 
         val afterName = complete("pp install LuckPerms ")
-        assertTrue(afterName.containsAll(listOf("MODRINTH", "--servers", "--version")), afterName.toString())
+        assertTrue(afterName.containsAll(listOf("--from", "--channel", "--servers", "--version")), afterName.toString())
         assertEquals(listOf("--server", "--servers"), complete("pp install LuckPerms --ser").sorted())
         assertFalse(complete("pp install LuckPerms --servers lobby ").contains("--servers"))
         assertTrue(complete("pp install LuckPerms --version 1.0 ").contains("--servers"))
@@ -257,7 +264,7 @@ class PluginPortalTest {
 
         sendPluginListMessage(CommandSenderAudience(server.consoleSender), "Choose", plugins, "view")
         val console = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
-        assertTrue(console.contains("/pp view \"choice1\" MODRINTH --byId") && console.contains("Choice 10"))
+        assertTrue(console.contains("/pp view \"choice1\" --from modrinth --byId") && console.contains("Choice 10"))
     }
 
     @Test
@@ -278,5 +285,82 @@ class PluginPortalTest {
 
         val message = PlainTextComponentSerializer.plainText().serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
         assertTrue(message.contains("API key cleared"), message)
+    }
+
+
+    private fun reply(): String {
+        var message: Component? = null
+        repeat(50) { if (message == null) message = server.consoleSender.nextComponentMessage() ?: run { Thread.sleep(100); null } }
+        return PlainTextComponentSerializer.plainText().serialize(requireNotNull(message))
+    }
+
+    @Test
+    fun `positional and flag marketplace or channel must agree, in any case`() {
+        assertTrue(server.dispatchCommand(server.consoleSender, "pp install Fixture HANGAR --from Modrinth"))
+        assertTrue(reply().contains("You chose two marketplaces: hangar and --from modrinth"))
+        assertTrue(server.dispatchCommand(server.consoleSender, "pp install Fixture --from modrinth --channel BETA modrinth Alpha"))
+        assertTrue(reply().contains("You chose two channels: alpha and --channel beta"))
+        assertTrue(server.dispatchCommand(server.consoleSender, "pp view Fixture spigotmc --from POLYMART"))
+        assertTrue(reply().contains("You chose two marketplaces: spigotmc and --from polymart"))
+        assertTrue(server.dispatchCommand(server.consoleSender, "pp search Fixture --from hangar Modrinth"))
+        assertTrue(reply().contains("You chose two marketplaces: modrinth and --from hangar"))
+        assertTrue(server.dispatchCommand(server.consoleSender, "pp platform Fixture MODRINTH --from hangar"))
+        assertTrue(reply().contains("You chose two marketplaces: modrinth and --from hangar"))
+        assertTrue(server.dispatchCommand(server.consoleSender, "pp platform Fixture"))
+        assertTrue(reply().contains("/pp platform \"Fixture\" --from modrinth"))
+    }
+
+    @Test
+    fun `--from and --channel offer only what the named plugin has for this server`() {
+        val serverType = gg.flyte.pluginportal.common.util.currentServerTypePreference().first()
+        val minecraft = listOfNotNull(gg.flyte.pluginportal.common.util.currentMinecraftVersion())
+        fun version(number: String, channel: String?, type: ServerType = serverType) =
+            Version(number, Date(0), channel, null, null, minecraft, arrayOf(type), null)
+        fun modrinth(id: String) = ModrinthPlatformEntry("m-$id", MarketplacePlatform.MODRINTH, id, "fixture", null, null, 0, null, emptyList(), 0, Date(0))
+        fun hangar(id: String) = HangarPlatformEntry("h-$id", MarketplacePlatform.HANGAR, id, "fixture", null, null, 0, null, emptyList(), 0)
+        fun spigot(id: String) = SpigotMCPlatformEntry("s-$id", MarketplacePlatform.SPIGOTMC, id, "fixture", null, null, 0, null, emptyList(), SpigotMCRating(0, 0.0))
+        val essentials = Plugin("ess", "EssentialsX", 0, Platforms(modrinth("essx"), null, hangar("EssentialsX"), null), Date(0), Date(0))
+        val chat = Plugin("chat", "EssentialsX Chat", 0, Platforms(null, spigot("1234"), null, null), Date(0), Date(0))
+        gg.flyte.pluginportal.common.SearchPlugins.search("Ess") { arrayOf(essentials, chat) }
+        // Modrinth: release and beta fit this server; the alpha is a Velocity build. Hangar: only an alpha fits.
+        PlatformVersions.load(PlatformId("essx", MarketplacePlatform.MODRINTH)) {
+            listOf(version("2.1", "release"), version("2.2-beta", "BETA"), version("2.3-alpha", "alpha", ServerType.VELOCITY))
+        }
+        PlatformVersions.load(PlatformId("EssentialsX", MarketplacePlatform.HANGAR)) {
+            listOf(version("3.0-alpha", "Alpha"), version("2.9", "release", ServerType.VELOCITY))
+        }
+        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
+        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
+        val outputs = linkedMapOf<String, List<String>>()
+        fun check(input: String, expected: List<String>) {
+            val actual = complete(input)
+            outputs[input] = actual
+            assertEquals(expected, actual, input)
+        }
+
+        check("pp install EssentialsX --from ", listOf("modrinth", "hangar"))
+        check("pp install essentialsx --from MOD", listOf("modrinth"))
+        check("pp install \"EssentialsX Chat\" --from ", listOf("spigotmc"))
+        check("pp install Essentials --from ", listOf("modrinth", "hangar", "spigotmc"))
+        check("pp view EssentialsX --from h", listOf("hangar"))
+        check("pp install EssentialsX --channel ", listOf("release", "beta"))
+        check("pp install EssentialsX --from modrinth --channel ", listOf("release", "beta"))
+        check("pp install EssentialsX --from hangar --channel ", listOf("alpha"))
+        check("pp install EssentialsX --channel B", listOf("beta"))
+        check("pp install EssentialsX HANGAR --channel ", listOf("alpha"))
+        check("pp install Zzunknown --channel ", listOf("release", "beta", "alpha"))
+
+        val afterName = complete("pp install EssentialsX ")
+        outputs["pp install EssentialsX "] = afterName
+        assertTrue(afterName.containsAll(listOf("--from", "--channel")), afterName.toString())
+        assertTrue(afterName.all { it.startsWith("--") }, "no positional marketplace: $afterName")
+        val afterMarketplace = complete("pp install EssentialsX modrinth ")
+        outputs["pp install EssentialsX modrinth "] = afterMarketplace
+        assertTrue(afterMarketplace.all { it.startsWith("--") }, "no positional channel: $afterMarketplace")
+        assertFalse(complete("pp install EssentialsX --from modrinth ").contains("--from"))
+        for (command in listOf("view", "search")) {
+            assertTrue(complete("pp $command EssentialsX ").all { it.startsWith("--") }, command)
+        }
+        outputs.forEach { (input, result) -> println("COMPLETION [$input] -> $result") }
     }
 }
