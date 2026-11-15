@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.common.commands
 
 import gg.flyte.pluginportal.common.chat.*
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.event.HoverEvent
 
@@ -134,7 +135,8 @@ object HelpRenderer {
         return lines(*result.toTypedArray())
     }
 
-    private fun header(page: Int): Component = textPrimary("Plugin Portal").bold()
+    private fun header(page: Int): Component = Component.empty()
+        .append(textPrimary("Plugin Portal").bold())
         .append(textDark(" · "))
         .append(textSecondary(helpPages[page - 1].first))
         .append(textDark("  $page/${helpPages.size}"))
@@ -161,6 +163,7 @@ object HelpRenderer {
         lines
     } ?: emptyList()
 
+    /** Joins under an unstyled parent, so one line's bold or colour never leaks into the next. */
     private fun lines(vararg parts: Component): Component =
-        parts.drop(1).fold(parts.first()) { message, line -> message.append(Component.newline()).append(line) }
+        Component.join(JoinConfiguration.newlines(), *parts)
 }
