@@ -62,6 +62,7 @@ class SocketActions {
             }
         }
 
+        var failure: String? = null
         val localPlugin = plugin.download(
             update = false,
             marketplacePlatform = marketplacePlatform,
@@ -69,8 +70,9 @@ class SocketActions {
             version = version,
             preferredChannel = channel ?: version.releaseChannel,
             excludedFromUpdates = versionNumber != null,
+            onFailure = { failure = it },
         )
-        val response = ActionResponseString(localPlugin != null, if (localPlugin == null) "Installation failed" else null, localPlugin)
+        val response = ActionResponseString(localPlugin != null, if (localPlugin == null) failure ?: "Installation failed" else null, localPlugin)
         
         val errorMessage = if (!response.success) {
             PortalLogger.warn("Install failed for $platform $id: ${response.error ?: "unknown error"}")
@@ -191,6 +193,7 @@ class SocketActions {
             is VersionSelection.Refused -> return@SocketAction refusal(marketplacePlugin.name, platformPlugin, selection.reason, serverTypes, minecraftVersion)
         }
 
+        var failure: String? = null
         val newPlugin = marketplacePlugin.download(
             update = true,
             marketplacePlatform = targetPlatform,
@@ -198,7 +201,8 @@ class SocketActions {
             version = version,
             preferredChannel = localPlugin.preferredChannel ?: version.releaseChannel,
             excludedFromUpdates = localPlugin.excludedFromUpdates,
-        ) ?: return@SocketAction PluginActionResponse(false, "Platform switch failed")
+            onFailure = { failure = it },
+        ) ?: return@SocketAction PluginActionResponse(false, failure?.let { "Platform switch failed: $it" } ?: "Platform switch failed")
 
         LocalPluginCache.remove(localPlugin)
         LocalPluginCache.save()

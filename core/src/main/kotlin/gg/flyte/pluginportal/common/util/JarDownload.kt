@@ -7,6 +7,13 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
+/** Name the host and status; the URL itself can carry tokens. */
+internal fun downloadStatusFailure(host: String, status: Int): String = when (status) {
+    401, 403 -> "$host refused the download (HTTP $status). The marketplace does not allow this download."
+    404, 410 -> "$host has no file at the download link (HTTP $status)."
+    else -> "$host returned HTTP $status for the download."
+}
+
 /** Validate before publishing, so a failed transfer never corrupts an installed JAR. */
 fun downloadJar(url: URL, destination: File, serverTypes: List<ServerType>, expectedSha256: String? = null, apiKey: String? = null): File {
     require(url.protocol == "https" || (java.lang.Boolean.getBoolean("pluginportal.dev") && url.protocol == "http")) { "Downloads require HTTPS" }
@@ -31,7 +38,8 @@ fun downloadJar(url: URL, destination: File, serverTypes: List<ServerType>, expe
                     require(location.protocol == "https" || (java.lang.Boolean.getBoolean("pluginportal.dev") && location.protocol == "http")) { "Insecure download redirect" }
                     continue
                 }
-                require(connection.responseCode == 200) { "Download returned HTTP ${connection.responseCode}" }
+                val status = connection.responseCode
+                require(status == 200) { downloadStatusFailure(location.host, status) }
                 val limit = 256L * 1024 * 1024
                 require(connection.contentLengthLong <= limit) { "Plugin exceeds the 256 MiB limit" }
                 connection.inputStream.use { input ->

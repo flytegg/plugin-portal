@@ -178,13 +178,16 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
 
         if (!ignoreOutdated && matchesVersion(targetVersion)) return ActionResponseString(false, "Plugin is already up to date")
 
+        // The reason goes back in the response, which every caller shows once.
+        var failure: String? = null
         val newPlugin = marketplacePlugin.download(
             update = true,
             marketplacePlatform = platform,
-            audience = initiator,
+            audience = null,
             version = targetVersion,
             preferredChannel = preferredChannelOverride ?: preferredChannel ?: targetVersion.releaseChannel,
             excludedFromUpdates = excludedFromUpdatesOverride,
+            onFailure = { failure = it },
         )
 //        val response = MarketplacePluginCache.installPlugin(initiator, marketplacePlugin, platform, Constants.UPDATE_DIRECTORY)
 
@@ -202,7 +205,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         } else {
             ServerTelemetryManager.recordManagedPluginUpdateFailed()
             PortalLogger.log(initiator, PortalLogger.Action.FAILED_UPDATE, target)
-            return ActionResponseString<LocalPlugin>(false, "Plugin failed to update", null)
+            return ActionResponseString<LocalPlugin>(false, failure?.let { "Plugin failed to update: $it" } ?: "Plugin failed to update", null)
         }
 
     }

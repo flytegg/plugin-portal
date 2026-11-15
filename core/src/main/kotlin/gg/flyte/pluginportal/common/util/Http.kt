@@ -21,11 +21,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-private fun Audience?.logFailure(msg: String, consolemsg: String) {
-    this?.sendFailure(msg)
-    if (this == null || !isConsole()) PluginPortalBase.plugin.logger.info(consolemsg)
-}
-
+/** [onFailure] receives the user-facing reason, for callers without an audience such as network results. */
 fun Plugin.download(
     update: Boolean,
     marketplacePlatform: MarketplacePlatform?,
@@ -33,7 +29,13 @@ fun Plugin.download(
     version: Version? = null,
     preferredChannel: String? = null,
     excludedFromUpdates: Boolean = false,
+    onFailure: (String) -> Unit = {},
 ): LocalPlugin? {
+    fun Audience?.logFailure(msg: String, consolemsg: String) {
+        onFailure(msg)
+        this?.sendFailure(msg)
+        if (this == null || !isConsole()) PluginPortalBase.plugin.logger.info(consolemsg)
+    }
 
     val platformPlugin = if (marketplacePlatform != null) {
         platform(marketplacePlatform) ?: run {
@@ -106,7 +108,7 @@ fun Plugin.download(
     val file = download(
         URL(downloadUrl),
         jarFile,
-        audience, expectedSha256 = version.sha256
+        audience, expectedSha256 = version.sha256, onFailure = onFailure,
     ) ?: return null
 
     LocalPluginCache.removeIf { plugin ->
@@ -138,9 +140,19 @@ fun Plugin.download(
     return newPlugin
 }
 
-fun download(url: URL, destination: File, audience: Audience?, authCreds: AuthCreds? = null, expectedSha256: String? = null): File? = runCatching {
+fun download(url: URL, destination: File, audience: Audience?, authCreds: AuthCreds? = null, expectedSha256: String? = null, onFailure: (String) -> Unit = {}): File? = runCatching {
     downloadJar(url, destination, currentServerTypePreference(), expectedSha256, authCreds?.mclKey)
 }.onFailure {
-    logger.warning("Plugin download failed: ${it::class.simpleName}")
-    audience?.sendFailure(it.message ?: "Download failed")
+    val reason = downloadFailureReason(it)
+    logger.warning("Plugin download failed: $reason")
+    onFailure(reason)
+    audience?.sendFailure(reason)
 }.getOrNull()
+
+/** Validation failures carry a user-facing message; network errors are named by type and host only. */
+internal fun downloadFailureReason(failure: Throwable): String = when (failure) {
+    is IllegalArgumentException, is IllegalStateException -> failure.message ?: "Download failed"
+    is java.net.UnknownHostException -> "Download failed: cannot resolve ${failure.message}."
+    is java.net.SocketTimeoutException -> "Download failed: the marketplace did not respond in time."
+    else -> "Download failed: ${failure::class.simpleName}."
+}
