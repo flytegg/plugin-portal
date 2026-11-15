@@ -35,6 +35,10 @@ import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.util.currentMinecraftVersion
 import gg.flyte.pluginportal.common.util.currentServerTypePreference
 import gg.flyte.pluginportal.common.util.download
+import gg.flyte.pluginportal.common.util.missingDependencies
+import gg.flyte.pluginportal.common.util.sendMissingDependencies
+import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import net.kyori.adventure.audience.Audience
 import revxrsal.commands.annotation.*
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
@@ -164,6 +168,8 @@ class InstallSubCommand {
                     if (newPlugin != null) {
                         audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.platform))
                         if (targetChannel == null && exactVersionNumber == null) targetVersion.prereleaseNotice(plugin.name)?.let(audience::sendInfo)
+                        newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)
+                            ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName) }
                         if (exactVersionNumber != null) audience.sendInfo("${plugin.name} is excluded from updateAll because you installed a specific version.")
                     }
                 }

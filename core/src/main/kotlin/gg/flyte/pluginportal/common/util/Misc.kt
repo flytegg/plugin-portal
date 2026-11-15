@@ -19,23 +19,36 @@ fun File.createIfNotExists() = apply {
     parentFile?.mkdirs()
     if (!exists()) createNewFile()
 }
+private val descriptorEntries = listOf("plugin.yml", "paper-plugin.yml", "velocity-plugin.json")
+
 fun File.getPluginYML(): Map<String, Any>? = runCatching {
     JarFile(this).use { jar ->
-        val descriptor = listOf("plugin.yml", "paper-plugin.yml", "velocity-plugin.json")
-            .firstNotNullOfOrNull { jar.getJarEntry(it) } ?: return null
-        jar.getInputStream(descriptor).use { stream ->
-            val text = stream.readNBytes(256 * 1024 + 1)
-            require(text.size <= 256 * 1024) { "Plugin descriptor is too large" }
-            if (descriptor.name.endsWith(".json")) {
-                @Suppress("UNCHECKED_CAST")
-                GSON.fromJson(String(text, Charsets.UTF_8), Map::class.java) as Map<String, Any>
-            } else {
-                Yaml(org.yaml.snakeyaml.constructor.SafeConstructor(org.yaml.snakeyaml.LoaderOptions()))
-                    .load<Map<String, Any>>(String(text, Charsets.UTF_8))
-            }
-        }
+        val descriptor = descriptorEntries.firstNotNullOfOrNull { jar.getJarEntry(it) } ?: return null
+        jar.readDescriptor(descriptor)
     }
 }.getOrNull()
+
+/** Every descriptor in the JAR by entry name; unreadable ones are left out. */
+fun File.getPluginDescriptors(): Map<String, Map<String, Any>> = runCatching {
+    JarFile(this).use { jar ->
+        descriptorEntries.mapNotNull { name ->
+            val entry = jar.getJarEntry(name) ?: return@mapNotNull null
+            runCatching { jar.readDescriptor(entry) }.getOrNull()?.let { name to it }
+        }.toMap()
+    }
+}.getOrDefault(emptyMap())
+
+private fun JarFile.readDescriptor(descriptor: JarEntry): Map<String, Any> = getInputStream(descriptor).use { stream ->
+    val text = stream.readNBytes(256 * 1024 + 1)
+    require(text.size <= 256 * 1024) { "Plugin descriptor is too large" }
+    if (descriptor.name.endsWith(".json")) {
+        @Suppress("UNCHECKED_CAST")
+        GSON.fromJson(String(text, Charsets.UTF_8), Map::class.java) as Map<String, Any>
+    } else {
+        Yaml(org.yaml.snakeyaml.constructor.SafeConstructor(org.yaml.snakeyaml.LoaderOptions()))
+            .load<Map<String, Any>>(String(text, Charsets.UTF_8))
+    }
+}
 
 fun File.requireCompatibleJar(serverTypes: List<ServerType>) {
     JarFile(this).use { jar ->

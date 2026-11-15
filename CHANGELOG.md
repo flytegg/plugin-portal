@@ -3,6 +3,7 @@
 ## 4.0.0-beta.2 (unreleased)
 
 - Install the newest compatible beta (or alpha) when a plugin has no compatible release, and say so. Releases still win when one fits; `--channel` still forces a channel. Updates follow the same rule.
+- After an install, name each required dependency that is not on the server, with the install command. Dependencies are never installed automatically.
 - Add server inventory to the account dashboard and support links to MC License purchases.
 - Link a server by running `pp link` (or `ppv link`) in its console and approving the printed code on the website. Do not import embedded keys.
 - Use read-only remote control by default. Console approval on each target permits plugin changes from the dashboard and proxy.

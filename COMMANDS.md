@@ -107,6 +107,9 @@ Updates follow the same rule: a plugin on a release stays on releases, and a bet
 `--channel <channel>` installs only from that channel, and updates stay on it.
 Plugin Portal never installs a build for another server type or another Minecraft version on its own.
 If no build qualifies, the message gives the reason and the command for the alternative.
+After an install, Plugin Portal reads the new JAR's `plugin.yml`, `paper-plugin.yml`, or `velocity-plugin.json`.
+For each required dependency that is not on the server, it shows one line, for example `WorldGuard needs WorldEdit. Install it: /pp install WorldEdit`.
+It never installs dependencies on its own and ignores optional ones.
 Click the command to fill it in. The console shows it as text.
 
 | Reason | Alternative |
