@@ -2,7 +2,7 @@
 
 Plugin Portal installs, updates, and manages plugins on Bukkit-compatible Minecraft servers and Velocity proxies.
 One JAR contains every platform and feature.
-Search Modrinth, Hangar, SpigotMC, and free Polymart entries from chat or the server console.
+Search Modrinth, Hangar, SpigotMC, and free Voxel Shop (formerly Polymart) entries from chat or the server console.
 
 ## Start
 
@@ -44,14 +44,14 @@ Paper 1.17 is not supported.
 On Spigot, the first start downloads Adventure from Maven Central. Paper, Folia, and Velocity use their own Adventure.
 Other Bukkit-family servers can run the plugin, but their runtime checks are separate.
 
-This release does not support Java 8, BungeeCord, datapacks, or paid Polymart downloads.
+This release does not support Java 8, BungeeCord, datapacks, or paid Voxel Shop downloads.
 A marketplace entry must supply a compatible JAR that you can download.
 
 ## Free, Premium, and paid networks
 
 Search, view, list, install, update, and uninstall are free.
 Premium commands require a valid key: `updateAll`, recognition, external sources, import/export, JAR scans, and the web editor.
-A JAR from BuiltByBit or Polymart contains your key. Plugin Portal saves it at the first start.
+A JAR from BuiltByBit or Voxel Shop contains your key. Plugin Portal saves it at the first start.
 For other purchases, run `/pp key set <key>`. `/pp info` shows `Plan: Premium` or `Plan: Free`.
 Command permissions still apply.
 

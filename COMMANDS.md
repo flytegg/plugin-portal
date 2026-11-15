@@ -35,9 +35,9 @@ Network commands still require `pluginportal.network` and a hosted entitlement.
 5. Run `/pp install ViaVersion --from modrinth` to download it.
 6. Restart the server to load the new JAR.
 
-Plugin Portal supports marketplace plugins from Modrinth, Hangar, SpigotMC, and free Polymart entries.
+Plugin Portal supports marketplace plugins from Modrinth, Hangar, SpigotMC, and free Voxel Shop (formerly Polymart) entries.
 A marketplace entry must supply a JAR that you can download.
-Plugin Portal does not support paid Polymart downloads.
+Plugin Portal does not support paid Voxel Shop downloads.
 
 Plugin Portal manages Bukkit-compatible plugins and Velocity proxy plugins.
 This release does not support BungeeCord or datapacks.
@@ -47,7 +47,7 @@ This release does not support BungeeCord or datapacks.
 | Command | Purpose |
 | --- | --- |
 | `/pp help [page or command]` | Shows help pages 1 to 3, or help for a command. |
-| `/pp search <query> [--from <marketplace>] [--page <number>] [--full]` | Searches the marketplace catalog. |
+| `/pp search <query> [--from <marketplace>] [--exact] [--page <number>] [--full]` | Searches the marketplace catalog. |
 | `/pp view <name> [--from <marketplace>] [--byId] [--exact] [--page <number>]` | Shows marketplace details and available actions. |
 | `/pp list [--all] [--untracked] [--outdated] [--external] [--detailed] [--page <number>] [--full]` | Lists local plugins and configured external plugins. |
 | `/pp info` | Shows the exact version, platform, plan (Free or Premium), network connection, and number of changes that require a restart. Alias: `/pp version`. |
@@ -68,18 +68,18 @@ List options:
 - `--external` shows only configured external plugins.
 - `--detailed` includes versions, IDs, and source details. Console output includes these details by default.
 
-Use `modrinth`, `hangar`, `spigotmc`, or `polymart` for `--from`. Case does not matter.
+Use `modrinth`, `hangar`, `spigotmc`, or `polymart` (Voxel Shop) for `--from`. Case does not matter. The short form is `-F`.
 For `/pp view` and `/pp install`, `--byId` requires `--from`.
 Tab completion offers only the marketplaces that list the plugin you named.
 On Modrinth, use the project ID, such as `P1OZGk5p`, instead of the URL slug.
-`--exact` or `-e` matches the full plugin name without case sensitivity.
+For `search`, `view`, and `install`, `--exact` or `-e` matches the full plugin name without case sensitivity.
 
 ## Install and update
 
 | Command | Permission | Purpose |
 | --- | --- | --- |
 | `/pp install <name> [--from <marketplace>] [--channel <channel>] [--byId] [--exact] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion] [--page <number>]` | `pluginportal.manage.install` | Downloads a compatible plugin JAR. |
-| `/pp update <name> [--byId] [--ignoreOutdated] [--refresh] [--channel <channel>] [--version <version>] [--ignoreMinecraftVersion]` | `pluginportal.maintain.update` | Updates one tracked plugin. |
+| `/pp update <name> [--byId] [--ignoreOutdated] [--refresh] [--channel <channel>] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion]` | `pluginportal.maintain.update` | Updates one tracked plugin. |
 | `/pp updateAll [--ignoreOutdated]` | `pluginportal.maintain.update` | Updates tracked marketplace plugins. Premium. |
 | `/pp blacklist [name] [--byId] [--page <number>] [--full]` | `pluginportal.maintain.update` | Changes the exclusion from `updateAll`. If you omit the name, lists exclusions. |
 | `/pp platform <name> --from <marketplace> [--byId]` | `pluginportal.maintain.update` | Downloads a compatible version from another linked marketplace. |
@@ -117,7 +117,7 @@ Click the command to fill it in. The console shows it as text, with the project 
 | Reason | Alternative |
 | --- | --- |
 | `--channel release` was given, but only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> --from modrinth --channel beta --byId`. |
-| Only a build for another server type is compatible, such as a Paper-only build on Spigot. | Add `--ignoreServerType`. The build may not load. |
+| Only a build for another server type is compatible, such as a Paper-only build on Spigot. | Add `--ignoreServerType`. The message shows the command. The build may not load. |
 | The builds support only other Minecraft versions. The message lists them. | Add `--ignoreMinecraftVersion`. The message shows the command. Plugin Portal installs the newest build for this server type and warns if it lists other Minecraft versions. |
 
 `--ignoreServerType` accepts builds for other Bukkit-family servers: Paper, Purpur, Pufferfish, Folia, Spigot, and Bukkit.
@@ -125,11 +125,14 @@ It never accepts proxy or modded builds, and does nothing on Velocity.
 On Folia, Plugin Portal still refuses a JAR that is not marked as supporting Folia.
 `--ignoreMinecraftVersion` skips only the Minecraft version check. Add `--version <version>` to pick an exact build.
 Marketplaces often list fewer Minecraft versions than a plugin supports, so the build may still work.
-Plugin Portal does not save these options. `/pp update <name> --ignoreMinecraftVersion` skips the check for one update. `updateAll` keeps the check.
+Plugin Portal does not save these options. `/pp update <name> --ignoreServerType` or `--ignoreMinecraftVersion` skips the check for one update. `updateAll` keeps both checks.
+Short forms: `-T` for `--ignoreServerType`, `-M` for `--ignoreMinecraftVersion`, and `-S` for `--servers`.
 
 Use `release`, `beta`, or `alpha` for `--channel`. Case does not matter.
 Tab completion offers only the channels that have a build for this server's software and Minecraft version.
 If the version list cannot load, it offers all three.
+For `--version`, tab completion offers the plugin's versions, newest first, with versions that fit this server first.
+It reads a cached version list. While the list loads, it shows `(Loading versions...)`.
 
 ```text
 /pp install P1OZGk5p --from modrinth --byId
@@ -181,7 +184,7 @@ These commands require a Premium key and `pluginportal.manage.recognize`.
 /pp recognizeAll [--channel <name>]
 ```
 
-Recognition identifies files in `plugins/` by their hashes or supported Polymart metadata.
+Recognition identifies files in `plugins/` by their hashes or supported Voxel Shop metadata.
 A partial filename must match one JAR.
 Plugin Portal tracks recognized files and can rename them to its managed filename format.
 Recognition skips Plugin Portal, tracked files, and configured external files.
@@ -223,7 +226,7 @@ Do not add new entries to the old `adapters.yml` file.
 
 ## Premium key
 
-A JAR from BuiltByBit or Polymart contains your key. Plugin Portal saves it at the first start.
+A JAR from BuiltByBit or Voxel Shop contains your key. Plugin Portal saves it at the first start.
 For other purchases, use `/pp key set <key>` to validate and save a key.
 Access refreshes in the same session. A restart is not normally necessary.
 Use `/pp info` to check the result.
@@ -250,13 +253,13 @@ Editor commands require a Premium key and `pluginportal.manage.editor`.
 
 | Command | Purpose |
 | --- | --- |
-| `/pp editor [--isConsole]` | Creates a temporary editor session and shows its link. |
+| `/pp editor` | Creates a temporary editor session and shows its link. |
 | `/pp editor status` | Shows the connection and session status. |
-| `/pp editor url [--isConsole]` | Shows the active session link. |
+| `/pp editor url` | Shows the active session link. |
 | `/pp editor reconnect` | Reconnects the previous session. |
 | `/pp editor stop` | Stops the session. |
 
-`--isConsole` prints a URL that you can copy.
+In the console, these commands print the URL as text that you can copy.
 Protect the link. It is a credential.
 If the session expires or the editor reports no connected plugin, run `/pp editor` again.
 Plugin Portal does not support `/pp connect`.
@@ -271,8 +274,6 @@ Plugin Portal does not support `/pp connect`.
 | `/pp dump` | `pluginportal.dump` | Uploads a support dump to MCLogs. |
 | `/pp support <code>` | `pluginportal.admin` | Uploads a diagnostic bundle with the 8-digit code from support. The bundle expires in 24 hours. |
 | `/pp reload` | `pluginportal.manage.config` | Reloads the configuration and local plugin records. |
-
-`/pp config refresh` and `/pp config reload` are aliases for `/pp reload`.
 
 Export is a list of marketplace IDs.
 It is not a backup of exact versions, configuration, plugin data, or external sources.
@@ -378,9 +379,10 @@ If this proxy is not linked, tab completion shows `(link this proxy first: /ppv 
 
 On Velocity, use `/ppv`. The server's `/pp` command remains available.
 Remote `list` supports `--page`, `--full`, `--untracked`, `--all`, and `--detailed`.
-Remote commands do not support `--outdated`, `--external`, `install --ignoreServerType`, `update --refresh`, or `update --ignoreOutdated`.
+Remote commands do not support `--outdated`, `--external`, `--ignoreServerType`, `update --refresh`, or `update --ignoreOutdated`.
 Remote installs and updates support `--ignoreMinecraftVersion`, with or without `--version`.
-Remote results give the same reasons. For a build for another server type, run the install in that server's console.
+Remote results give the same reasons. For a build for another server type, run the install or update in that server's console.
+For other Minecraft versions, the result says to retry with `--ignoreMinecraftVersion`, or to select **Install anyway** in the dashboard.
 After a remote install or update, the result also gives the Minecraft version warning, the prerelease notice, and one line for each missing dependency.
 A missing dependency names the project and marketplace when the marketplace lists it, for example `Multiverse-Portals needs Multiverse-Core. Install Multiverse-Core from Modrinth.` Otherwise it says to search.
 Exact versions and release channels use the same install/update arguments as local commands.

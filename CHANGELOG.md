@@ -2,6 +2,15 @@
 
 ## 4.0.0-beta.2 (unreleased)
 
+- Give `--from` the short form `-F` on install, view, search, and platform.
+- Add `--exact` (`-e`) to `search`. It keeps only plugins with the full name, as on view and install.
+- Add `--ignoreServerType` (`-T`) to `update`, with the same rules as install. Remote updates refuse it, like remote installs.
+- Complete `--version` on install and update with the plugin's versions, newest first, versions that fit the server first. Completion reads a cached version list and never waits.
+- Remove `--isConsole` from `/pp editor` and `/pp editor url`. The console always gets the link as text.
+- Show only `/pp reload` in help and tab completion. `/pp config reload` and `/pp config refresh` still work.
+- Name a missing dependency by its project name in remote results, not its marketplace ID.
+- Name `--ignoreMinecraftVersion` in remote refusals for other Minecraft versions, as well as the dashboard's **Install anyway**.
+- Describe `/pp support <code>` correctly in help, and list every flag and short form in help.
 - Let `--ignoreMinecraftVersion` work alone on install and update, locally and on remote targets. It picks the newest build for the server type, and Plugin Portal warns after the install when the build lists other Minecraft versions.
 - Install the newest compatible beta (or alpha) when a plugin has no compatible release, and say so. Releases still win when one fits; `--channel` still forces a channel. Updates follow the same rule.
 - After an install, name each required dependency that is not on the server, with the install command. Dependencies are never installed automatically.
