@@ -3,11 +3,8 @@ package gg.flyte.pluginportal.plugin.commands
 import gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth
 
 import gg.flyte.pluginportal.common.API
-import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.MCServerMetadata
 import gg.flyte.pluginportal.common.chat.*
-import gg.flyte.pluginportal.common.util.delay
-import gg.flyte.pluginportal.plugin.PortalApplication
 import gg.flyte.pluginportal.plugin.websocket.TypedSocketManager
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
@@ -21,55 +18,6 @@ import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 
 @Command("pp", "pluginportal", "ppm")
 class EditorSubCommand {
-
-//    @Subcommand("connect")
-//    @CommandPermission("pluginportal.manage.editor")
-//    fun connectCommand(audience: Audience, @Switch("isConsole") isConsole: Boolean = false) {
-//        val sendRawLink = isConsole || audience.isConsole()
-//        val metadata = serverMetadata()
-//
-//        delay(1, true) {
-//            val code = API.createDeviceCode() ?: return@delay audience.sendFailure("Failed to create device login code.")
-//            val link = code.verification_uri_complete
-//
-//            val linkComponent = text(if (sendRawLink) link else "[Approve Server]")
-//                .colorPrimary()
-//                .bold()
-//                .clickEvent(ClickEvent.openUrl(link))
-//
-//            audience.sendMessage(
-//                status(Status.INFO, "Approve this server with Discord: ")
-//                    .append(linkComponent)
-//                    .append(Component.newline())
-//                    .appendSecondary("Code: ${code.user_code}")
-//                    .boxed()
-//            )
-//
-//            val deadline = System.currentTimeMillis() + (code.expires_in * 1000L)
-//            while (System.currentTimeMillis() < deadline) {
-//                Thread.sleep((code.interval.coerceAtLeast(2)) * 1000L)
-//                val token = API.pollDeviceToken(code.device_code) ?: continue
-//                val registered = API.registerServer(metadata, token.access_token)
-//                    ?: return@delay audience.sendFailure("Server approval succeeded, but registration failed.")
-//
-//                Config.setApiKey(registered.apiKey)
-//                API.enableAuthenticatedClient(registered.apiKey)
-//                PortalApplication.runtime.markAuthenticated()
-//                TypedSocketManager.stop()
-//                TypedSocketManager.start(registered.apiKey, "server", "https://pluginportal.link/rooms/${registered.serverId}")
-//                audience.sendSuccess("Server connected permanently.")
-//                return@delay
-//            }
-//
-//            audience.sendFailure("Device login code expired. Run /pp connect again.")
-//        }
-//    }
-
-////    @Subcommand("connect temp")
-//    @CommandPermission("pluginportal.manage.editor")
-//    fun temporaryConnectCommand(audience: Audience, @Switch("isConsole") isConsole: Boolean = false) {
-//        startTemporaryEditor(audience, isConsole)
-//    }
 
     @RequiresAuth
     @Subcommand("editor")
