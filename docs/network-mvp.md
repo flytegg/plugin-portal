@@ -36,6 +36,13 @@ From a proxy, use `/ppv refresh --servers lobby,proxy` to refresh explicit inven
 Names refer to servers and proxies in the same network.
 If names are ambiguous, use UUIDs.
 
+Each server reports its own bind address as `listen`. A proxy also reports the servers in `velocity.toml` as `backends`.
+On the proxy, a `velocity.toml` name selects the linked server at the same address.
+Ports must be equal. Hosts must be equal, or one host must be loopback, wildcard, or empty. More than one match means no match.
+Tab completion lists linked servers, then `velocity.toml` servers that are not linked.
+A target that is in `velocity.toml` but not linked fails. The message points to Add server in the dashboard.
+The report never links a server and never approves plugin changes. Each server links and approves in its own console.
+
 Each target requires local approval for plugin changes from the dashboard and proxy.
 One approval covers both sources of plugin changes.
 Run `pp control enable` in the server console or `ppv control enable` in the proxy console.

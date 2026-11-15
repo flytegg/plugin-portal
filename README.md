@@ -75,6 +75,7 @@ On a proxy, use `ppv control enable`.
 Use `/pp servers`, `/pp history`, and the plugin commands with `--server` or `--servers`.
 Use `/ppv servers` to see names and UUIDs on Velocity.
 Select targets with `--server` or `--servers`.
+On the proxy, tab completion also lists the servers in `velocity.toml` that are not linked yet. Link each of them in its own console before you target it.
 Use `/ppv history` or the dashboard to inspect results.
 See [commands](COMMANDS.md).
 

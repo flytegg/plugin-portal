@@ -340,6 +340,14 @@ Remote commands require the action permission, `pluginportal.network`, and a pro
 Use exact server names or UUIDs.
 If names are duplicates, use UUIDs. Always specify the targets.
 
+On a proxy, a server can also use its name from `velocity.toml`.
+The proxy compares addresses: the ports must be equal, and the hosts must be equal or local (`127.0.0.1`, `localhost`, `0.0.0.0`, or empty).
+If more than one server matches, the name does not apply.
+Tab completion for `--server` and `--servers` lists the linked servers, then the `velocity.toml` servers that are not linked.
+A server that is not linked cannot be a target. Add it in the dashboard, then run its link command in that server's console.
+The proxy never links a server or approves plugin changes on it.
+If this proxy is not linked, tab completion shows `(link this proxy first: /ppv link)`.
+
 | Command | Purpose |
 | --- | --- |
 | `/pp link` | Shows the account, network, node ID, role, connection, last error, approval for plugin changes, and restart count. |
@@ -387,7 +395,7 @@ Console output includes full IDs and messages.
 Use `--page` or `--full` as with local lists.
 
 For `--servers`, use server names or UUIDs with commas between them.
-Quote names with spaces. `refresh` always requires explicit targets.
+Quote names with spaces. Tab completion adds the quotes, and after `lobby,` it offers the other names. `refresh` always requires explicit targets.
 For example, on Velocity:
 
 ```text
