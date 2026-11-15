@@ -25,6 +25,8 @@ import gg.flyte.pluginportal.common.types.VersionSelection
 import gg.flyte.pluginportal.common.types.choice
 import gg.flyte.pluginportal.common.types.describe
 import gg.flyte.pluginportal.common.types.prereleaseNotice
+import gg.flyte.pluginportal.common.types.choiceHover
+import gg.flyte.pluginportal.common.types.minecraftMismatchWarning
 import gg.flyte.pluginportal.common.types.exactCompatibleVersionWithFallback
 import gg.flyte.pluginportal.common.types.selectNewestCompatibleVersion
 import gg.flyte.pluginportal.common.types.whyUnavailable
@@ -72,10 +74,6 @@ class InstallSubCommand {
     ) {
         val platform = MarketplaceArguments.marketplace(positionalPlatform, from)
         val channel = MarketplaceArguments.channel(positionalChannel, channelFlag)
-        if (ignoreMinecraftVersion && versionNumber.isNullOrBlank()) {
-            audience.sendFailure("Can't use --ignoreMinecraftVersion alone: add --version <version> to choose the build.")
-            return
-        }
         if (ServerTargets.requested(actor, server, servers) { selection ->
             require(!ignoreServerType) { "Remote installs do not support --ignoreServerType. Run the install in that server's console." }
             ServerTargets.install(actor, selection, name, platform, byId, exact, versionNumber, channel, ignoreMinecraftVersion)
@@ -126,7 +124,7 @@ class InstallSubCommand {
                         val message = reason.describe(plugin.name, runtimeTypes, minecraftVersion)
                         val offer = reason.choice
                         if (offer == null) audience.sendFailure(message)
-                        else audience.sendFailure(message, audience.nextStep(offer.lead, offer.label, offer.does,
+                        else audience.sendFailure(message, audience.nextStep(offer.lead, offer.label, reason.choiceHover(minecraftVersion) ?: offer.does,
                             (requested + offer).installCommand(targetPlatform.platformId, targetPlatform.platform)))
                     }
                     val targetVersion = if (exactVersionNumber != null) {
@@ -170,6 +168,7 @@ class InstallSubCommand {
                     
                     if (newPlugin != null) {
                         audience.sendInstalled(plugin.name, newPlugin.version, newPlugin.platform)
+                        if (ignoreMinecraftVersion) targetVersion.minecraftMismatchWarning(plugin.name, currentMinecraftVersion())?.let { audience.sendWarning(it) }
                         if (targetChannel == null && exactVersionNumber == null) targetVersion.prereleaseNotice(plugin.name)?.let(audience::sendInfo)
                         newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)
                             ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, targetVersion.dependencies.orEmpty(), targetPlatform.platform) }

@@ -190,7 +190,7 @@ object ServerTargets {
             ifMore = { actor.audience.sendFailure("Can't choose: several plugins match \"$name\". Use its exact name, or its marketplace ID with --byId.") }, exact = exact)
     }
 
-    fun change(actor: PortalCommandActor, selection: String, kind: String, name: String, byId: Boolean, version: String? = null, channel: String? = null) {
+    fun change(actor: PortalCommandActor, selection: String, kind: String, name: String, byId: Boolean, version: String? = null, channel: String? = null, ignoreMinecraftVersion: Boolean = false) {
         val targets = resolve(selection)
         val identities = targets.map { node ->
             val plugins = node.getAsJsonObject("inventory")?.getAsJsonArray("plugins")?.map { it.asJsonObject }
@@ -201,7 +201,9 @@ object ServerTargets {
             matches.single().let { it.get("platform").asString to it.get("id").asString }
         }.distinct()
         require(identities.size == 1) { "The plugin uses different marketplace listings on these servers. Select servers with the same listing together." }
-        submit(actor, targets, action(kind, identities.single().first, identities.single().second, version, channel))
+        submit(actor, targets, action(kind, identities.single().first, identities.single().second, version, channel).apply {
+            if (ignoreMinecraftVersion) addProperty("ignoreMinecraftVersion", true)
+        })
     }
 
     fun list(actor: PortalCommandActor, selection: String, page: Int?, full: Boolean, untracked: Boolean) {

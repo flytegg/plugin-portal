@@ -32,14 +32,13 @@ data class InstallChoice(
 
     /** The clickable label for this choice: it names what the click does. */
     val label: String get() = when {
-        ignoreMinecraftVersion -> "Install $versionNumber anyway"
-        ignoreServerType -> "Install anyway"
+        ignoreMinecraftVersion || ignoreServerType -> "Install anyway"
         else -> "Install the $channel build"
     }
 
     /** What the click does, for the hover. */
     val does: String get() = when {
-        ignoreMinecraftVersion -> "Install $versionNumber, which is built for other Minecraft versions."
+        ignoreMinecraftVersion -> "Install the newest build for this server type, whatever Minecraft version it lists."
         ignoreServerType -> "Install a build made for another server type. It may not load."
         else -> "Install the newest $channel build."
     }
@@ -47,7 +46,7 @@ data class InstallChoice(
     /** Network and editor installs return text only; they name the dashboard choice or the console command. */
     fun networkHint(platformId: String, marketplace: MarketplacePlatform): String = when {
         ignoreServerType -> "To install it anyway, run ${installCommand(platformId, marketplace).removePrefix("/")} in that server's console."
-        ignoreMinecraftVersion -> "To install it anyway, choose version $versionNumber and select Install anyway."
+        ignoreMinecraftVersion -> "To install it anyway, ${versionNumber?.let { "choose version $it and " } ?: ""}select Install anyway."
         else -> "Choose the $channel channel to install it."
     }
 
@@ -61,9 +60,26 @@ val Unavailable.choice: InstallChoice?
     get() = when (this) {
         is Unavailable.Prerelease -> InstallChoice(channel = version.releaseChannel)
         is Unavailable.OtherServerType -> InstallChoice(ignoreServerType = true)
-        is Unavailable.OtherMinecraftVersions -> InstallChoice(versionNumber = version.versionNumber, ignoreMinecraftVersion = true)
+        is Unavailable.OtherMinecraftVersions -> InstallChoice(ignoreMinecraftVersion = true)
         else -> null
     }
+
+/** The hover for the offered choice: for other Minecraft versions, which ones the builds list. */
+fun Unavailable.choiceHover(minecraftVersion: String?): String? = when (this) {
+    is Unavailable.OtherMinecraftVersions ->
+        "Builds list Minecraft ${minecraftVersions.summary()}; it may still work${minecraftVersion?.let { " on $it" } ?: ""}."
+    else -> choice?.does
+}
+
+/**
+ * Said after an install or update that skipped the Minecraft check, when the build does not list this
+ * server's version. Null when it does or when the build lists no Minecraft versions.
+ */
+fun Version.minecraftMismatchWarning(pluginName: String, minecraftVersion: String?): String? {
+    val listed = supportedMinecraftVersions.takeIf { it.isNotEmpty() } ?: return null
+    if (minecraftVersion == null || explicitlySupportsMinecraftVersion(minecraftVersion)) return null
+    return "$pluginName $versionNumber lists Minecraft ${listed.sortedWith(minecraftVersionOrder).summary()}, not $minecraftVersion. It may not load; check the console after a restart."
+}
 
 /** Said after an install or update without a channel picks a prerelease because no stable build fits. */
 fun Version.prereleaseNotice(pluginName: String): String? {
@@ -87,7 +103,7 @@ fun Unavailable.reason(runtimeTypes: List<ServerType>, minecraftVersion: String?
             "no $server build${minecraftVersion?.let { " for Minecraft $it" } ?: ""}. " +
                 "Build ${version.versionNumber} is for ${version.serverTypes.labels()}, so it may not load on $server"
         is Unavailable.OtherMinecraftVersions ->
-            "no build supports $target. Its $server builds support Minecraft ${minecraftVersions.summary()}"
+            "its $server builds list Minecraft ${minecraftVersions.summary()}${minecraftVersion?.let { ", not $it" } ?: ""}"
         is Unavailable.EmptyChannel -> "no builds in the $channel channel"
         is Unavailable.VersionNotFound -> "there is no version $versionNumber"
         is Unavailable.NoServerBuild ->
