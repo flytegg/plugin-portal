@@ -71,8 +71,8 @@ class PluginInventory(private val runtime: PortalRuntime) {
             if (running == null && disk == null && replacement == null) continue
             running?.let(usedLoaded::add)
             replacement?.let { usedPending += it.file }
-            // Files decide: a marketplace label such as v5.5.71-velocity often differs from the descriptor's 5.5.71.
-            val changedVersion = running != null && disk?.version != null && disk.version != running.description.version
+            val changedVersion = running != null && (plugin.version != running.description.version ||
+                (disk?.version != null && disk.version != running.description.version))
             val state = when {
                 running == null -> "staged-install"
                 replacement != null || changedVersion -> "staged-update"
