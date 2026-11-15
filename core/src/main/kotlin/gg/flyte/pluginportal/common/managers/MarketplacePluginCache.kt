@@ -5,6 +5,7 @@ import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.sendFailure
+import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.logging.PortalLogger
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
@@ -41,8 +42,12 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         timer = null
     }
 
+    /** Tracked plugins that updateAll would update, from the last background check. */
+    @Volatile var pluginUpdateCount = 0
+        private set
+    private var updatesAnnounced = false
+
     private fun loadLocalPluginData() {
-        // TODO: 'XX plugins need an update' message would go here or at least that info would be loaded here
         val plugins = API.fetchLocalPluginRemotes() ?: return pp.logger.warning("Failed to fetch installed plugin data from server")
         if (plugins.isEmpty()) return // unlucky
 
@@ -51,6 +56,24 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
             val platformId = plugin.platforms.byEntryId(entryid)?.platformWithId ?: return@forEach pp.logger.severe("Failed to load platform with EID $entryid")
             putPlugin(plugin, platformId)
         }
+
+        if (!Features.UPDATE.isEnabled()) return
+        pluginUpdateCount = LocalPluginCache
+            .filter { !it.excludedFromUpdates && it.name != pp.description.name }
+            .count { local -> runCatching { local.targetUpdateVersion() != null }.getOrDefault(false) }
+        // Console hears about updates once per startup; joins read the latest count.
+        if (updatesAnnounced) return
+        updatesAnnounced = true
+        pluginUpdateNotice(pluginUpdateCount, "/${pp.commandName}", PluginPortalBase.info.hasPremiumEntitlement())
+            ?.let { pp.logger.info(it.first) }
+    }
+
+    /** The notice text and the command it suggests, or null when nothing needs an update. */
+    fun pluginUpdateNotice(count: Int, command: String, premium: Boolean): Pair<String, String>? {
+        if (count <= 0) return null
+        val subject = if (count == 1) "1 tracked plugin has an update." else "$count tracked plugins have updates."
+        return if (premium) "$subject Run $command updateAll to install ${if (count == 1) "it" else "them"}." to "$command updateAll"
+        else "$subject Run $command list --outdated to see them, then $command update <name>." to "$command list --outdated"
     }
 
     fun getFilteredPlugins(prefix: String, platform: MarketplacePlatform? = null): List<Plugin> = API.getPlugins(prefix, platform = platform)?.toList() ?: listOf()

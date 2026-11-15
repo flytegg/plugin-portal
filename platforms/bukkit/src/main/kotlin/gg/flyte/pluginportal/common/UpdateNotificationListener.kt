@@ -2,8 +2,10 @@ package gg.flyte.pluginportal.common
 
 import gg.flyte.pluginportal.common.chat.appendPrimary
 import gg.flyte.pluginportal.common.chat.textPrimary
+import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.event.EventHandler
@@ -18,12 +20,19 @@ class UpdateNotificationListener : Listener {
 
     @EventHandler
     fun sendUpdateAvailableMessage(event: PlayerJoinEvent) {
-        if (!event.player.hasPermission("pluginportal.admin")) return;
-        if (!PluginPortalBase.updateIsAvailable) return;
-
         val audience = gg.flyte.pluginportal.plugin.PluginPortal.instance.audiences.player(event.player)
-        audience.sendMessage(updatePluginPortalComponent)
+        if (event.player.hasPermission("pluginportal.admin") && PluginPortalBase.updateIsAvailable) {
+            audience.sendMessage(updatePluginPortalComponent)
+        }
 
-        // TODO: Can notify about other plugins' status as well.
+        if (!event.player.hasPermission("pluginportal.maintain.update")) return
+        val (notice, command) = MarketplacePluginCache.pluginUpdateNotice(
+            MarketplacePluginCache.pluginUpdateCount, "/pp", PluginPortalBase.info.hasPremiumEntitlement(),
+        ) ?: return
+        audience.sendMessage(
+            textPrimary(notice)
+                .clickEvent(ClickEvent.suggestCommand(command))
+                .hoverEvent(HoverEvent.showText(Component.text("Click to suggest $command")))
+        )
     }
 }

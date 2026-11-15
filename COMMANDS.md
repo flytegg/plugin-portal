@@ -129,6 +129,11 @@ It does not update external plugins. Use `/pp external updateAll` for those plug
 A blacklist entry only affects marketplace bulk updates.
 A manual update for one plugin still works. Plugin Portal refuses to uninstall itself.
 
+After startup, Plugin Portal checks tracked plugins for updates in the background.
+If updates are available, the console shows the count and the command to apply them, once per startup.
+On Bukkit, players with `pluginportal.maintain.update` see the same notice when they join.
+The count skips excluded plugins. Disable `EnabledFeatures.UPDATE` to turn off the notice.
+
 ## Recognize installed JARs
 
 These commands require a Premium key and `pluginportal.manage.recognize`.
