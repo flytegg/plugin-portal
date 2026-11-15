@@ -53,9 +53,10 @@ const RUNNABLE: Record<Platform, string[]> = {
 const CASES: Case[] = [
   { market: "MODRINTH", id: "P1OZGk5p", label: "ViaVersion" },
   { market: "MODRINTH", id: "DKY9btbd", label: "WorldGuard" },
+  // Beta-only for most runtimes: without --channel it installs the newest beta and says so.
   { market: "MODRINTH", id: "FfpCagQb", label: "Enchanted Timber" },
-  // Beta-only for most runtimes: installs the newest beta without --channel. Explicit channel forces beta.
-  { market: "MODRINTH", id: "FfpCagQb", label: "Enchanted Timber", channel: "beta" },
+  // ViaVersion has releases and newer betas: the default above installs a release; --channel beta forces a beta.
+  { market: "MODRINTH", id: "P1OZGk5p", label: "ViaVersion", channel: "beta" },
   { market: "MODRINTH", id: "quLDfyDl", label: "SimpleClans" },
   { market: "MODRINTH", id: "Q10irTG0", label: "Velocitab" },
   { market: "HANGAR", id: "MiniMOTD", label: "MiniMOTD" },
@@ -107,8 +108,12 @@ async function runRuntime(runtime: Runtime) {
       const expected = newestCompatible(versions, runtime, plugin.channel);
       const scenario = `install ${plugin.label}${plugin.channel ? ` (${plugin.channel})` : ""}`;
       if (await trackedPlugin(dataDir, plugin)) {
-        row(scenario, "SKIP", "-", "-", "already installed by an earlier case");
-        continue;
+        if (!plugin.channel) {
+          row(scenario, "SKIP", "-", "-", "already installed by an earlier case");
+          continue;
+        }
+        // An explicit channel reinstalls over the default-channel install.
+        await server.command(`${cmd} uninstall ${plugin.id} --byId`, UNINSTALL_DONE, 60_000);
       }
       const result = await server.command(`${cmd} install ${plugin.id} --from ${plugin.market.toLowerCase()}${plugin.channel ? ` --channel ${plugin.channel}` : ""} --byId`, INSTALL_DONE, 150_000);
       const tracked = await trackedPlugin(dataDir, plugin);
@@ -124,6 +129,10 @@ async function runRuntime(runtime: Runtime) {
       const problems = await fileProblems(dir, runtime, tracked, false);
       if (!expected) problems.push("expected a refusal: no build is compatible");
       else if (tracked.version !== expected.versionNumber) problems.push(`not the newest compatible build`);
+      const notice = /no stable release for your server, so this is an? \w+/i.test(result);
+      if (expected && !plugin.channel && expected.channel !== "release" && !notice) problems.push("no prerelease notice");
+      if (notice && (plugin.channel || expected?.channel === "release")) problems.push("prerelease notice on a release or explicit channel");
+      if (plugin.label === "WorldGuard" && !/WorldGuard needs WorldEdit\. Install it: \/pp install WorldEdit/.test(result)) problems.push("no missing WorldEdit dependency line");
       row(scenario, problems.length ? "FAIL" : "PASS", chosen ? describe(chosen) : `${tracked.version} (no compatible build has this number)`,
         expected ? describe(expected) : "refuse", problems.join("; "));
     }
