@@ -84,16 +84,25 @@ class PluginInventoryTest {
         }
     }
 
-    @Test fun `cache or installed version differences report staged updates`() {
+    @Test fun `installed descriptor differences report staged updates`() {
         runtime().use { runtime ->
             val installed = jar(File(runtime.installDirectory, "fixture.jar"), "2")
             load()
             val snapshot = runtime.inventory.snapshot(listOf(managed(installed, "1")))
             assertEquals("staged-update", snapshot.plugins.single().state)
             assertEquals("2", snapshot.plugins.single().stagedVersion)
-            jar(installed, "1")
-            val cached = runtime.inventory.snapshot(listOf(managed(installed, "2")))
-            assertEquals("2", cached.plugins.single().stagedVersion)
+        }
+    }
+
+    @Test fun `a catalog version that differs from plugin yml is not a pending restart`() {
+        // 3.x installed LuckPerms as "v5.5.71-bukkit"; its plugin.yml says 5.5.71. 4.0 showed "restart to apply" forever.
+        runtime().use { runtime ->
+            val installed = jar(File(runtime.installDirectory, "fixture.jar"), "5.5.71")
+            load("5.5.71")
+            val snapshot = runtime.inventory.snapshot(listOf(managed(installed, "v5.5.71-bukkit")))
+            assertEquals("running", snapshot.plugins.single().state)
+            assertNull(snapshot.plugins.single().stagedVersion)
+            assertFalse(snapshot.restartRequired)
         }
     }
 

@@ -71,8 +71,8 @@ class PluginInventory(private val runtime: PortalRuntime) {
             if (running == null && disk == null && replacement == null) continue
             running?.let(usedLoaded::add)
             replacement?.let { usedPending += it.file }
-            val changedVersion = running != null && (plugin.version != running.description.version ||
-                (disk?.version != null && disk.version != running.description.version))
+            // Compare descriptor to descriptor. Catalog versions such as "v5.5.71-bukkit" rarely match plugin.yml.
+            val changedVersion = running != null && (disk?.version ?: plugin.version) != running.description.version
             val state = when {
                 running == null -> "staged-install"
                 replacement != null || changedVersion -> "staged-update"
