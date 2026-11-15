@@ -39,6 +39,14 @@ data class LocalPlugin(
         }
     }
 
+    /** Why no build in this plugin's channel fits the server any more, or null when one does. */
+    fun whyNoCompatibleUpdate(plugin: Plugin = marketplacePlugin): Unavailable? {
+        if (targetUpdateVersion(plugin, includeCurrent = true) != null) return null
+        val platformPlugin = plugin.platform(platform) ?: return null
+        val versions = API.getPluginVersions(platformPlugin.platformWithId)?.toList() ?: platformPlugin.versions
+        return versions.whyUnavailable(preferredChannel, currentServerTypePreference(), currentMinecraftVersion())
+    }
+
     internal fun targetUpdateVersion(
         platformPlugin: PlatformPlugin,
         serverTypes: List<ServerType>,
@@ -50,7 +58,6 @@ data class LocalPlugin(
 
         if (
             cachedTarget != null
-            && cachedTarget.hasResolvedChannel(preferredChannel)
             && (includeCurrent || isNewerThanInstalled(cachedTarget))
             && cachedTarget.bestServerTypeRank(serverTypes) == 0
             && (minecraftVersion == null || cachedTarget.explicitlySupportsMinecraftVersion(minecraftVersion))
@@ -60,7 +67,7 @@ data class LocalPlugin(
         val target = if (fullVersions != null) {
             fullVersions.newestCompatibleVersion(preferredChannel, serverTypes, minecraftVersion)
         } else {
-            cachedTarget?.takeIf { it.hasResolvedChannel(preferredChannel) }
+            cachedTarget
         }
         return target?.takeIf { includeCurrent || isNewerThanInstalled(it) }
     }

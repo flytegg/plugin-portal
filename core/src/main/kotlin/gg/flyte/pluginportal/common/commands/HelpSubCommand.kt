@@ -133,10 +133,13 @@ class HelpSubCommand {
             "Choose page 1 to 3, or a command name.",
             "Example: /pp help platform"
         )),
-        "install" to ("/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>] [--page <number>]" to listOf(
+        "install" to ("/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion] [--page <number>]" to listOf(
             "Install a compatible plugin. Restart the server to load it.",
             "Quote names with spaces. --byId requires a platform and its project ID.",
             "The channel is positional: release, beta, alpha, or a provider channel.",
+            "Without a channel, only release builds install. A refusal shows why and the command for the alternative.",
+            "--ignoreServerType accepts builds for other Bukkit-family servers. They may not load.",
+            "--ignoreMinecraftVersion skips the Minecraft check for the --version you choose.",
             "An exact version is excluded from updateAll.",
             "Add --server <name> or --servers <name,name> for explicit remote targets.",
             "Example: /pp install LuckPerms MODRINTH release"

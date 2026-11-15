@@ -156,12 +156,15 @@ private val serverTypeTokens = ServerType.values().map { it.name.lowercase() }.t
 internal val Version.releaseKey: String
     get() = versionNumber.lowercase().split('-', '+', '_').filterNot { it in serverTypeTokens }.joinToString("-")
 
+/** Without a channel, only stable builds qualify; prereleases are an explicit choice (see [whyUnavailable]). */
 fun List<Version>.newestCompatibleVersion(channel: String?, serverTypePreference: List<ServerType>, minecraftVersion: String? = null): Version? =
     mapNotNull { version -> version.forRuntime(serverTypePreference) }
-        .filter { version -> channel == null || version.releaseChannel.equals(channel, ignoreCase = true) }
-        .preferStableChannel(channel)
+        .filter { version -> version.inChannel(channel) }
         .preferMinecraftVersion(minecraftVersion)
         .bestCompatibleVersion(serverTypePreference)
+
+private fun Version.inChannel(channel: String?): Boolean =
+    if (channel == null) isStable else releaseChannel.equals(channel, ignoreCase = true)
 
 fun PlatformPlugin.newestCompatibleVersionWithFallback(
     channel: String?,
@@ -170,17 +173,109 @@ fun PlatformPlugin.newestCompatibleVersionWithFallback(
     fetchVersions: () -> List<Version>?
 ): Version? {
     val cached = newestCompatibleVersion(channel, serverTypePreference, minecraftVersion)
-    if (cached != null && cached.hasResolvedChannel(channel) && cached.isSpecificMatch(serverTypePreference, minecraftVersion)) return cached
+    if (cached != null && cached.isSpecificMatch(serverTypePreference, minecraftVersion)) return cached
 
     // A successful lookup with no match is authoritative, not a reason to reuse the slice.
     val full = fetchVersions()
     if (full != null) return full.newestCompatibleVersion(channel, serverTypePreference, minecraftVersion)
-    return cached?.takeIf { it.hasResolvedChannel(channel) }
+    return cached
 }
 
-internal fun Version.hasResolvedChannel(requestedChannel: String?): Boolean =
-    requestedChannel != null || releaseChannel.equals("release", ignoreCase = true) ||
-        releaseChannel.equals("stable", ignoreCase = true)
+sealed class VersionSelection {
+    data class Found(val version: Version) : VersionSelection()
+    data class Refused(val reason: Unavailable) : VersionSelection()
+}
+
+/** [newestCompatibleVersionWithFallback], with the reason for a refusal taken from the same version list. */
+fun PlatformPlugin.selectNewestCompatibleVersion(
+    channel: String?,
+    serverTypePreference: List<ServerType>,
+    minecraftVersion: String?,
+    fetchVersions: () -> List<Version>?,
+): VersionSelection {
+    var fetched: List<Version>? = null
+    val version = newestCompatibleVersionWithFallback(channel, serverTypePreference, minecraftVersion) { fetchVersions().also { fetched = it } }
+    return if (version != null) VersionSelection.Found(version)
+    else VersionSelection.Refused((fetched ?: versions).whyUnavailable(channel, serverTypePreference, minecraftVersion))
+}
+
+/** Why the requested selection found no build, and the one explicit choice that would install something. */
+sealed class Unavailable {
+    /** No stable build fits, but this prerelease does. */
+    data class Prerelease(val version: Version) : Unavailable()
+    /** Only a build for another server of the same family fits, such as a Paper-only build on Spigot. */
+    data class OtherServerType(val version: Version) : Unavailable()
+    /** Builds exist for this server, but none lists this Minecraft version. */
+    data class OtherMinecraftVersions(val version: Version, val minecraftVersions: List<String>) : Unavailable()
+    data class EmptyChannel(val channel: String) : Unavailable()
+    data class VersionNotFound(val versionNumber: String) : Unavailable()
+    /** Nothing fits this server; [serverTypes] lists what the builds are for. */
+    data class NoServerBuild(val serverTypes: List<ServerType>) : Unavailable()
+}
+
+/**
+ * Explain why [newestCompatibleVersion] (or, with [versionNumber], an exact selection) found nothing.
+ * The first reason that has a working alternative wins. Nothing here is installed automatically.
+ */
+fun List<Version>.whyUnavailable(
+    channel: String?,
+    serverTypes: List<ServerType>,
+    minecraftVersion: String?,
+    versionNumber: String? = null,
+): Unavailable {
+    val candidates = if (versionNumber == null) this else filter { it.versionNumber == versionNumber }
+    if (versionNumber != null && candidates.isEmpty()) return Unavailable.VersionNotFound(versionNumber)
+    if (channel != null && candidates.none { it.releaseChannel.equals(channel, ignoreCase = true) }) return Unavailable.EmptyChannel(channel)
+    // An exact version ignores the stable default, so only the channel narrows it.
+    val selectable: (Version) -> Boolean = { version ->
+        if (versionNumber != null) channel == null || version.releaseChannel.equals(channel, ignoreCase = true) else version.inChannel(channel)
+    }
+    val runtime = candidates.mapNotNull { it.forRuntime(serverTypes) }
+
+    if (versionNumber == null && (channel == null || isStableChannel(channel))) {
+        val prereleases = runtime.filterNot { it.isStable }.preferMinecraftVersion(minecraftVersion)
+        val safest = prereleases.filter { it.releaseChannel.equals("beta", ignoreCase = true) }.ifEmpty { prereleases }
+        safest.bestCompatibleVersion(serverTypes)?.let { return Unavailable.Prerelease(it) }
+    }
+
+    val otherTypes = serverTypes.withOtherServerTypes()
+    if (otherTypes != serverTypes) {
+        candidates.mapNotNull { it.forRuntime(otherTypes) }.filter(selectable).preferMinecraftVersion(minecraftVersion)
+            .bestCompatibleVersion(otherTypes)
+            ?.let { return Unavailable.OtherServerType(it) }
+    }
+
+    if (minecraftVersion != null) {
+        val forServer = runtime.filter(selectable).ifEmpty { if (channel == null) runtime else emptyList() }
+        forServer.bestCompatibleVersion(serverTypes)?.let { newest ->
+            val supported = forServer.flatMap { it.supportedMinecraftVersions }.distinct().sortedWith(minecraftVersionOrder)
+            return Unavailable.OtherMinecraftVersions(newest, supported)
+        }
+    }
+
+    return Unavailable.NoServerBuild(candidates.flatMap { version ->
+        version.artifacts?.flatMap { it.serverTypes.toList() }.orEmpty() + version.serverTypes
+    }.distinct())
+}
+
+/** Bukkit-family servers can opt in to builds for other Bukkit-family servers; proxies cannot. */
+private val bukkitFamily = listOf(ServerType.PAPER, ServerType.PURPUR, ServerType.PUFFERFISH, ServerType.FOLIA, ServerType.SPIGOT, ServerType.BUKKIT)
+
+fun List<ServerType>.withOtherServerTypes(): List<ServerType> =
+    if (any { it in bukkitFamily }) (this + bukkitFamily).distinct() else this
+
+/** Releases without a channel come from marketplaces that do not mark prereleases. */
+val Version.isStable: Boolean get() = releaseChannel.isNullOrBlank() || isStableChannel(releaseChannel)
+
+private fun isStableChannel(channel: String) = channel.equals("release", ignoreCase = true) || channel.equals("stable", ignoreCase = true)
+
+private val minecraftVersionOrder = Comparator<String> { left, right ->
+    val leftParts = left.split(".").map { it.toIntOrNull() ?: 0 }
+    val rightParts = right.split(".").map { it.toIntOrNull() ?: 0 }
+    (0 until maxOf(leftParts.size, rightParts.size))
+        .map { index -> leftParts.getOrElse(index) { 0 }.compareTo(rightParts.getOrElse(index) { 0 }) }
+        .firstOrNull { it != 0 } ?: 0
+}
 
 fun PlatformPlugin.exactCompatibleVersionWithFallback(
     versionNumber: String,
@@ -215,15 +310,6 @@ private fun List<Version>.preferMinecraftVersion(minecraftVersion: String?): Lis
     if (explicitMatches.isNotEmpty()) return explicitMatches
 
     return filter { version -> version.mcVersions.isNullOrEmpty() }
-}
-
-private fun List<Version>.preferStableChannel(requestedChannel: String?): List<Version> {
-    if (requestedChannel != null) return this
-    val stableVersions = filter { version ->
-        version.releaseChannel.equals("release", ignoreCase = true) ||
-            version.releaseChannel.equals("stable", ignoreCase = true)
-    }
-    return stableVersions.ifEmpty { this }
 }
 
 private fun Version.isSpecificMatch(serverTypePreference: List<ServerType>, minecraftVersion: String?): Boolean {

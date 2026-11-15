@@ -92,6 +92,15 @@ fun Audience.sendUnAuthed() = sendMessage(
 
 private fun Audience.send(status: Status, msg: String) = sendMessage(status(status, msg).boxed())
 
+/** A refusal plus the exact command for the explicit alternative. Click fills it in; the console shows it as text. */
+fun Audience.sendFailure(msg: String, lead: String, command: String) = sendMessage(
+    status(Status.FAILURE, msg)
+        .append(Component.newline())
+        .append(textSecondary(lead))
+        .append(textPrimary(command).suggestCommand(command).showOnHover("Click to fill in this command"))
+        .boxed()
+)
+
 
 fun Audience.isConsole() = get(Identity.UUID).isEmpty && "CONSOLE" == get(Identity.NAME).getOrDefault("")
 

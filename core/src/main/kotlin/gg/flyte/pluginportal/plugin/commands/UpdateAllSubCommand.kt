@@ -12,6 +12,9 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.installUpdate
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
+import gg.flyte.pluginportal.common.types.describe
+import gg.flyte.pluginportal.common.util.currentMinecraftVersion
+import gg.flyte.pluginportal.common.util.currentServerTypePreference
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.ActionResponseComponent
 import gg.flyte.pluginportal.common.util.ActionResponseString
@@ -68,7 +71,8 @@ class UpdateAllSubCommand {
                         val target = local.targetUpdateVersion(remote, includeCurrent = true)
                         if (target == null) {
                             skipped++
-                            audience.sendInfo("Skipped ${local.name}: no compatible version found")
+                            val reason = local.whyNoCompatibleUpdate(remote)?.describe(remote.name, currentServerTypePreference(), currentMinecraftVersion())
+                            audience.sendInfo("Skipped ${local.name}: ${reason ?: "no compatible version found"}")
                         } else if (ignoreOutdated || local.targetUpdateVersion(remote) != null) {
                             updates[local] = remote to target
                         }

@@ -74,7 +74,7 @@ On Modrinth, use the project ID, such as `P1OZGk5p`, instead of the URL slug.
 
 | Command | Permission | Purpose |
 | --- | --- | --- |
-| `/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>] [--page <number>]` | `pluginportal.manage.install` | Downloads a compatible plugin JAR. |
+| `/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion] [--page <number>]` | `pluginportal.manage.install` | Downloads a compatible plugin JAR. |
 | `/pp update <name> [--byId] [--ignoreOutdated] [--refresh] [--channel <name>] [--version <version>]` | `pluginportal.maintain.update` | Updates one tracked plugin. |
 | `/pp updateAll [--ignoreOutdated]` | `pluginportal.maintain.update` | Updates tracked marketplace plugins. Premium. |
 | `/pp blacklist [name] [--byId] [--page <number>] [--full]` | `pluginportal.maintain.update` | Changes the exclusion from `updateAll`. If you omit the name, lists exclusions. |
@@ -93,8 +93,27 @@ While the server or proxy still has a removed plugin loaded, the plugin stays in
 `/pp info` reports how many changes apply after a restart.
 `/pp reload` does not load JARs.
 
-Plugin Portal selects versions for the server software and Minecraft version.
-If the marketplace has release or stable builds, an install without a channel prefers those builds.
+Plugin Portal installs the newest release that has a build for the server software and Minecraft version.
+If that release has separate files, such as a Paper file and a Bukkit file, it picks the file for your server type.
+Folia only gets builds marked for Folia. Folia does not load other plugins.
+
+Without a channel, Plugin Portal installs only release builds. Builds without a channel count as releases.
+Plugin Portal never installs a prerelease, a build for another server type, or a build for another Minecraft version on its own.
+If no build qualifies, the message gives the reason and the command for the alternative.
+Click the command to fill it in. The console shows it as text.
+
+| Reason | Alternative |
+| --- | --- |
+| Only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> MODRINTH beta --byId`. |
+| Only a build for another server type is compatible, such as a Paper-only build on Spigot. | Add `--ignoreServerType`. The build may not load. |
+| The builds support only other Minecraft versions. The message lists them. | Add `--version <version> --ignoreMinecraftVersion` to install that exact version. |
+
+`--ignoreServerType` accepts builds for other Bukkit-family servers: Paper, Purpur, Pufferfish, Folia, Spigot, and Bukkit.
+It never accepts proxy or modded builds, and does nothing on Velocity.
+On Folia, Plugin Portal still refuses a JAR that is not marked as supporting Folia.
+`--ignoreMinecraftVersion` requires `--version`. It skips only the Minecraft version check.
+Plugin Portal does not save these options. Updates still use the normal checks.
+
 The channel on `/pp install` is a positional argument.
 The channel on `/pp update` is a flag.
 
@@ -114,7 +133,7 @@ To permit bulk updates again, use `/pp blacklist <name>` to remove that exclusio
 To skip a plugin in every bulk update, add its name to `UpdateAll.Exclude` in `config.yml`.
 `/pp blacklist` lists both kinds of exclusion. Config entries show `config.yml`.
 
-The dashboard's **Install anyway** option bypasses Minecraft-version metadata for an exact release.
+The dashboard's **Install anyway** option bypasses Minecraft-version metadata for an exact release, like `--ignoreMinecraftVersion`.
 It still requires a JAR for the correct server platform.
 The review step records this choice. The choice does not change future compatibility checks.
 
@@ -285,7 +304,7 @@ Restart the server to apply JAR changes.
 | --- | --- |
 | Plugin Portal does not track a plugin | Run recognition, or install the plugin through Plugin Portal. Check `/pp list --all`. |
 | A new upstream release is absent | Try `/pp update <name> --refresh`. If the release is still absent, report the marketplace URL and version. API catalog scans can have delays. |
-| No compatible version is available | Check the Minecraft version, server type, and selected channel. Do not put a client mod or datapack in the plugin folder. |
+| No compatible version is available | Read the reason in the message. Use the suggested command only if you accept the risk. Do not put a client mod or datapack in the plugin folder. |
 | The download succeeded but the old code still runs | Restart the server to apply the staged update. |
 | The API denies network access | Check the account purchase, node role, and enrollment. Do not share the node credential or enrollment code. |
 | The editor session is absent | Run `/pp editor` again. |
@@ -334,7 +353,9 @@ If names are duplicates, use UUIDs. Always specify the targets.
 
 On Velocity, use `/ppv`. The server's `/pp` command remains available.
 Remote `list` supports `--page`, `--full`, `--untracked`, `--all`, and `--detailed`.
-Remote commands do not support `--outdated`, `--external`, `update --refresh`, or `update --ignoreOutdated`.
+Remote commands do not support `--outdated`, `--external`, `install --ignoreServerType`, `update --refresh`, or `update --ignoreOutdated`.
+Remote installs support `--ignoreMinecraftVersion` with `--version`.
+Remote results give the same reasons. For a build for another server type, run the install in that server's console.
 Exact versions and release channels use the same install/update arguments as local commands.
 
 The dashboard starts in read-only mode. It shows each linked server's status and plugin inventory.

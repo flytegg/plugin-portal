@@ -56,10 +56,10 @@ class SocketActions {
                     return@SocketAction PluginActionResponse(false, (fetched ?: platformPlugin.versions).exactVersionFailure(versionNumber, channel, serverTypes, actualMinecraftVersion))
             }
         } else {
-            platformPlugin.newestCompatibleVersionWithFallback(channel, serverTypes, minecraftVersion) {
-                API.getPluginVersions(platformPlugin.platformWithId)?.toList()
+            when (val selection = platformPlugin.selectNewestCompatibleVersion(channel, serverTypes, minecraftVersion) { API.getPluginVersions(platformPlugin.platformWithId)?.toList() }) {
+                is VersionSelection.Found -> selection.version
+                is VersionSelection.Refused -> return@SocketAction refusal(plugin.name, platformPlugin, selection.reason, serverTypes, minecraftVersion)
             }
-                ?: return@SocketAction PluginActionResponse(false, "No compatible version for Minecraft ${currentMinecraftVersion()} on ${currentServerTypePreference().first().name}. Choose an exact version to review compatibility or install anyway.")
         }
 
         val localPlugin = plugin.download(
@@ -128,10 +128,14 @@ class SocketActions {
                 ExactVersionSelection.NotFound -> return@SocketAction PluginActionResponse(false, (fetched ?: platformPlugin.versions).exactVersionFailure(versionNumber, channel, types, actualMinecraft))
             }
         } else if (data.has("channel")) {
-            platformPlugin.newestCompatibleVersionWithFallback(channel, types, minecraft) { API.getPluginVersions(platformPlugin.platformWithId)?.toList() }
-                ?: return@SocketAction PluginActionResponse(false, "No compatible version for Minecraft ${currentMinecraftVersion()} on ${currentServerTypePreference().first().name}. Choose an exact version to review compatibility or install anyway.")
+            when (val selection = platformPlugin.selectNewestCompatibleVersion(channel, types, minecraft) { API.getPluginVersions(platformPlugin.platformWithId)?.toList() }) {
+                is VersionSelection.Found -> selection.version
+                is VersionSelection.Refused -> return@SocketAction refusal(remote.name, platformPlugin, selection.reason, types, minecraft)
+            }
         } else localPlugin.targetUpdateVersion(remote)
-            ?: return@SocketAction PluginActionResponse(true, "Plugin is already up to date")
+            ?: return@SocketAction localPlugin.whyNoCompatibleUpdate(remote)
+                ?.let { reason -> refusal(remote.name, platformPlugin, reason, types, minecraft) }
+            ?: PluginActionResponse(true, "Plugin is already up to date")
         if (localPlugin.matchesVersion(selected)) return@SocketAction PluginActionResponse(true, "Plugin is already up to date")
             
         // Use the built-in update method from LocalPluginCache
@@ -180,10 +184,12 @@ class SocketActions {
             ?: return@SocketAction PluginActionResponse(false, "${marketplacePlugin.name} is not available on $targetPlatform")
         val serverTypes = currentServerTypePreference()
         val minecraftVersion = currentMinecraftVersion()
-        val version = platformPlugin.newestCompatibleVersionWithFallback(localPlugin.preferredChannel, serverTypes, minecraftVersion) {
+        val version = when (val selection = platformPlugin.selectNewestCompatibleVersion(localPlugin.preferredChannel, serverTypes, minecraftVersion) {
             API.getPluginVersions(platformPlugin.platformWithId)?.toList()
+        }) {
+            is VersionSelection.Found -> selection.version
+            is VersionSelection.Refused -> return@SocketAction refusal(marketplacePlugin.name, platformPlugin, selection.reason, serverTypes, minecraftVersion)
         }
-            ?: return@SocketAction PluginActionResponse(false, "No compatible version for Minecraft ${currentMinecraftVersion()} on ${currentServerTypePreference().first().name}. Choose an exact version to review compatibility or install anyway.")
 
         val newPlugin = marketplacePlugin.download(
             update = true,
@@ -200,6 +206,13 @@ class SocketActions {
         PluginActionResponse(true)
     }
 }
+
+/** Remote results are text: the reason, then the dashboard choice or console command that would install it. */
+private fun refusal(pluginName: String, platformPlugin: PlatformPlugin, reason: Unavailable, serverTypes: List<gg.flyte.pluginportal.common.types.enums.ServerType>, minecraftVersion: String?) =
+    PluginActionResponse(false, listOfNotNull(
+        reason.describe(pluginName, serverTypes, minecraftVersion),
+        reason.choice?.networkHint(platformPlugin.platformId, platformPlugin.platform),
+    ).joinToString(" "))
 
 class SocketAction<T>(
     val name: String, 

@@ -13,6 +13,8 @@ import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.ExactVersionSelection
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
+import gg.flyte.pluginportal.common.types.Unavailable
+import gg.flyte.pluginportal.common.types.describe
 import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.types.exactCompatibleVersionWithFallback
 import gg.flyte.pluginportal.common.util.SharedComponents
@@ -126,8 +128,11 @@ class UpdateSubCommand {
 
         val updateTarget = marketplacePluginOverride?.let { localPlugin.targetUpdateVersion(it) }
         val isUpToDate = marketplacePluginOverride?.let { updateTarget == null } ?: localPlugin.isUpToDate
-        if (exactVersionNumber == null && !ignoreOutdated && isUpToDate) {
-            return audience.sendSuccess("Plugin is already up to date")
+        if (exactVersionNumber == null && isUpToDate) {
+            val plugin = marketplacePluginOverride ?: runCatching { localPlugin.marketplacePlugin }.getOrNull()
+            val reason = plugin?.let { localPlugin.whyNoCompatibleUpdate(it) }
+            if (reason != null) return sendNoCompatibleUpdate(audience, localPlugin, plugin.name, reason)
+            if (!ignoreOutdated) return audience.sendSuccess("Plugin is already up to date")
         }
 
         audience.sendMessage(progress("Updating", localPlugin.name))
@@ -160,6 +165,14 @@ class UpdateSubCommand {
         } else {
             response.alertFailure(audience)
         }
+    }
+
+    /** The installed build stays; only a channel switch is offered, since update has no compatibility overrides. */
+    private fun sendNoCompatibleUpdate(audience: Audience, localPlugin: LocalPlugin, pluginName: String, reason: Unavailable) {
+        val message = reason.describe(pluginName, currentServerTypePreference(), currentMinecraftVersion()) + " The installed version stays."
+        val channel = (reason as? Unavailable.Prerelease)?.version?.releaseChannel
+            ?: return audience.sendFailure(message)
+        audience.sendFailure(message, "To switch to that channel, run: ", "/pp update ${localPlugin.platformId.quotedArgument()} --byId --channel ${channel.quotedArgument()}")
     }
 
     private fun buildUpdateSuggestionSuffix(ignoreOutdated: Boolean, refresh: Boolean, channel: String?, versionNumber: String?): String {

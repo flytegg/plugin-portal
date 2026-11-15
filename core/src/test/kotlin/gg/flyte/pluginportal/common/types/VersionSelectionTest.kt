@@ -76,10 +76,11 @@ class VersionSelectionTest {
     }
 
     @Test
-    fun `complete prerelease only project remains installable`() {
+    fun `prerelease only project is refused by default and offered as an explicit channel`() {
         val alpha = cachedAlpha()
-        val selected = platformEntry(listOf(alpha)).newestCompatibleVersionWithFallback(null, listOf(ServerType.PAPER), "1.21.4") { listOf(alpha) }
-        assertEquals(alpha, selected)
+        val selection = platformEntry(listOf(alpha)).selectNewestCompatibleVersion(null, listOf(ServerType.PAPER), "1.21.4") { listOf(alpha) }
+        assertEquals(VersionSelection.Refused(Unavailable.Prerelease(alpha)), selection)
+        assertEquals(alpha, platformEntry(listOf(alpha)).newestCompatibleVersionWithFallback("alpha", listOf(ServerType.PAPER), "1.21.4") { listOf(alpha) })
     }
 
     @Test

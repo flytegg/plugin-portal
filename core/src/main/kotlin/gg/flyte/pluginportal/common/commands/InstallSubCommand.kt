@@ -13,8 +13,16 @@ import gg.flyte.pluginportal.common.commands.lamp.ReleaseChannelSuggestionProvid
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.ExactVersionSelection
+import gg.flyte.pluginportal.common.types.InstallChoice
+import gg.flyte.pluginportal.common.types.Unavailable
+import gg.flyte.pluginportal.common.types.Version
+import gg.flyte.pluginportal.common.types.VersionSelection
+import gg.flyte.pluginportal.common.types.choice
+import gg.flyte.pluginportal.common.types.describe
 import gg.flyte.pluginportal.common.types.exactCompatibleVersionWithFallback
-import gg.flyte.pluginportal.common.types.newestCompatibleVersionWithFallback
+import gg.flyte.pluginportal.common.types.selectNewestCompatibleVersion
+import gg.flyte.pluginportal.common.types.whyUnavailable
+import gg.flyte.pluginportal.common.types.withOtherServerTypes
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.util.async
@@ -45,10 +53,19 @@ class InstallSubCommand {
         @Optional @Switch(value="exact", shorthand='e') exact: Boolean = false,
         @Optional @Flag("version") @Named("version") versionNumber: String? = null,
         @Optional @Flag("page") page: Int? = null,
+        @Optional @Switch("ignoreServerType") ignoreServerType: Boolean = false,
+        @Optional @Switch("ignoreMinecraftVersion") ignoreMinecraftVersion: Boolean = false,
         @Optional @Flag("server") @SuggestWith(ServerTargetSuggestionProvider::class) server: String? = null,
         @Optional @Flag(value = "servers", shorthand = 'S') @SuggestWith(ServerTargetSuggestionProvider::class) servers: String? = null,
     ) {
-        if (ServerTargets.requested(actor, server, servers) { selection -> ServerTargets.install(actor, selection, name, platform, byId, exact, versionNumber, channel) }) return
+        if (ignoreMinecraftVersion && versionNumber.isNullOrBlank()) {
+            audience.sendFailure("Add --version <version> to choose the build that --ignoreMinecraftVersion installs.")
+            return
+        }
+        if (ServerTargets.requested(actor, server, servers) { selection ->
+            require(!ignoreServerType) { "Remote installs do not support --ignoreServerType. Run the install in that server's console." }
+            ServerTargets.install(actor, selection, name, platform, byId, exact, versionNumber, channel, ignoreMinecraftVersion)
+        }) return
 
         
         // Handle marketplace plugin installation
@@ -80,17 +97,25 @@ class InstallSubCommand {
                     val targetChannel = channel?.takeIf { it.isNotBlank() }
                     val targetPlatform = platform?.let { plugin.platform(it) } ?: plugin.platforms.bestDownloadable
                     if (targetPlatform == null) {
-                        audience.sendFailure("No compatible version found for ${targetChannel ?: "the default channel"}")
+                        audience.sendFailure("No enabled marketplace offers ${plugin.name}. Check DownloadPlatforms.Disabled in config.yml.")
                         return@async
                     }
 
-                    val serverTypes = currentServerTypePreference()
-                    val minecraftVersion = currentMinecraftVersion()
+                    val runtimeTypes = currentServerTypePreference()
+                    val serverTypes = if (ignoreServerType) runtimeTypes.withOtherServerTypes() else runtimeTypes
+                    val minecraftVersion = if (ignoreMinecraftVersion) null else currentMinecraftVersion()
                     val exactVersionNumber = versionNumber?.takeIf { it.isNotBlank() }
+                    val requested = InstallChoice(targetChannel, exactVersionNumber, ignoreServerType, ignoreMinecraftVersion)
+                    var fetched: List<Version>? = null
+                    val fetchVersions = { API.getPluginVersions(targetPlatform.platformWithId)?.toList().also { fetched = it } }
+                    val refuse = { reason: Unavailable ->
+                        val message = reason.describe(plugin.name, runtimeTypes, minecraftVersion)
+                        val offer = reason.choice
+                        if (offer == null) audience.sendFailure(message)
+                        else audience.sendFailure(message, offer.lead, (requested + offer).installCommand(targetPlatform.platformId, targetPlatform.platform))
+                    }
                     val targetVersion = if (exactVersionNumber != null) {
-                        val selection = targetPlatform.exactCompatibleVersionWithFallback(exactVersionNumber, targetChannel, serverTypes, minecraftVersion) {
-                            API.getPluginVersions(targetPlatform.platformWithId)?.toList()
-                        }
+                        val selection = targetPlatform.exactCompatibleVersionWithFallback(exactVersionNumber, targetChannel, serverTypes, minecraftVersion, fetchVersions)
 
                         when (selection) {
                             is ExactVersionSelection.Found -> selection.version
@@ -99,19 +124,18 @@ class InstallSubCommand {
                                 return@async
                             }
                             ExactVersionSelection.NotFound -> {
-                                audience.sendFailure("No compatible version found for $exactVersionNumber${targetChannel?.let { " on channel $it" } ?: ""}")
+                                refuse((fetched ?: targetPlatform.versions).whyUnavailable(targetChannel, serverTypes, minecraftVersion, exactVersionNumber))
                                 return@async
                             }
                         }
                     } else {
-                        targetPlatform.newestCompatibleVersionWithFallback(targetChannel, serverTypes, minecraftVersion) {
-                            API.getPluginVersions(targetPlatform.platformWithId)?.toList()
+                        when (val selection = targetPlatform.selectNewestCompatibleVersion(targetChannel, serverTypes, minecraftVersion, fetchVersions)) {
+                            is VersionSelection.Found -> selection.version
+                            is VersionSelection.Refused -> {
+                                refuse(selection.reason)
+                                return@async
+                            }
                         }
-                    }
-
-                    if (targetVersion == null) {
-                        audience.sendFailure("No compatible version found for ${targetChannel ?: "the default channel"}")
-                        return@async
                     }
 
                     audience.sendMessage(progress("Installing", plugin.name))
@@ -134,7 +158,7 @@ class InstallSubCommand {
                 }
             },
             ifMore = {
-                val suffix = buildInstallSuggestionSuffix(platform, channel, exact, versionNumber)
+                val suffix = buildInstallSuggestionSuffix(platform, channel, exact, versionNumber, ignoreServerType, ignoreMinecraftVersion)
                 sendPluginListMessage(
                     audience,
                     "Choose a plugin to install",
@@ -153,11 +177,15 @@ class InstallSubCommand {
         channel: String?,
         exact: Boolean,
         versionNumber: String?,
+        ignoreServerType: Boolean,
+        ignoreMinecraftVersion: Boolean,
     ): String {
         val parts = mutableListOf<String>()
         if (!channel.isNullOrBlank()) parts += channel
         if (exact) parts += "--exact"
         versionNumber?.takeIf { it.isNotBlank() }?.let { parts += "--version \"$it\"" }
+        if (ignoreServerType) parts += "--ignoreServerType"
+        if (ignoreMinecraftVersion) parts += "--ignoreMinecraftVersion"
         return if (parts.isEmpty()) "" else " ${parts.joinToString(" ")}"
     }
 }

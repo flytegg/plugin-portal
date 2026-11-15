@@ -51,13 +51,15 @@ object ServerTargets {
         submit(actor, resolve(selection), NetworkClient.jsonObject("kind" to "inventory"))
     }
 
-    fun install(actor: PortalCommandActor, selection: String, name: String, platform: MarketplacePlatform?, byId: Boolean, exact: Boolean, version: String?, channel: String?) {
+    fun install(actor: PortalCommandActor, selection: String, name: String, platform: MarketplacePlatform?, byId: Boolean, exact: Boolean, version: String?, channel: String?, ignoreMinecraftVersion: Boolean = false) {
         val targets = resolve(selection)
         MarketplacePluginCache.handlePluginSearchFeedback(actor.audience, name, platform, byId,
             ifSingle = { plugin -> work(actor) {
                 val source = platform?.let { plugin.platform(it) } ?: plugin.platforms.bestDownloadable
                     ?: error("No downloadable marketplace was found. Specify a marketplace.")
-                submit(actor, targets, action("install", source.platform.name, source.platformId, version, channel))
+                submit(actor, targets, action("install", source.platform.name, source.platformId, version, channel).apply {
+                    if (ignoreMinecraftVersion) addProperty("ignoreMinecraftVersion", true)
+                })
             } },
             ifMore = { actor.audience.sendFailure("More than one plugin matches '$name'. Use its exact name or marketplace project ID with --byId.") }, exact = exact)
     }
