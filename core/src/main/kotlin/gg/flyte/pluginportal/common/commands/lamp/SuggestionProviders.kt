@@ -30,14 +30,21 @@ class MarketplacePluginSuggestionProvider : AsyncSuggestionProvider<PortalComman
             SearchPlugins.search(searchName.take(3))
                 .map(Plugin::name)
                 .filter { it.startsWith(searchName, true) }
-                .map { "\"$it\"" }
+                .flatMap(::completionForms)
         }
     }
 }
 
 class InstalledPluginSuggestionProvider: CustomSuggestionProvider({
-    LocalPluginCache.map { "\"${it.name}\"" }
+    LocalPluginCache.map(LocalPlugin::name).flatMap(::completionForms)
 })
+
+/**
+ * Lamp keeps only suggestions that start with what was typed, so offer the plain name
+ * (matches `Luck`) and, for names with spaces, a quoted form (matches `"Ench`).
+ * ServerTargets.complete quotes spaced names when no quote was typed.
+ */
+private fun completionForms(name: String): List<String> = if (' ' in name) listOf(name, "\"$name\"") else listOf(name)
 
 class InstalledPluginNotPortalSuggestionProvider: CustomSuggestionProvider({
     LocalPluginCache.map(LocalPlugin::name).filter { it != PluginPortalBase.plugin.description.name }

@@ -18,9 +18,10 @@ object ServerTargets {
 
     fun completingTarget(input: String): String? = targetArgument.find(input)?.groupValues?.get(1)
 
+    /** Completes any argument; a name with spaces is quoted unless the user already opened a quote. */
     fun complete(actor: PortalCommandActor, input: String): List<String> {
         val suggestions = PluginPortalBase.lamp.autoCompleter().complete(actor, input)
-        if (completingTarget(input)?.startsWith('"') != false) return suggestions
+        if (input.count { it == '"' } % 2 == 1) return suggestions.filter { it.startsWith('"') }
         return suggestions.map { if (' ' in it && !it.startsWith('"')) "\"$it\"" else it }.distinct()
     }
 

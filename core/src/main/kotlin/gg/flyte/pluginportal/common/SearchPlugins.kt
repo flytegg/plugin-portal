@@ -10,7 +10,7 @@ object SearchPlugins {
     fun search(query: String): List<Plugin> = search(query) { API.getPlugins(it) }
 
     /** Failed lookups return an empty list and are not cached, so the next search retries. */
-    internal fun search(query: String, fetch: (String) -> Array<Plugin>?): List<Plugin> {
+    fun search(query: String, fetch: (String) -> Array<Plugin>?): List<Plugin> {
         searchCache[query]?.let { return it }
         val plugins = fetch(query)?.toList() ?: return emptyList()
         searchCache.put(query, plugins)

@@ -198,6 +198,24 @@ class PluginPortalTest {
     }
 
     @Test
+    fun `install completes marketplace names, quoting names with spaces`() {
+        fun plugin(id: String, name: String) = Plugin(id, name, 0, Platforms(ModrinthPlatformEntry(
+            entryId = "entry-$id", platform = MarketplacePlatform.MODRINTH, platformId = id,
+            author = "fixture", description = null, iconURL = null, downloads = 0, lastModified = null,
+            versions = emptyList(), followers = 0, lastSynced = Date(0),
+        ), null, null, null), Date(0), Date(0))
+        gg.flyte.pluginportal.common.SearchPlugins.search("Luc") { arrayOf(plugin("lp", "LuckPerms"), plugin("lc", "LuckyCrates")) }
+        gg.flyte.pluginportal.common.SearchPlugins.search("Enc") { arrayOf(plugin("et", "Enchanted Timber")) }
+        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
+        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
+
+        assertEquals(listOf("LuckPerms"), complete("pp install LuckP"))
+        assertTrue(complete("pp install Luck").containsAll(listOf("LuckPerms", "LuckyCrates")))
+        assertEquals(listOf("\"Enchanted Timber\""), complete("pp install Ench"))
+        assertEquals(listOf("\"Enchanted Timber\""), complete("pp install \"Ench"))
+    }
+
+    @Test
     fun `marketplace choices page with the command that listed them`() {
         val plugins = (1..10).map { number ->
             val entry = ModrinthPlatformEntry(
