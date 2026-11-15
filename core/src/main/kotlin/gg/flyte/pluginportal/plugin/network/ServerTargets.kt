@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
+import gg.flyte.pluginportal.common.commands.lamp.isCompletionHint
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.plugin.PortalApplication
@@ -22,19 +23,34 @@ object ServerTargets {
     fun completingTarget(input: String): String? = targetArgument.find(input)?.groupValues?.get(1)
 
     /**
-     * Completes any argument; a name with spaces is quoted unless the user already opened a quote.
-     * Lamp offers flags only after every optional positional, so add them once the required
-     * arguments are present (e.g. `install LuckPerms --servers`), or when the user types `-`.
-     * For the same reason, a flag's value (`--from <marketplace>`) is completed here.
+     * Completes any argument. Providers return plain names; here a name is quoted when it has a space,
+     * and every name is quoted once the user opens a quote, so `"Place` finds `"PlaceholderAPI"`.
+     * Lamp keeps only suggestions that start with the typed text, which drops those quoted forms and
+     * hints, so the argument under the cursor is also completed here. Lamp offers flags only after every
+     * optional positional, so add them once the required arguments are present (e.g.
+     * `install LuckPerms --servers`), or when the user types `-`.
      */
     fun complete(actor: PortalCommandActor, input: String): List<String> {
+        val openQuote = input.count { it == '"' } % 2 == 1
         val typed = Typed.of(input)
-        val flagValues = typed?.let { flagValueSuggestions(actor, input, it) }
-        val suggestions = flagValues ?: PluginPortalBase.lamp.autoCompleter().complete(actor, input)
-        if (input.count { it == '"' } % 2 == 1) return suggestions.filter { it.startsWith('"') }
-        val quoted = suggestions.map { if (' ' in it && !it.startsWith('"')) "\"$it\"" else it }
-        if (flagValues != null || typed == null) return quoted.distinct()
-        return (quoted + flagSuggestions(typed)).distinct()
+        typed?.let { flagValueSuggestions(actor, input, it) }?.let { values -> return values.map { quote(it, openQuote) }.distinct() }
+        val own = typed?.let { argumentSuggestions(actor, input, it) }.orEmpty()
+        val lamp = PluginPortalBase.lamp.autoCompleter().complete(actor, input).filter { !openQuote || it.startsWith('"') }
+        val names = (own + lamp).map { quote(it, openQuote) }
+        return (names + typed?.let(::flagSuggestions).orEmpty()).distinct()
+    }
+
+    private fun quote(value: String, openQuote: Boolean) = when {
+        isCompletionHint(value) -> value
+        openQuote -> "\"${value.trim('"')}\""
+        ' ' in value && !value.startsWith('"') -> "\"$value\""
+        else -> value
+    }
+
+    /** Matches what was typed, ignoring an opening quote; hints always stay. */
+    private fun List<String>.typedPrefix(typed: Typed): List<String> {
+        val current = typed.current.trimStart('"')
+        return filter { isCompletionHint(it) || it.trim('"').startsWith(current, ignoreCase = true) }
     }
 
     /** The command being typed: the words before the cursor and the partial word under it. */
@@ -44,11 +60,24 @@ object ServerTargets {
 
         fun flag(word: String) = flags.firstOrNull { "--${it.flagNameOrSwitch()}".equals(word, true) || (it.shorthand() != null && word == "-${it.shorthand()}") }
 
+        /** Positional arguments typed before the cursor. */
+        fun positionals(): Int {
+            var positional = 0
+            var index = start
+            while (index < words.size) {
+                val flag = flag(words[index++])
+                if (flag == null) positional++ else if (flag.isFlag) index++ // a flag's value follows it
+            }
+            return positional
+        }
+
         companion object {
             fun of(input: String): Typed? {
                 val words = tokens(input)
-                val current = if (input.endsWith(' ')) "" else words.lastOrNull().orEmpty()
-                val typed = if (input.endsWith(' ')) words else words.dropLast(1)
+                // A space inside an open quote is part of the word being typed.
+                val between = input.endsWith(' ') && input.count { it == '"' } % 2 == 0
+                val current = if (between) "" else words.lastOrNull().orEmpty()
+                val typed = if (between) words else words.dropLast(1)
                 val (command, path) = PluginPortalBase.lamp.registry().commands()
                     .map { it to it.literalPath() }
                     .filter { (_, path) -> path.size <= typed.size && path.indices.all { typed[it].equals(path[it], true) } }
@@ -63,8 +92,15 @@ object ServerTargets {
         if (typed.words.size <= typed.start) return null
         val flag = typed.flag(typed.words.last())?.takeIf { it.isFlag } ?: return null
         val context = ExecutionContext.createMutable(typed.command, actor, StringStream.create(input))
-        val current = typed.current.trimStart('"')
-        return flag.complete(context).filter { it.trimStart('"').startsWith(current, ignoreCase = true) }
+        return flag.complete(context).toList().typedPrefix(typed)
+    }
+
+    /** Values for the positional argument under the cursor, such as a plugin name. */
+    private fun argumentSuggestions(actor: PortalCommandActor, input: String, typed: Typed): List<String> {
+        if (typed.current.startsWith('-')) return emptyList()
+        val parameter = typed.parameters.filter { !it.isFlag && !it.isSwitch }.getOrNull(typed.positionals()) ?: return emptyList()
+        val context = ExecutionContext.createMutable(typed.command, actor, StringStream.create(input))
+        return parameter.complete(context).toList().typedPrefix(typed)
     }
 
     private fun flagSuggestions(typed: Typed): List<String> {
@@ -72,14 +108,8 @@ object ServerTargets {
         val current = typed.current
         if (flags.isEmpty() || !(current.isEmpty() || current.startsWith('-'))) return emptyList()
 
-        var positional = 0
-        var index = typed.start
-        while (index < typed.words.size) {
-            val flag = typed.flag(typed.words[index++])
-            if (flag == null) positional++ else if (flag.isFlag) index++ // a flag's value follows it
-        }
         val required = typed.parameters.count { !it.isFlag && !it.isSwitch && !it.isOptional }
-        if (positional < required) return emptyList()
+        if (typed.positionals() < required) return emptyList()
 
         val used = typed.words.map { it.lowercase() }.toSet()
         return flags.map { "--${it.flagNameOrSwitch()}" }

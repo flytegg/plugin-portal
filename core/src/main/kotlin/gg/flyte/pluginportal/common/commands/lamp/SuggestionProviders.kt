@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.common.commands.lamp
 
 import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.PlatformVersions
+import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.SearchPlugins
 import gg.flyte.pluginportal.common.types.compatibleChannels
@@ -15,43 +16,38 @@ import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
-import revxrsal.commands.autocomplete.AsyncSuggestionProvider
 import revxrsal.commands.autocomplete.SuggestionProvider
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import revxrsal.commands.node.ExecutionContext
 import revxrsal.commands.stream.StringStream
-import java.util.concurrent.CompletableFuture
 
 abstract class CustomSuggestionProvider(val suggestions: (ExecutionContext<PortalCommandActor>) -> List<String>): SuggestionProvider<PortalCommandActor> {
     override fun getSuggestions(context: ExecutionContext<PortalCommandActor>) = suggestions(context)
 }
 
-class MarketplacePluginSuggestionProvider : AsyncSuggestionProvider<PortalCommandActor> {
-    override fun getSuggestionsAsync(context: ExecutionContext<PortalCommandActor>): CompletableFuture<Collection<String>> {
-        val searchName = context.input().toArgs().last()
-        if (searchName.length <= 2) {
-            return CompletableFuture.completedFuture(listOf("Keep typing..."))
-        }
-
-        return CompletableFuture.supplyAsync {
-            SearchPlugins.search(searchName.take(3))
-                .map(Plugin::name)
-                .filter { it.startsWith(searchName, true) }
-                .flatMap(::completionForms)
-        }
-    }
+/** Bukkit completes on the server thread, so a search that is not cached runs in the background. */
+class MarketplacePluginSuggestionProvider : SuggestionProvider<PortalCommandActor> {
+    override fun getSuggestions(context: ExecutionContext<PortalCommandActor>) = pluginNameSuggestions(context.input().toArgs().last())
 }
 
-class InstalledPluginSuggestionProvider: CustomSuggestionProvider({
-    LocalPluginCache.map(LocalPlugin::name).flatMap(::completionForms)
-})
+internal fun pluginNameSuggestions(searchName: String, fetch: (String) -> Array<Plugin>? = { API.getPlugins(it) }, run: (() -> Unit) -> Unit = ::async): List<String> {
+    if (searchName.length <= 2) return listOf(completionHint("Keep typing..."))
+    val plugins = SearchPlugins.cachedOrStart(searchName, fetch, run) ?: return listOf(SEARCHING)
+    return plugins.map(Plugin::name).filter { it.startsWith(searchName, true) }
+}
+
+internal val SEARCHING = completionHint("Searching...")
 
 /**
- * Lamp keeps only suggestions that start with what was typed, so offer the plain name
- * (matches `Luck`) and, for names with spaces, a quoted form (matches `"Ench`).
- * ServerTargets.complete quotes spaced names when no quote was typed.
+ * A completion that explains instead of inserting a value. ServerTargets.complete never quotes or filters it.
+ * Name providers return plain names; ServerTargets.complete adds the quotes.
  */
-private fun completionForms(name: String): List<String> = if (' ' in name) listOf(name, "\"$name\"") else listOf(name)
+fun completionHint(text: String) = "($text)"
+fun isCompletionHint(suggestion: String) = suggestion.startsWith('(') && suggestion.endsWith(')')
+
+class InstalledPluginSuggestionProvider: CustomSuggestionProvider({
+    LocalPluginCache.map(LocalPlugin::name)
+})
 
 class InstalledPluginNotPortalSuggestionProvider: CustomSuggestionProvider({
     LocalPluginCache.map(LocalPlugin::name).filter { it != PluginPortalBase.plugin.description.name }
@@ -111,11 +107,8 @@ private fun namedPlugins(args: List<String>): List<Plugin>? {
 }
 
 /** Cached search results; a miss starts the same search name completion uses, off the server thread. */
-private fun cachedSearch(query: String): List<Plugin>? {
-    SearchPlugins.getCachedSearch(query)?.let { return it }
-    if (query.length > 2) async { SearchPlugins.search(query.take(3)) }
-    return null
-}
+private fun cachedSearch(query: String): List<Plugin>? =
+    if (query.length > 2) SearchPlugins.cachedOrStart(query, { API.getPlugins(it) }, ::async) else SearchPlugins.getCachedSearch(query)
 
 private fun chosenMarketplace(args: List<String>): MarketplacePlatform? {
     val from = args.indexOfFirst { it.equals("--from", ignoreCase = true) }

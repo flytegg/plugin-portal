@@ -17,6 +17,22 @@ object SearchPlugins {
         return plugins
     }
 
+    private val searching = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Cached results for [query], or null after starting one search for its first three letters through [run].
+     * Completion calls this on the server thread, so it never waits for [fetch].
+     */
+    fun cachedOrStart(query: String, fetch: (String) -> Array<Plugin>?, run: (() -> Unit) -> Unit): List<Plugin>? {
+        getCachedSearch(query)?.let { return it }
+        val key = query.take(3)
+        if (searching.add(key.lowercase())) {
+            try { run { try { search(key, fetch) } finally { searching.remove(key.lowercase()) } } }
+            catch (failure: Exception) { searching.remove(key.lowercase()); throw failure }
+        }
+        return null
+    }
+
     fun getCachedSearch(query: String): List<Plugin>? {
         return searchCache.snapshot().entries
             .firstOrNull { (key, _) -> query.contains(key, ignoreCase = true) }

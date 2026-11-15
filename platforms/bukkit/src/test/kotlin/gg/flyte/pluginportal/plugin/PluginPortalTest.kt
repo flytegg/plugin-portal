@@ -223,6 +223,55 @@ class PluginPortalTest {
     }
 
     @Test
+    fun `an opened quote completes every name in quotes`() {
+        fun plugin(id: String, name: String) = Plugin(id, name, 0, Platforms(ModrinthPlatformEntry(
+            entryId = "entry-$id", platform = MarketplacePlatform.MODRINTH, platformId = id,
+            author = "fixture", description = null, iconURL = null, downloads = 0, lastModified = null,
+            versions = emptyList(), followers = 0, lastSynced = Date(0),
+        ), null, null, null), Date(0), Date(0))
+        gg.flyte.pluginportal.common.SearchPlugins.search("Pla") { arrayOf(plugin("papi", "PlaceholderAPI")) }
+        gg.flyte.pluginportal.common.SearchPlugins.search("Enc") { arrayOf(plugin("et", "Enchanted Timber")) }
+        val installed = listOf("PlaceholderAPI", "Enchanted Timber").map {
+            gg.flyte.pluginportal.common.types.LocalPlugin("e-$it", it, it, "1", MarketplacePlatform.MODRINTH, "", "", 0)
+        }
+        gg.flyte.pluginportal.common.managers.LocalPluginCache.addAll(installed)
+        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
+        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
+        try {
+            assertEquals(listOf("\"PlaceholderAPI\""), complete("pp view \"Place"))
+            assertEquals(listOf("PlaceholderAPI"), complete("pp view Place"))
+            assertEquals(listOf("\"Enchanted Timber\""), complete("pp install \"Ench"))
+            assertEquals(listOf("\"Enchanted Timber\""), complete("pp install Ench"))
+            assertEquals(listOf("\"Enchanted Timber\""), complete("pp install \"Enchanted "))
+            for (command in listOf("update", "uninstall", "platform", "blacklist")) {
+                assertEquals(listOf("\"PlaceholderAPI\""), complete("pp $command \"place"), command)
+                assertEquals(listOf("PlaceholderAPI"), complete("pp $command Place"), command)
+                assertEquals(listOf("\"Enchanted Timber\""), complete("pp $command \"Ench"), command)
+            }
+        } finally {
+            gg.flyte.pluginportal.common.managers.LocalPluginCache.removeAll(installed.toSet())
+        }
+    }
+
+    @Test
+    fun `completion hints are shown as written`() {
+        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
+        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
+        // An uncached search answers at once; point it at a closed local port so the background search never leaves the machine.
+        val dev = System.setProperty("pluginportal.dev", "true")
+        val apiUrl = System.setProperty("pluginportal.apiUrl", "http://127.0.0.1:9")
+        try {
+            val started = System.nanoTime()
+            assertEquals(listOf("(Searching...)"), complete("pp install Xqv"))
+            assertTrue(System.nanoTime() - started < java.util.concurrent.TimeUnit.SECONDS.toNanos(1))
+        } finally {
+            Thread.sleep(500) // let the background search fail before restoring the API URL
+            if (dev == null) System.clearProperty("pluginportal.dev") else System.setProperty("pluginportal.dev", dev)
+            if (apiUrl == null) System.clearProperty("pluginportal.apiUrl") else System.setProperty("pluginportal.apiUrl", apiUrl)
+        }
+    }
+
+    @Test
     fun `install offers flags once the plugin name is given`() {
         val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
         fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
