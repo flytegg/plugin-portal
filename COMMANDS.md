@@ -12,8 +12,11 @@ A permission does not grant network access. On Velocity, replace `/pp` with `/pp
 
 Help, hover hints, and command buttons use the alias that you entered.
 For example, `/ppm help` suggests `/ppm list`, and `/ppv help` suggests `/ppv list`.
-If arguments are absent or invalid, Plugin Portal shows help for that command.
-For example, `/ppv platform` shows the command syntax and an example.
+In chat, `/pp help <command>` shows the common options.
+Hover over the advanced options line or `ⓘ Notes` to see the rest.
+The console shows every option and note.
+If arguments are absent or invalid, Plugin Portal shows the required syntax and the help command.
+For example, `/ppv platform` shows `/ppv platform <plugin> --from <marketplace>` and `/ppv help platform`.
 
 Command discovery and help require `pluginportal.view`.
 For limited roles, grant this permission with the permissions for each action.

@@ -85,7 +85,7 @@ try {
 
   await runCommand("pp view ViaVersion MODRINTH --exact", /https:\/\/modrinth.com\//, "plain console marketplace details");
   await runCommand("pp help update", /--refresh/, "command-specific update help");
-  await runCommand("pluginportal help install", /The channel is positional/, "long help alias");
+  await runCommand("pluginportal help install", /Advanced options/, "long help alias");
   if (!expectIncompatible) await runCommand("pp list --page 99", /Choose a page from/, "out-of-range list page");
   await runCommand("pp list --page 0", /Page must be at least 1/, "invalid list page");
 
