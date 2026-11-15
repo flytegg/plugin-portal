@@ -34,6 +34,8 @@ object PluginPortalBase {
 
     // State
     var updateIsAvailable = false
+    /** The newer Plugin Portal version from the last check, when known. */
+    @Volatile var latestVersion: String? = null
 
     fun load(plugin: PortalRuntime, info: PluginPortalInfo, commands: Array<Any>, lampConfiguration: (Lamp.Builder<PortalCommandActor>) -> Unit) {
         this.plugin = plugin
@@ -99,6 +101,7 @@ object PluginPortalBase {
             val latestVersionString = marketplaceUpdate?.versionString ?: latest?.latest?.version
 
             updateIsAvailable = marketplaceUpdate != null || (latest?.updateAvailable == true && latest.latest != null)
+            latestVersion = latestVersionString?.takeIf { updateIsAvailable }
 
             if (updateIsAvailable) plugin.logger.warning("An update is available for plugin portal [$current -> $latestVersionString]. Run /pp upgrade to download the update!")
             else plugin.logger.info("Plugin Portal is up to date!")
