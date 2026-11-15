@@ -53,8 +53,8 @@ class InstallSubCommand {
         @Optional @Switch(value="exact", shorthand='e') exact: Boolean = false,
         @Optional @Flag("version") @Named("version") versionNumber: String? = null,
         @Optional @Flag("page") page: Int? = null,
-        @Optional @Switch("ignoreServerType") ignoreServerType: Boolean = false,
-        @Optional @Switch("ignoreMinecraftVersion") ignoreMinecraftVersion: Boolean = false,
+        @Optional @Switch(value = "ignoreServerType", shorthand = 'T') ignoreServerType: Boolean = false,
+        @Optional @Switch(value = "ignoreMinecraftVersion", shorthand = 'M') ignoreMinecraftVersion: Boolean = false,
         @Optional @Flag("server") @SuggestWith(ServerTargetSuggestionProvider::class) server: String? = null,
         @Optional @Flag(value = "servers", shorthand = 'S') @SuggestWith(ServerTargetSuggestionProvider::class) servers: String? = null,
     ) {
