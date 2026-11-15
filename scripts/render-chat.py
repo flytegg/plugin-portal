@@ -811,12 +811,20 @@ def render_interactions(font, sprites, items, width, scale):
     return parts
 
 
+def text_of(component):
+    if isinstance(component, str):
+        return component
+    if not isinstance(component, dict):
+        return ""
+    return component.get("text", "") + "".join(text_of(c) for c in component.get("extra", []))
+
+
 def bold_leaks(component, path="message"):
-    """Bold set on a component with children makes all of them bold. Bold belongs on leaf text only."""
+    """Bold that spans a line break: children inherit it, so whole blocks turn bold. Bold is for a short run of text."""
     if isinstance(component, str) or not isinstance(component, dict):
         return []
     children = component.get("extra", [])
-    found = [path] if component.get("bold") and children else []
+    found = [path] if component.get("bold") and "\n" in text_of(component).strip("\n") else []
     for i, child in enumerate(children):
         found += bold_leaks(child, f"{path}.extra[{i}]")
     hover = component.get("hover_event") or component.get("hoverEvent") or {}
