@@ -289,6 +289,19 @@ class PluginPortalTest {
     }
 
     @Test
+    fun `search --exact keeps only plugins with the full name, as view and install do`() {
+        TestServer.fixtures += listOf(modrinth("lp", "LuckPerms"), modrinth("lpx", "LuckPerms Extras"), modrinth("lc", "LuckyCrates"))
+        val all = text(console("pp search luckperms"))
+        assertTrue("LuckPerms Extras" in all, all)
+        for (flag in listOf("--exact", "-e")) {
+            val exact = text(console("pp search luckperms $flag"))
+            assertTrue("LuckPerms" in exact && "LuckPerms Extras" !in exact && "LuckyCrates" !in exact, "$flag: $exact")
+        }
+        val none = text(console("pp search Luck --exact"))
+        assertFalse("LuckPerms" in none || "LuckyCrates" in none, none)
+    }
+
+    @Test
     fun `blacklist reads page flags when no plugin name is given`() {
         LocalPluginCache.add(LocalPlugin("e-page", "page", "--page", "1", MarketplacePlatform.MODRINTH, "", "", 0))
         val reply = console("pp blacklist --page 2")

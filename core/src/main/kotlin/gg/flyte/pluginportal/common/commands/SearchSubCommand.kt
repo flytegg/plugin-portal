@@ -33,15 +33,18 @@ class SearchSubCommand {
         @Optional @Flag(value = "from", shorthand = 'F') @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null,
         @Optional @Flag("page") page: Int? = null,
         @Switch("full") full: Boolean = false,
+        @Optional @Switch(value = "exact", shorthand = 'e') exact: Boolean = false,
     ) {
         val platform = MarketplaceArguments.marketplace(positionalPlatform, from)
-        async { search(audience, query, platform, page, full) }
+        async { search(audience, query, platform, page, full, exact) }
     }
 
-    private fun search(audience: Audience, query: String, platform: MarketplacePlatform?, page: Int?, full: Boolean) {
+    private fun search(audience: Audience, query: String, platform: MarketplacePlatform?, page: Int?, full: Boolean, exact: Boolean) {
         if (page != null && page < 1) return audience.sendFailure("Page must be at least 1")
         if (full && page != null) return audience.sendFailure("Use either --full or --page, not both")
         val plugins = MarketplacePluginCache.getFilteredPlugins(query, platform)
+            // --exact matches the full name, ignoring case, as view and install do.
+            .filter { !exact || it.name.equals(query, ignoreCase = true) }
             .let { matches -> with(MarketplacePluginCache) { matches.sortedByRelevance(query) } }
 
         if (plugins.isEmpty()) {
@@ -49,7 +52,7 @@ class SearchSubCommand {
             return
         }
 
-        val command = "/pp search ${query.quotedArgument()}${platform.fromArgument()}"
+        val command = "/pp search ${query.quotedArgument()}${platform.fromArgument()}${if (exact) " --exact" else ""}"
         sendPluginSearchResultsMessage(audience, query, plugins, page, full, command)
     }
 }
