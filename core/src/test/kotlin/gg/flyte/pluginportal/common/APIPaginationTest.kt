@@ -39,37 +39,20 @@ class APIPaginationTest {
     }
 
     @Test
+    fun `empty page that claims more results stops paging and discards incomplete history`() {
+        val offsets = mutableListOf<Int>()
+        val versions = collectPlatformVersionPages { offset ->
+            offsets += offset
+            if (offset == 0) page(0, true) else ORPCPlatformVersionsResponse(emptyArray(), Pagination(total = 3, limit = 1, offset = offset, hasMore = true))
+        }
+        assertNull(versions)
+        assertEquals(listOf(0, 1), offsets)
+    }
+
+    @Test
     fun `endless pagination is bounded and not returned as complete`() {
         var requests = 0
         assertNull(collectPlatformVersionPages { offset -> requests++; page(offset, true) })
         assertEquals(20, requests)
-    }
-
-    @Test
-    fun `advances to the next platform version page while more results exist`() {
-        val pagination = Pagination(total = 750, limit = 500, offset = 0, hasMore = true)
-
-        assertEquals(500, nextPlatformVersionsOffset(pagination, currentOffset = 0, receivedCount = 500))
-    }
-
-    @Test
-    fun `stops platform version paging when there are no more results`() {
-        val pagination = Pagination(total = 500, limit = 500, offset = 0, hasMore = false)
-
-        assertNull(nextPlatformVersionsOffset(pagination, currentOffset = 0, receivedCount = 500))
-    }
-
-    @Test
-    fun `stops platform version paging on empty pages`() {
-        val pagination = Pagination(total = 750, limit = 500, offset = 500, hasMore = true)
-
-        assertNull(nextPlatformVersionsOffset(pagination, currentOffset = 500, receivedCount = 0))
-    }
-
-    @Test
-    fun `stops platform version paging when pagination does not advance`() {
-        val pagination = Pagination(total = 750, limit = 0, offset = 500, hasMore = true)
-
-        assertNull(nextPlatformVersionsOffset(pagination, currentOffset = 500, receivedCount = 100))
     }
 }

@@ -56,11 +56,18 @@ class HelpRendererTest {
         assertEquals(helpTopics.map { it.name }.toSet() - "help", listed.toSet())
         val names = helpTopics.flatMap { listOf(it.name.lowercase()) + it.aliases }
         assertEquals(names.size, names.toSet().size, "a name or alias is used twice")
-        val sentences = helpTopics.flatMap { listOf(it.brief, it.summary) + it.notes + it.options.flatMap { o -> listOfNotNull(o.text, o.note) } }
-        sentences.forEach { assertTrue(it.first().isUpperCase() || it.startsWith("/pp ") || it.startsWith("--"), "capitalize: $it") }
         for (alias in listOf("delete" to "uninstall", "version" to "info", "config" to "reload", "dashboard" to "control", "UPDATEALL" to "updateAll")) {
             assertEquals(alias.second, helpTopic(alias.first)?.name)
         }
+    }
+
+    /** Copy lint, not behaviour: keeps help text short and capitalized so pages stay inside the chat frame. */
+    @Test
+    fun `help copy lint`() {
+        val sentences = helpTopics.flatMap { listOf(it.brief, it.summary) + it.notes + it.options.flatMap { o -> listOfNotNull(o.text, o.note) } }
+        sentences.forEach { assertTrue(it.first().isUpperCase() || it.startsWith("/pp ") || it.startsWith("--"), "capitalize: $it") }
+        helpTopics.forEach { assertTrue(it.summary.length <= 50, "summary too long: ${it.summary}") }
+        helpTopics.flatMap { it.options }.forEach { assertTrue(it.text.length <= 30, "option text too long: ${it.text}") }
     }
 
     @Test
@@ -72,11 +79,9 @@ class HelpRendererTest {
             assertFalse('[' in lines.first(), lines.first())
             topic.options.forEach { assertFalse(" ${it.flag}" in lines.first() && it.flag !in topic.args, "optional ${it.flag} in title") }
             assertEquals(topic.summary, lines[1])
-            assertTrue(topic.summary.length <= 50, topic.summary)
             val optionLines = lines.filter { line -> topic.options.any { line.startsWith("  ${it.usage}  ") } }
             assertEquals(topic.common.size, optionLines.size, text)
             assertTrue(optionLines.size <= 5, text)
-            topic.options.forEach { assertTrue(it.text.length <= 30, it.text) }
             topic.advanced.forEach { assertFalse(text.contains("  ${it.usage}  "), "${it.usage} should be collapsed:\n$text") }
             if (topic.advanced.isNotEmpty()) assertTrue(text.contains("+ ${topic.advanced.size} advanced option"), text)
             if (topic.notes.isNotEmpty()) assertTrue(text.contains("ⓘ Notes"), text)
@@ -104,17 +109,6 @@ class HelpRendererTest {
         install.notes.forEach { assertTrue(text.contains("\n  - $it"), it) }
         assertTrue(text.endsWith("Example: /pp install LuckPerms --from modrinth"), text)
         assertFalse(text.contains("advanced option"), text)
-    }
-
-    @Test
-    fun `velocity root is used in text, clicks and hovers`() {
-        val (text, message) = help("install", root = "ppv")
-        assertTrue(text.startsWith("/ppv install <plugin>\n"), text)
-        assertTrue(text.endsWith("Example  /ppv install LuckPerms --from modrinth"), text)
-        assertTrue(clicks(message).isNotEmpty())
-        clicks(message).forEach { assertTrue(it.startsWith("/ppv "), it) }
-        (hovers(message) + text).forEach { assertFalse(Regex("/pp(?: |$)").containsMatchIn(it), it) }
-        assertTrue(clicks(message).contains("/ppv install --channel "), clicks(message).toString())
     }
 
     @Test

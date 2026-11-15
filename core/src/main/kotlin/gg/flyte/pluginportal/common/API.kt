@@ -37,7 +37,7 @@ data class Hash(val sha256: String, val sha512: String)
 private const val MAX_PLATFORM_VERSION_PAGE_SIZE = 500
 private const val MAX_PLATFORM_VERSION_PAGES = 20
 
-internal fun nextPlatformVersionsOffset(pagination: Pagination, currentOffset: Int, receivedCount: Int): Int? {
+private fun nextPlatformVersionsOffset(pagination: Pagination, currentOffset: Int, receivedCount: Int): Int? {
     if (!pagination.hasMore || receivedCount <= 0) return null
 
     val nextOffset = pagination.offset + pagination.limit
