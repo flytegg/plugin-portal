@@ -84,16 +84,27 @@ class PluginInventoryTest {
         }
     }
 
-    @Test fun `cache or installed version differences report staged updates`() {
+    @Test fun `an installed JAR newer than the loaded one is a staged update`() {
         runtime().use { runtime ->
             val installed = jar(File(runtime.installDirectory, "fixture.jar"), "2")
             load()
             val snapshot = runtime.inventory.snapshot(listOf(managed(installed, "1")))
             assertEquals("staged-update", snapshot.plugins.single().state)
             assertEquals("2", snapshot.plugins.single().stagedVersion)
-            jar(installed, "1")
-            val cached = runtime.inventory.snapshot(listOf(managed(installed, "2")))
-            assertEquals("2", cached.plugins.single().stagedVersion)
+        }
+    }
+
+    @Test fun `a marketplace label that differs from the loaded descriptor version needs no restart`() {
+        // Live case: Velocity loads LuckPerms 5.5.71; Modrinth calls the same file v5.5.71-velocity.
+        for (velocity in listOf(false, true)) runtime(velocity).use { runtime ->
+            val installed = jar(File(runtime.installDirectory, "fixture.jar"), "5.5.71", velocity)
+            load("5.5.71")
+            val snapshot = runtime.inventory.snapshot(listOf(managed(installed, "v5.5.71-velocity")))
+            val entry = snapshot.plugins.single()
+            assertEquals("running", entry.state)
+            assertNull(entry.stagedVersion)
+            assertEquals(0, snapshot.restartCount)
+            installed.delete()
         }
     }
 
