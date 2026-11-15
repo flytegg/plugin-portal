@@ -27,6 +27,8 @@ class ExpiringCache<K : Any, V : Any>(
         if (entries.size > maxSize) evict()
     }
 
+    fun clear() = entries.clear()
+
     /** Live entries at the time of the call. */
     fun snapshot(): Map<K, V> = entries.entries
         .filter { isLive(it.value) }

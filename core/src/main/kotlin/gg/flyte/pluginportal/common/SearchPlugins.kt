@@ -19,6 +19,9 @@ object SearchPlugins {
 
     private val searching = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** Forgets cached results, so the next search asks the API again. */
+    fun clear() = searchCache.clear()
+
     /**
      * Cached results for [query], or null after starting one search for its first three letters through [run].
      * Completion calls this on the server thread, so it never waits for [fetch].

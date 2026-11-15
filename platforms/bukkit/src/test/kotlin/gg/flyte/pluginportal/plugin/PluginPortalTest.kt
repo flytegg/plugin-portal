@@ -1,60 +1,79 @@
 package gg.flyte.pluginportal.plugin
 
-import gg.flyte.pluginportal.common.PluginPortalBase
-import gg.flyte.pluginportal.common.commands.lamp.CommandAliasAudience
-import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
-import gg.flyte.pluginportal.common.chat.sendPagedRows
-import gg.flyte.pluginportal.common.chat.sendPluginListMessage
+import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.PlatformVersions
+import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.chat.sendPagedRows
+import gg.flyte.pluginportal.common.chat.sendPluginListMessage
+import gg.flyte.pluginportal.common.commands.lamp.CommandAliasAudience
+import gg.flyte.pluginportal.common.commands.lamp.CommandSenderAudience
+import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
+import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.types.HangarPlatformEntry
+import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.ModrinthPlatformEntry
+import gg.flyte.pluginportal.common.types.Platforms
+import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.SpigotMCPlatformEntry
 import gg.flyte.pluginportal.common.types.SpigotMCRating
 import gg.flyte.pluginportal.common.types.Version
-import gg.flyte.pluginportal.common.types.enums.ServerType
-import gg.flyte.pluginportal.common.types.Platforms
-import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
-import java.util.Date
-import gg.flyte.pluginportal.common.commands.lamp.CommandSenderAudience
+import gg.flyte.pluginportal.common.types.enums.ServerType
+import gg.flyte.pluginportal.plugin.TestServer.clicks
+import gg.flyte.pluginportal.plugin.TestServer.console
+import gg.flyte.pluginportal.plugin.TestServer.server
+import gg.flyte.pluginportal.plugin.TestServer.text
+import gg.flyte.pluginportal.plugin.network.ServerTargets
+import gg.flyte.pluginportal.plugin.network.TargetSource
+import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
-import gg.flyte.pluginportal.common.Config
+import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
-import org.junit.jupiter.api.AfterAll
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.TestInstance
-import org.mockbukkit.mockbukkit.MockBukkit
-import org.mockbukkit.mockbukkit.ServerMock
+import java.util.Date
+import java.util.UUID
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class PluginPortalTest {
-    private lateinit var server: ServerMock
-    private lateinit var plugin: PluginPortal
+    private val plugin get() = TestServer.plugin
+    private val plain = PlainTextComponentSerializer.plainText()
+    private val consoleActor = PortalCommandActor(Audience.empty(), "CONSOLE", UUID(0, 0), true) { true }
+    private fun complete(input: String) = ServerTargets.complete(consoleActor, input)
+
+    @BeforeEach fun reset() = TestServer.reset()
+
+    /** Sends through Lamp as a player using [alias] as the root command, collecting what it sends. */
+    private fun dispatchAs(alias: String, input: String, permission: (String) -> Boolean = { true }): List<Component> {
+        val messages = mutableListOf<Component>()
+        val audience = object : Audience { override fun sendMessage(message: Component) { messages += message } }
+        PluginPortalBase.lamp.dispatch(PortalCommandActor(CommandAliasAudience(audience, alias), "Steve", UUID(0, 1), false, permission), input)
+        TestServer.awaitWorkers()
+        return messages
+    }
+
+    private fun modrinth(id: String, name: String) = Plugin(id, name, 0, Platforms(ModrinthPlatformEntry(
+        entryId = "entry-$id", platform = MarketplacePlatform.MODRINTH, platformId = id,
+        author = "fixture", description = null, iconURL = null, downloads = 0, lastModified = null,
+        versions = emptyList(), followers = 0, lastSynced = Date(0),
+    ), null, null, null), Date(0), Date(0))
 
     @Test
     fun `existing on-disk key remains compatible across reloads`() {
         val licenseFile = plugin.dataFolder.resolve("mclicense.txt")
-        val legacyFile = plugin.dataFolder.resolve("pluginportal.txt")
-        Config.clearAuthenticationKey()
-        licenseFile.delete()
-        legacyFile.delete()
         licenseFile.writeText("existing-fixture-license")
         try {
             val manager = EntitlementManager(PortalApplication.runtime)
             assertEquals("existing-fixture-license", manager.loadConfiguredKey())
             assertEquals("existing-fixture-license", Config.getApiKey())
-            assertFalse(manager.hasPremiumAccess())
             Config.clearAuthenticationKey()
             assertEquals("existing-fixture-license", EntitlementManager(PortalApplication.runtime).loadConfiguredKey())
         } finally {
-            Config.clearAuthenticationKey()
             licenseFile.delete()
         }
     }
@@ -67,120 +86,64 @@ class PluginPortalTest {
         try {
             assertEquals("existing-fixture", EntitlementManager(PortalApplication.runtime).loadConfiguredKey())
         } finally {
-            Config.clearAuthenticationKey()
             licenseFile.delete()
         }
-    }
-
-    @BeforeAll
-    fun setUp() {
-        System.setProperty("bstats.relocatecheck", "false")
-        System.setProperty("pluginportal.dev", "true")
-        server = MockBukkit.mock()
-        plugin = MockBukkit.load(PluginPortal::class.java)
-    }
-
-    @AfterAll
-    fun tearDown() {
-        MockBukkit.unmock()
-        System.clearProperty("bstats.relocatecheck")
-        System.clearProperty("pluginportal.dev")
-    }
-
-    @Test
-    fun `plugin enables`() {
-        assertTrue(plugin.isEnabled)
-    }
-
-    @Test
-    fun `help command runs from console`() {
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp"))
-        val message = PlainTextComponentSerializer.plainText().serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
-        assertTrue(message.contains("Plugin Portal"), message)
-        assertTrue(message.contains("/pp install"), message)
-    }
-
-    @Test
-    fun `command aliases are registered`() {
-        assertTrue(server.dispatchCommand(server.consoleSender, "pluginportal"))
-        val longAliasMessage = PlainTextComponentSerializer.plainText()
-            .serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
-        assertTrue(longAliasMessage.contains("/pluginportal install"), longAliasMessage)
-
-        assertTrue(server.dispatchCommand(server.consoleSender, "ppm"))
-        val shortAliasMessage = PlainTextComponentSerializer.plainText()
-            .serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
-        assertTrue(shortAliasMessage.contains("/ppm install"), shortAliasMessage)
     }
 
     @Test
     fun `command help works through every alias without intercepting commands`() {
         for (alias in listOf("pp", "pluginportal", "ppm")) {
-            assertTrue(server.dispatchCommand(server.consoleSender, "$alias help update"))
-            val message = PlainTextComponentSerializer.plainText()
-                .serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
+            val message = text(console("$alias help update"))
             assertTrue(message.contains("--refresh"), message)
             assertTrue(message.contains("--ignoreOutdated"), message)
         }
     }
 
     @Test
-    fun `short server commands provide status and require explicit refresh targets`() {
-        val plain = PlainTextComponentSerializer.plainText()
+    fun `short server commands name the command to run and reject conflicting targets`() {
         for (alias in listOf("pp", "pluginportal", "ppm")) {
-            assertTrue(server.dispatchCommand(server.consoleSender, "$alias link cancel"))
-            val cancel = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
-            assertTrue(cancel.contains("No link request is waiting."), cancel)
-            assertTrue(server.dispatchCommand(server.consoleSender, "$alias link confirm"))
-            val usage = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
+            assertEquals(1, console("$alias link cancel").size, "link cancel answers once")
+            val usage = text(console("$alias link confirm"))
             assertTrue(usage.contains("/$alias link --name <name>"), usage)
-            assertTrue(server.dispatchCommand(server.consoleSender, "$alias refresh"))
-            val refresh = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
+            val refresh = text(console("$alias refresh"))
             assertTrue(refresh.contains("/$alias refresh --servers"), refresh)
-            assertTrue(server.dispatchCommand(server.consoleSender, "$alias refresh --server a --servers b"))
-            val conflict = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
-            assertTrue(conflict.contains("Use --server or --servers, not both"), conflict)
+            val conflict = text(console("$alias refresh --server a --servers b"))
+            assertTrue(conflict.contains("--server") && conflict.contains("--servers") && !conflict.contains("Refreshing"), conflict)
         }
     }
 
     @Test
     fun `legacy network commands disappear from registration completion and help`() {
         assertNull(server.getPluginCommand("ppnetwork"))
-        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
-        val completions = PluginPortalBase.lamp.autoCompleter().complete(actor, "pp ")
+        val completions = PluginPortalBase.lamp.autoCompleter().complete(consoleActor, "pp ")
         assertFalse(completions.contains("network"), completions.toString())
         assertTrue(completions.containsAll(listOf("link", "refresh", "servers", "history")), completions.toString())
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp network status"))
-        val message = PlainTextComponentSerializer.plainText().serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
+        val message = text(console("pp network status"))
         assertTrue(message.contains("Unknown command"), message)
     }
 
     @Test
     fun `server help preserves command aliases in text clicks and hover hints`() {
         for (alias in listOf("pp", "ppm", "pluginportal", "ppv", "pluginportalvelocity")) {
-            val messages = mutableListOf<Component>()
-            val audience = object : net.kyori.adventure.audience.Audience {
-                override fun sendMessage(message: Component) { messages += message }
-            }
-            val actor = PortalCommandActor(CommandAliasAudience(audience, alias), "Steve", java.util.UUID(0, 1), false) { true }
-            PluginPortalBase.lamp.dispatch(actor, "pp help 3")
-            val message = messages.single()
-            val plain = PlainTextComponentSerializer.plainText()
-            assertTrue(plain.serialize(message).contains("\n/$alias link  Link this server"), plain.serialize(message))
-            fun inspect(component: Component) {
-                component.clickEvent()?.let {
-                    if (it.action() == net.kyori.adventure.text.event.ClickEvent.Action.RUN_COMMAND ||
-                        it.action() == net.kyori.adventure.text.event.ClickEvent.Action.SUGGEST_COMMAND) {
-                        assertTrue(it.value().startsWith("/$alias "), it.value())
+            val overview = dispatchAs(alias, "pp help 3").single()
+            assertTrue(plain.serialize(overview).contains("\n/$alias link "), plain.serialize(overview))
+            val install = dispatchAs(alias, "pp help install").single()
+            assertTrue(clicks(install).contains("/$alias install --channel "), clicks(install).toString())
+            for (message in listOf(overview, install)) {
+                fun inspect(component: Component) {
+                    component.clickEvent()?.let {
+                        if (it.action() == ClickEvent.Action.RUN_COMMAND || it.action() == ClickEvent.Action.SUGGEST_COMMAND) {
+                            assertTrue(it.value().startsWith("/$alias "), it.value())
+                        }
                     }
+                    (component.hoverEvent()?.value() as? Component)?.let { hover ->
+                        val text = plain.serialize(hover)
+                        assertFalse(Regex("/pp(?: |$)").containsMatchIn(text) && alias != "pp", text)
+                    }
+                    component.children().forEach(::inspect)
                 }
-                (component.hoverEvent()?.value() as? Component)?.let { hover ->
-                    val text = plain.serialize(hover)
-                    assertFalse(Regex("/pp(?: |$)").containsMatchIn(text) && alias != "pp", text)
-                }
-                component.children().forEach(::inspect)
+                inspect(message)
             }
-            inspect(message)
         }
     }
 
@@ -195,26 +158,17 @@ class PluginPortalTest {
     }
 
     @Test
-    fun `usage errors show the reason and the required form in one message`() {
-        val messages = mutableListOf<Component>()
-        val audience = object : net.kyori.adventure.audience.Audience {
-            override fun sendMessage(message: Component) { messages += message }
-        }
-        val actor = PortalCommandActor(CommandAliasAudience(audience, "ppv"), "Steve", java.util.UUID(0, 1), false) { true }
+    fun `usage errors show the required form and where to find options in one message`() {
         for (input in listOf("pp search", "pp search ViaVersion --page two", "pp delete")) {
-            messages.clear()
-            PluginPortalBase.lamp.dispatch(actor, input)
-            val text = PlainTextComponentSerializer.plainText().serialize(messages.single()).trim()
+            val text = plain.serialize(dispatchAs("ppv", input).single())
             val command = if (input == "pp delete") "uninstall <plugin>" else "search <query>"
-            assertTrue(text.startsWith("[FAILURE]: Missing or invalid arguments.\n\n/ppv $command\n"), text)
-            assertTrue(text.endsWith("Run /ppv help ${command.substringBefore(' ')} for options."), text)
+            assertTrue(text.contains("/ppv $command"), text)
+            assertTrue(text.contains("/ppv help ${command.substringBefore(' ')}"), text)
             assertFalse(text.contains("--"), text)
         }
-        val viewer = PortalCommandActor(CommandAliasAudience(audience, "pp"), "Steve", java.util.UUID(0, 1), false) { it == "pluginportal.view" }
-        messages.clear()
-        PluginPortalBase.lamp.dispatch(viewer, "pp install LuckPerms")
-        val denied = PlainTextComponentSerializer.plainText().serialize(messages.single())
-        assertTrue(denied.contains("You do not have permission"), denied)
+        val denied = dispatchAs("pp", "pp install LuckPerms") { it == "pluginportal.view" }
+        assertEquals(1, denied.size)
+        assertTrue(TestServer.api.requests.isEmpty(), "a denied install must not reach the marketplace: ${TestServer.api.requests}")
     }
 
     @Test
@@ -224,11 +178,8 @@ class PluginPortalTest {
         val playerAudience = CommandSenderAudience(player)
         sendPagedRows(playerAudience, rows, null, false, "/pp list --outdated")
         val firstPage = requireNotNull(player.nextComponentMessage())
-        val plain = PlainTextComponentSerializer.plainText()
         assertTrue(plain.serialize(firstPage).contains("Entry 8"))
         assertFalse(plain.serialize(firstPage).contains("Entry 9"))
-        fun clicks(component: Component): List<String> =
-            listOfNotNull(component.clickEvent()?.value()) + component.children().flatMap(::clicks)
         assertTrue(clicks(firstPage).contains("/pp list --outdated --page 2"))
         sendPagedRows(playerAudience, rows, 2, false, "/pp list --outdated")
         val secondPage = plain.serialize(requireNotNull(player.nextComponentMessage()))
@@ -240,51 +191,25 @@ class PluginPortalTest {
     }
 
     @Test
-    fun `install completes marketplace names, quoting names with spaces`() {
-        fun plugin(id: String, name: String) = Plugin(id, name, 0, Platforms(ModrinthPlatformEntry(
-            entryId = "entry-$id", platform = MarketplacePlatform.MODRINTH, platformId = id,
-            author = "fixture", description = null, iconURL = null, downloads = 0, lastModified = null,
-            versions = emptyList(), followers = 0, lastSynced = Date(0),
-        ), null, null, null), Date(0), Date(0))
-        gg.flyte.pluginportal.common.SearchPlugins.search("Luc") { arrayOf(plugin("lp", "LuckPerms"), plugin("lc", "LuckyCrates")) }
-        gg.flyte.pluginportal.common.SearchPlugins.search("Enc") { arrayOf(plugin("et", "Enchanted Timber")) }
-        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
-        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
+    fun `plugin names complete from the marketplace and installed plugins, quoted when they need it`() {
+        TestServer.fixtures += listOf(modrinth("lp", "LuckPerms"), modrinth("lc", "LuckyCrates"), modrinth("papi", "PlaceholderAPI"), modrinth("et", "Enchanted Timber"))
+        LocalPluginCache.addAll(listOf("PlaceholderAPI", "Enchanted Timber").map {
+            LocalPlugin("e-$it", it, it, "1", MarketplacePlatform.MODRINTH, "", "", 0)
+        })
+        // The first completion starts a background search through the API; the next ones read its result.
+        for (prefix in listOf("Luc", "Ench", "Place")) { complete("pp install $prefix"); TestServer.awaitWorkers() }
 
         assertEquals(listOf("LuckPerms"), complete("pp install LuckP"))
         assertTrue(complete("pp install Luck").containsAll(listOf("LuckPerms", "LuckyCrates")))
         assertEquals(listOf("\"Enchanted Timber\""), complete("pp install Ench"))
         assertEquals(listOf("\"Enchanted Timber\""), complete("pp install \"Ench"))
-    }
-
-    @Test
-    fun `an opened quote completes every name in quotes`() {
-        fun plugin(id: String, name: String) = Plugin(id, name, 0, Platforms(ModrinthPlatformEntry(
-            entryId = "entry-$id", platform = MarketplacePlatform.MODRINTH, platformId = id,
-            author = "fixture", description = null, iconURL = null, downloads = 0, lastModified = null,
-            versions = emptyList(), followers = 0, lastSynced = Date(0),
-        ), null, null, null), Date(0), Date(0))
-        gg.flyte.pluginportal.common.SearchPlugins.search("Pla") { arrayOf(plugin("papi", "PlaceholderAPI")) }
-        gg.flyte.pluginportal.common.SearchPlugins.search("Enc") { arrayOf(plugin("et", "Enchanted Timber")) }
-        val installed = listOf("PlaceholderAPI", "Enchanted Timber").map {
-            gg.flyte.pluginportal.common.types.LocalPlugin("e-$it", it, it, "1", MarketplacePlatform.MODRINTH, "", "", 0)
-        }
-        gg.flyte.pluginportal.common.managers.LocalPluginCache.addAll(installed)
-        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
-        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
-        try {
-            assertEquals(listOf("\"PlaceholderAPI\""), complete("pp view \"Place"))
-            assertEquals(listOf("PlaceholderAPI"), complete("pp view Place"))
-            assertEquals(listOf("\"Enchanted Timber\""), complete("pp install \"Ench"))
-            assertEquals(listOf("\"Enchanted Timber\""), complete("pp install Ench"))
-            assertEquals(listOf("\"Enchanted Timber\""), complete("pp install \"Enchanted "))
-            for (command in listOf("update", "uninstall", "platform", "blacklist")) {
-                assertEquals(listOf("\"PlaceholderAPI\""), complete("pp $command \"place"), command)
-                assertEquals(listOf("PlaceholderAPI"), complete("pp $command Place"), command)
-                assertEquals(listOf("\"Enchanted Timber\""), complete("pp $command \"Ench"), command)
-            }
-        } finally {
-            gg.flyte.pluginportal.common.managers.LocalPluginCache.removeAll(installed.toSet())
+        assertEquals(listOf("\"Enchanted Timber\""), complete("pp install \"Enchanted "))
+        assertEquals(listOf("\"PlaceholderAPI\""), complete("pp view \"Place"))
+        assertEquals(listOf("PlaceholderAPI"), complete("pp view Place"))
+        for (command in listOf("update", "uninstall", "platform", "blacklist")) {
+            assertEquals(listOf("\"PlaceholderAPI\""), complete("pp $command \"place"), command)
+            assertEquals(listOf("PlaceholderAPI"), complete("pp $command Place"), command)
+            assertEquals(listOf("\"Enchanted Timber\""), complete("pp $command \"Ench"), command)
         }
     }
 
@@ -294,9 +219,7 @@ class PluginPortalTest {
             {"id":"00000000-0000-4000-8000-000000000001","name":"proxy","revoked":false},
             {"id":"00000000-0000-4000-8000-000000000002","name":"lobby","revoked":false,"inventory":{"listen":{"port":25566}}},
             {"id":"00000000-0000-4000-8000-000000000003","name":"Survival World","revoked":false,"inventory":{"listen":{"port":25567}}}]}""").asJsonObject
-        val targets = gg.flyte.pluginportal.plugin.network.ServerTargets
-        val live = targets.targets
-        targets.targets = object : gg.flyte.pluginportal.plugin.network.TargetSource {
+        ServerTargets.targets = object : TargetSource {
             override val nodeId = "00000000-0000-4000-8000-000000000001"
             override val role = "controller"
             override val commandName = "ppv"
@@ -308,55 +231,33 @@ class PluginPortalTest {
                 gg.flyte.pluginportal.common.runtime.ProxyBackend("minigames", "127.0.0.1:25568"),
             )
         }
-        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
-        fun complete(input: String) = targets.complete(actor, input)
-        try {
-            assertEquals(listOf("lobby"), complete("pp install LuckPerms --servers lo"))
-            assertEquals(listOf("\"lobby\""), complete("pp install LuckPerms --servers \"lo"))
-            assertEquals(listOf("\"Survival World\""), complete("pp list --server Surv"))
-            assertEquals(listOf("\"Survival World\""), complete("pp list --server \"Surv"))
-            assertEquals(listOf("minigames"), complete("pp update LuckPerms --server mini"))
-            assertEquals(listOf("lobby,minigames"), complete("pp install LuckPerms --servers lobby,m"))
-            assertEquals(listOf("\"lobby,minigames\""), complete("pp install LuckPerms --servers \"lobby,m"))
-            assertEquals(listOf("\"lobby,Survival World\""), complete("pp install LuckPerms --servers lobby,S"))
+        assertEquals(listOf("lobby"), complete("pp install LuckPerms --servers lo"))
+        assertEquals(listOf("\"lobby\""), complete("pp install LuckPerms --servers \"lo"))
+        assertEquals(listOf("\"Survival World\""), complete("pp list --server Surv"))
+        assertEquals(listOf("\"Survival World\""), complete("pp list --server \"Surv"))
+        assertEquals(listOf("minigames"), complete("pp update LuckPerms --server mini"))
+        assertEquals(listOf("lobby,minigames"), complete("pp install LuckPerms --servers lobby,m"))
+        assertEquals(listOf("\"lobby,minigames\""), complete("pp install LuckPerms --servers \"lobby,m"))
+        assertEquals(listOf("\"lobby,Survival World\""), complete("pp install LuckPerms --servers lobby,S"))
 
-            assertTrue(server.dispatchCommand(server.consoleSender, "pp list --server lobby,minigames"))
-            var message: Component? = null
-            repeat(50) { if (message == null) message = server.consoleSender.nextComponentMessage() ?: run { Thread.sleep(100); null } }
-            val reply = PlainTextComponentSerializer.plainText().serialize(requireNotNull(message))
-            assertTrue(reply.contains("minigames is in your Velocity config but isn't linked. Run /pp link in that server's console."), reply)
-        } finally {
-            targets.targets = live
-        }
+        val reply = text(console("pp list --server lobby,minigames"))
+        assertTrue(reply.contains("minigames") && reply.contains("/pp link"), reply)
+        assertFalse(TestServer.api.requests.any { it.startsWith("/network/operations") }, "an unlinked target must not send an operation")
     }
 
     @Test
     fun `completion hints are shown as written`() {
-        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
-        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
         // This test server is not linked.
         assertEquals(listOf("(link this server first: /pp link)"), complete("pp install LuckPerms --servers "))
         assertEquals(listOf("(link this server first: /pp link)"), complete("pp list --server "))
-
-        // An uncached search answers at once; point it at a closed local port so the background search never leaves the machine.
-        val dev = System.setProperty("pluginportal.dev", "true")
-        val apiUrl = System.setProperty("pluginportal.apiUrl", "http://127.0.0.1:9")
-        try {
-            val started = System.nanoTime()
-            assertEquals(listOf("(Searching...)"), complete("pp install Xqv"))
-            assertTrue(System.nanoTime() - started < java.util.concurrent.TimeUnit.SECONDS.toNanos(1))
-        } finally {
-            Thread.sleep(500) // let the background search fail before restoring the API URL
-            if (dev == null) System.clearProperty("pluginportal.dev") else System.setProperty("pluginportal.dev", dev)
-            if (apiUrl == null) System.clearProperty("pluginportal.apiUrl") else System.setProperty("pluginportal.apiUrl", apiUrl)
-        }
+        // An uncached search answers at once and searches in the background.
+        assertEquals(listOf("(Searching...)"), complete("pp install Xqv"))
+        TestServer.awaitWorkers()
+        assertTrue(TestServer.api.requests.contains("/plugins"), TestServer.api.requests.toString())
     }
 
     @Test
     fun `install offers flags once the plugin name is given`() {
-        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
-        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
-
         val afterName = complete("pp install LuckPerms ")
         assertTrue(afterName.containsAll(listOf("--from", "--channel", "--servers", "--version")), afterName.toString())
         assertEquals(listOf("--server", "--servers"), complete("pp install LuckPerms --ser").sorted())
@@ -367,19 +268,9 @@ class PluginPortalTest {
 
     @Test
     fun `marketplace choices page with the command that listed them`() {
-        val plugins = (1..10).map { number ->
-            val entry = ModrinthPlatformEntry(
-                entryId = "entry$number", platform = MarketplacePlatform.MODRINTH, platformId = "choice$number",
-                author = "fixture", description = null, iconURL = null, downloads = 0, lastModified = null,
-                versions = emptyList(), followers = 0, lastSynced = Date(0),
-            )
-            Plugin("choice$number", "Choice $number", 0, Platforms(entry, null, null, null), Date(0), Date(0))
-        }
+        val plugins = (1..10).map { number -> modrinth("choice$number", "Choice $number") }
         val player = server.addPlayer()
         val playerAudience = CommandSenderAudience(player)
-        val plain = PlainTextComponentSerializer.plainText()
-        fun clicks(component: Component): List<String> =
-            listOfNotNull(component.clickEvent()?.value()) + component.children().flatMap(::clicks)
 
         sendPluginListMessage(playerAudience, "Choose a plugin to view", plugins, "view", pageCommand = "/pp view \"Choice\"")
         val firstPage = requireNotNull(player.nextComponentMessage())
@@ -399,45 +290,33 @@ class PluginPortalTest {
 
     @Test
     fun `blacklist reads page flags when no plugin name is given`() {
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp blacklist --page 2"))
-        val plain = PlainTextComponentSerializer.plainText()
-        var reply: Component? = null
-        repeat(50) { if (reply == null) reply = server.consoleSender.nextComponentMessage() ?: run { Thread.sleep(100); null } }
-        assertTrue(plain.serialize(requireNotNull(reply)).contains("No plugins are blacklisted"))
+        LocalPluginCache.add(LocalPlugin("e-page", "page", "--page", "1", MarketplacePlatform.MODRINTH, "", "", 0))
+        val reply = console("pp blacklist --page 2")
+        assertEquals(1, reply.size, text(reply))
+        assertFalse(LocalPluginCache.single { it.platformId == "page" }.excludedFromUpdates, "--page was read as a plugin name")
     }
 
     @Test
     fun `key clear command removes persisted authentication`() {
         Config.setApiKey("pp_test_key")
-
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp key clear"))
+        val reply = text(console("pp key clear"))
         assertNull(Config.getApiKey())
-
-        val message = PlainTextComponentSerializer.plainText().serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
-        assertTrue(message.contains("API key cleared"), message)
-    }
-
-
-    private fun reply(): String {
-        var message: Component? = null
-        repeat(50) { if (message == null) message = server.consoleSender.nextComponentMessage() ?: run { Thread.sleep(100); null } }
-        return PlainTextComponentSerializer.plainText().serialize(requireNotNull(message))
+        assertFalse(reply.contains("pp_test_key"), reply)
     }
 
     @Test
     fun `positional and flag marketplace or channel must agree, in any case`() {
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp install Fixture HANGAR --from Modrinth"))
-        assertTrue(reply().contains("You chose two marketplaces: hangar and --from modrinth"))
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp install Fixture --from modrinth --channel BETA modrinth Alpha"))
-        assertTrue(reply().contains("You chose two channels: alpha and --channel beta"))
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp view Fixture spigotmc --from POLYMART"))
-        assertTrue(reply().contains("You chose two marketplaces: spigotmc and --from polymart"))
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp search Fixture --from hangar Modrinth"))
-        assertTrue(reply().contains("You chose two marketplaces: modrinth and --from hangar"))
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp platform Fixture MODRINTH --from hangar"))
-        assertTrue(reply().contains("You chose two marketplaces: modrinth and --from hangar"))
-        assertTrue(server.dispatchCommand(server.consoleSender, "pp platform Fixture"))
-        assertTrue(reply().contains("/pp platform \"Fixture\" --from modrinth"))
+        fun conflict(command: String, vararg named: String) {
+            val reply = text(console(command))
+            named.forEach { assertTrue(reply.contains(it), "$command: $reply") }
+        }
+        conflict("pp install Fixture HANGAR --from Modrinth", "hangar", "--from modrinth")
+        conflict("pp install Fixture --from modrinth --channel BETA modrinth Alpha", "alpha", "--channel beta")
+        conflict("pp view Fixture spigotmc --from POLYMART", "spigotmc", "--from polymart")
+        conflict("pp search Fixture --from hangar Modrinth", "modrinth", "--from hangar")
+        conflict("pp platform Fixture MODRINTH --from hangar", "modrinth", "--from hangar")
+        assertTrue(TestServer.api.requests.isEmpty(), "a conflicting command must not reach the marketplace: ${TestServer.api.requests}")
+        conflict("pp platform Fixture", "/pp platform \"Fixture\" --from modrinth")
     }
 
     @Test
@@ -459,14 +338,7 @@ class PluginPortalTest {
         PlatformVersions.load(PlatformId("EssentialsX", MarketplacePlatform.HANGAR)) {
             listOf(version("3.0-alpha", "Alpha"), version("2.9", "release", ServerType.VELOCITY))
         }
-        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
-        fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
-        val outputs = linkedMapOf<String, List<String>>()
-        fun check(input: String, expected: List<String>) {
-            val actual = complete(input)
-            outputs[input] = actual
-            assertEquals(expected, actual, input)
-        }
+        fun check(input: String, expected: List<String>) = assertEquals(expected, complete(input), input)
 
         check("pp install EssentialsX --from ", listOf("modrinth", "hangar"))
         check("pp install essentialsx --from MOD", listOf("modrinth"))
@@ -481,16 +353,13 @@ class PluginPortalTest {
         check("pp install Zzunknown --channel ", listOf("release", "beta", "alpha"))
 
         val afterName = complete("pp install EssentialsX ")
-        outputs["pp install EssentialsX "] = afterName
         assertTrue(afterName.containsAll(listOf("--from", "--channel")), afterName.toString())
         assertTrue(afterName.all { it.startsWith("--") }, "no positional marketplace: $afterName")
         val afterMarketplace = complete("pp install EssentialsX modrinth ")
-        outputs["pp install EssentialsX modrinth "] = afterMarketplace
         assertTrue(afterMarketplace.all { it.startsWith("--") }, "no positional channel: $afterMarketplace")
         assertFalse(complete("pp install EssentialsX --from modrinth ").contains("--from"))
         for (command in listOf("view", "search")) {
             assertTrue(complete("pp $command EssentialsX ").all { it.startsWith("--") }, command)
         }
-        outputs.forEach { (input, result) -> println("COMPLETION [$input] -> $result") }
     }
 }

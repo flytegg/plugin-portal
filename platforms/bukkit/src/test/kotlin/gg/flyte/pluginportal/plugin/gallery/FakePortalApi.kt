@@ -34,6 +34,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     @Volatile var validKey = ""
     @Volatile var networkState: JsonObject = JsonObject()
     @Volatile var identity: JsonObject? = null
+    /** Every request path, in arrival order, so tests can prove a call did or did not happen. */
+    val requests = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
     init {
         http.createContext("/") { exchange ->
@@ -45,6 +47,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
 
     private fun route(exchange: HttpExchange) {
         val path = exchange.requestURI.path
+        requests += path
         val query = exchange.requestURI.rawQuery.orEmpty().split('&').filter { it.contains('=') }
             .associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8) }
         val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
@@ -122,7 +125,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
 
     private fun pluginJar(name: String, version: String): ByteArray = ByteArrayOutputStream().also { bytes ->
         JarOutputStream(bytes).use { jar ->
-            jar.putNextEntry(JarEntry("plugin.yml"))
+            jar.putNextEntry(JarEntry("plugin.yml").apply { time = 0 }) // same bytes on every request
             jar.write("name: $name\nversion: $version\nmain: gallery.$name\napi-version: '1.21'\n".toByteArray())
             jar.closeEntry()
         }

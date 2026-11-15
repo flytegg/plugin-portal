@@ -1,0 +1,172 @@
+package gg.flyte.pluginportal.plugin
+
+import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.types.ModrinthPlatformEntry
+import gg.flyte.pluginportal.common.types.Platforms
+import gg.flyte.pluginportal.common.types.Plugin
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.types.withOtherServerTypes
+import gg.flyte.pluginportal.common.util.currentServerTypePreference
+import gg.flyte.pluginportal.plugin.TestServer.api
+import gg.flyte.pluginportal.plugin.TestServer.catalog
+import gg.flyte.pluginportal.plugin.TestServer.console
+import gg.flyte.pluginportal.plugin.TestServer.text
+import gg.flyte.pluginportal.plugin.TestServer.version
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import java.io.File
+import java.net.ServerSocket
+import java.security.MessageDigest
+import java.util.Date
+import java.util.jar.JarFile
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+
+/** Install, update, updateAll and uninstall through the real command dispatcher against the fake API. */
+class ManagedPluginsTest {
+    @BeforeEach fun reset() = TestServer.reset()
+
+    private fun records(name: String) = LocalPluginCache.filter { it.name == name }
+
+    /** Every JAR in the plugins and update folders whose plugin.yml names [name], with its declared version. */
+    private fun jars(name: String): Map<File, String> = listOf(TestServer.installDirectory, TestServer.updateDirectory)
+        .flatMap { it.listFiles { file -> file.extension == "jar" }.orEmpty().toList() }
+        .mapNotNull { file ->
+            JarFile(file).use { jar ->
+                val yml = jar.getJarEntry("plugin.yml")?.let { jar.getInputStream(it).reader().readText() } ?: return@use null
+                if (Regex("(?m)^name: (.+)$").find(yml)?.groupValues?.get(1) != name) return@use null
+                file to Regex("(?m)^version: (.+)$").find(yml)!!.groupValues[1]
+            }
+        }.toMap()
+
+    private fun sha256(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+    private fun downloads() = api.requests.filter { it.startsWith("/files/") }
+
+    /** Replaces [name] in the catalog, as if the marketplace published new versions. */
+    private fun publish(name: String, vararg numbers: String) {
+        TestServer.fixtures.removeIf { it.name == name }
+        catalog(name, *numbers.mapIndexed { index, number -> version(name, number, released = 2_000_000_000_000 - index) }.toTypedArray())
+    }
+
+    private fun premium() {
+        api.validKey = "pp_fixture_premium"
+        Config.setApiKey("pp_fixture_premium")
+        assertTrue(PortalApplication.refreshEntitlement())
+    }
+
+    @Test
+    fun `install, update and uninstall keep exactly one JAR and one matching cache record`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = records("Fixture").single()
+        val (installedFile, installedVersion) = jars("Fixture").entries.single().toPair()
+        assertEquals("1.0", installed.version)
+        assertEquals("1.0", installedVersion)
+        assertEquals(sha256(installedFile), installed.sha256)
+
+        publish("Fixture", "2.0", "1.0")
+        console("pp update Fixture")
+        val updated = records("Fixture").single()
+        assertEquals("2.0", updated.version)
+        val updateJar = jars("Fixture").entries.single { it.value == "2.0" }.key
+        assertEquals(TestServer.updateDirectory.canonicalFile, updateJar.parentFile.canonicalFile, "updates are staged for the next restart")
+        assertEquals(sha256(updateJar), updated.sha256)
+
+        console("pp uninstall Fixture")
+        assertTrue(records("Fixture").isEmpty())
+        assertEquals(emptyMap<File, String>(), jars("Fixture"))
+    }
+
+    @Test
+    fun `updateAll skips blacklisted, UpdateAll Exclude and Plugin Portal itself`() {
+        for (name in listOf("Wanted", "Blacklisted", "Configured")) {
+            publish(name, "1.0")
+            console("pp install $name")
+        }
+        console("pp blacklist Blacklisted")
+        assertTrue(records("Blacklisted").single().excludedFromUpdates)
+        PortalApplication.runtime.config.set("UpdateAll.Exclude", listOf("configured"))
+        PortalApplication.runtime.saveConfig()
+        for (name in listOf("Wanted", "Blacklisted", "Configured")) publish(name, "2.0", "1.0")
+        // Plugin Portal is in the catalog with a newer build; only /pp upgrade may replace it.
+        TestServer.fixtures += Plugin("pluginportal", "PluginPortal", 0, Platforms(ModrinthPlatformEntry(
+            "68813756d1528bfc8a6782f6", MarketplacePlatform.MODRINTH, "5qkQnnWO", "Flyte", null, null, 0, null,
+            listOf(version("PluginPortal", "999.0")), 0, Date(0)), null, null, null), Date(0), Date(0))
+        premium()
+        api.requests.clear()
+
+        console("pp updateAll")
+
+        assertEquals(listOf("/files/Wanted/2.0.jar"), downloads())
+        assertEquals("2.0", records("Wanted").single().version)
+        assertEquals("1.0", records("Blacklisted").single().version)
+        assertEquals("1.0", records("Configured").single().version)
+        assertEquals(PortalApplication.runtime.description.version, records("PluginPortal").single().version)
+        assertEquals(emptyMap<File, String>(), jars("PluginPortal"))
+    }
+
+    @Test
+    fun `every install command offered after a refusal pastes into the real parser and installs`() {
+        val runtime = currentServerTypePreference()
+        val otherType = runtime.withOtherServerTypes().first { it !in runtime }
+        // Its only stable build is for another Minecraft version; the beta fits this server.
+        catalog("BetaOnly", version("BetaOnly", "1.1-beta", channel = "beta"), version("BetaOnly", "1.0", minecraft = listOf("1.8.8"), released = 1))
+        catalog("OtherType", version("OtherType", "1.0", types = listOf(otherType)))
+        catalog("OldMinecraft", version("OldMinecraft", "1.0", minecraft = listOf("1.8.8")))
+
+        // Without --channel BetaOnly installs its beta; asking for stable builds must refuse and offer the beta.
+        for ((name, flags) in listOf("BetaOnly" to " --channel release", "OtherType" to "", "OldMinecraft" to "")) {
+            val refusal = console("pp install $name$flags")
+            assertTrue(records(name).isEmpty(), "$name installed without the opt-in")
+            // The console prints the command as text; that is what an admin copies.
+            val offered = Regex("/pp install [^\\n]+").findAll(text(refusal)).single().value.trim()
+            console(offered.removePrefix("/"))
+            assertEquals(1, records(name).size, "$offered did not install $name: ${text(refusal)}")
+            assertEquals(1, jars(name).size, offered)
+        }
+    }
+
+    @Test
+    fun `with the API down, entitlement fails closed and locked commands download nothing`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        publish("Fixture", "2.0", "1.0")
+        Config.setApiKey("pp_fixture_premium")
+        api.validKey = "pp_fixture_premium"
+        val closedPort = ServerSocket(0).use { it.localPort }
+        System.setProperty("pluginportal.apiUrl", "http://127.0.0.1:$closedPort")
+        val logs = mutableListOf<String>()
+        val capture = object : Handler() {
+            override fun publish(record: LogRecord) { logs += record.message }
+            override fun flush() {}
+            override fun close() {}
+        }
+        TestServer.plugin.logger.addHandler(capture)
+        try {
+            assertFalse(PortalApplication.refreshEntitlement())
+            val info = text(console("pp info"))
+            assertTrue(info.contains("not verified"), info)
+            api.requests.clear()
+
+            console("pp updateAll")
+            assertEquals(emptyList<String>(), downloads(), "the catalog still serves JARs; a locked command must not fetch them")
+            assertEquals("1.0", records("Fixture").single().version)
+
+            console("pp search Fixture")
+            val search = logs.filter { it.startsWith("Plugin search") }
+            assertTrue(search.isNotEmpty(), logs.toString())
+            search.forEach {
+                assertTrue(it.contains("connect") && it.contains("127.0.0.1"), it)
+                assertFalse(it.contains("unexpected response"), it)
+            }
+        } finally {
+            TestServer.plugin.logger.removeHandler(capture)
+        }
+        assertNull(logs.firstOrNull { "pp_fixture_premium" in it }, "a log line contains the key")
+    }
+}
