@@ -207,7 +207,7 @@ class ListSubCommand {
     /** The yellow "→ 5.2.1" that fills in the update command. */
     private fun updateArrow(plugin: LocalPlugin, version: String): Component = text("  → $version", YELLOW)
         .clickEvent(ClickEvent.suggestCommand(updateCommand(plugin)))
-        .hoverEvent(HoverEvent.showText(lines(body("Update ${plugin.name} from ${plugin.version} to $version."), meta(updateCommand(plugin)))))
+        .hoverEvent(HoverEvent.showText(lines(body("Update ${plugin.name} from ${plugin.version} to $version."))))
 
     private fun getOutdatedMarketplaceLine(update: MarketplaceUpdate, detailed: Boolean, console: Boolean): Component {
         val plugin = update.plugin
