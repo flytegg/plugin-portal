@@ -33,8 +33,11 @@ Updates apply after a server restart.
 
 The shared plugin code targets Java 17 or later.
 Use the Java version that your server requires.
-Local checks cover the universal MVP on Paper 1.21.11 and Velocity 3.4.0 with Java 21.
-Other Bukkit-family adapters compile. Their runtime checks are separate.
+Local checks start the plugin and run its commands on Paper 1.18.2 (Java 17), 1.21.11 (Java 21), and 26.2 (Java 25), and on Spigot 1.21.11.
+The network checks use Paper 1.21.11 and Velocity 3.4.0 with Java 21.
+Paper 1.17 is not supported.
+On Spigot, the first start downloads Adventure from Maven Central. Paper, Folia, and Velocity use their own Adventure.
+Other Bukkit-family servers can run the plugin, but their runtime checks are separate.
 
 This release does not support Java 8, BungeeCord, datapacks, or paid Polymart downloads.
 A marketplace entry must supply a compatible JAR that you can download.
