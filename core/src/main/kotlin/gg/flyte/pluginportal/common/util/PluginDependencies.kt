@@ -99,11 +99,11 @@ fun dependencyHint(dependency: String, known: List<VersionDependency>, marketpla
         "/$commandName install ${argument(project.platformId)}$from --byId", install = true)
 }
 
-/** Dashboard and proxy results are plain text: the marketplace and project ID when the version lists it, else a search. */
+/** Dashboard and proxy results are plain text: the project and marketplace when the version lists it, else a search. */
 fun networkDependencyHint(pluginName: String, dependency: String, known: List<VersionDependency>, marketplace: MarketplacePlatform?): String {
     val project = marketplace?.let { known.projectFor(dependency) }
         ?: return "$pluginName needs $dependency. Search for $dependency and install it."
-    return "$pluginName needs ${project.name}. Install ${project.platformId} from ${marketplace.displayName}."
+    return "$pluginName needs ${project.name}. Install ${project.name} from ${marketplace.displayName}."
 }
 
 /**

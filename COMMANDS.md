@@ -382,7 +382,7 @@ Remote commands do not support `--outdated`, `--external`, `install --ignoreServ
 Remote installs and updates support `--ignoreMinecraftVersion`, with or without `--version`.
 Remote results give the same reasons. For a build for another server type, run the install in that server's console.
 After a remote install or update, the result also gives the Minecraft version warning, the prerelease notice, and one line for each missing dependency.
-A missing dependency shows the marketplace and project ID when the marketplace lists it, for example `Multiverse-Portals needs Multiverse-Core. Install 3wmN97b8 from Modrinth.` Otherwise it says to search.
+A missing dependency names the project and marketplace when the marketplace lists it, for example `Multiverse-Portals needs Multiverse-Core. Install Multiverse-Core from Modrinth.` Otherwise it says to search.
 Exact versions and release channels use the same install/update arguments as local commands.
 
 The dashboard starts in read-only mode. It shows each linked server's status and plugin inventory.

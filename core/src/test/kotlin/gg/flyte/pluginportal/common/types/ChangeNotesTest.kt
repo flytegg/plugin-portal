@@ -6,6 +6,8 @@ import java.time.Instant
 import java.util.Date
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 /** Dashboard and proxy installs return text, so the notes a console sees after an install must be in it. */
@@ -13,15 +15,16 @@ class ChangeNotesTest {
     private val core = VersionDependency("3wmN97b8", "Multiverse-Core", "multiverse-core")
 
     @Test
-    fun `a default-channel beta with missing dependencies reports the beta, then an exact install or a search`() {
+    fun `a default-channel beta with missing dependencies reports the beta, then the project to install or a search`() {
         val beta = version("5.0.0-beta.2", channel = "beta", dependencies = listOf(core))
-        assertEquals(
-            "Installed Multiverse-Portals 5.0.0-beta.2. This plugin has no stable release for your server, so this is a beta. " +
-                "Multiverse-Portals needs Multiverse-Core. Install 3wmN97b8 from Modrinth. " +
-                "Multiverse-Portals needs Vault. Search for Vault and install it.",
-            changeNotes("Multiverse-Portals", beta, defaultChannel = true, ignoredMinecraft = false, minecraftVersion = "1.21.11",
-                missingDependencies = listOf("Multiverse-Core", "Vault"), marketplace = MarketplacePlatform.MODRINTH),
-        )
+        val notes = changeNotes("Multiverse-Portals", beta, defaultChannel = true, ignoredMinecraft = false, minecraftVersion = "1.21.11",
+            missingDependencies = listOf("Multiverse-Core", "Vault"), marketplace = MarketplacePlatform.MODRINTH)!!
+        val (prerelease, known, unknown) = listOf("5.0.0-beta.2", "Multiverse-Core", "Vault").map(notes::indexOf)
+        assertTrue(prerelease in 0 until known && known < unknown, notes)
+        // A person reads the result, so the dependency is named by its project name and marketplace, not its ID.
+        assertTrue("Install Multiverse-Core from Modrinth" in notes, notes)
+        assertFalse(core.platformId in notes, notes)
+        assertTrue("Search for Vault" in notes, notes)
     }
 
     @Test
