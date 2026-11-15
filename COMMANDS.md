@@ -29,7 +29,7 @@ Network commands still require `pluginportal.network` and a hosted entitlement.
 2. Start the server.
 3. Run `/pp info` to check the version, platform, and network connection.
 4. Run `/pp search ViaVersion` to find a plugin.
-5. Run `/pp install ViaVersion MODRINTH` to download it.
+5. Run `/pp install ViaVersion --from modrinth` to download it.
 6. Restart the server to load the new JAR.
 
 Plugin Portal supports marketplace plugins from Modrinth, Hangar, SpigotMC, and free Polymart entries.
@@ -44,8 +44,8 @@ This release does not support BungeeCord or datapacks.
 | Command | Purpose |
 | --- | --- |
 | `/pp help [page or command]` | Shows help pages 1 to 3, or help for a command. |
-| `/pp search <query> [platform] [--page <number>] [--full]` | Searches the marketplace catalog. |
-| `/pp view <name> [platform] [--byId] [--exact] [--page <number>]` | Shows marketplace details and available actions. |
+| `/pp search <query> [--from <marketplace>] [--page <number>] [--full]` | Searches the marketplace catalog. |
+| `/pp view <name> [--from <marketplace>] [--byId] [--exact] [--page <number>]` | Shows marketplace details and available actions. |
 | `/pp list [--all] [--untracked] [--outdated] [--external] [--detailed] [--page <number>] [--full]` | Lists local plugins and configured external plugins. |
 | `/pp info` | Shows the exact version, platform, plan (Free or Premium), network connection, and number of changes that require a restart. Alias: `/pp version`. |
 
@@ -65,8 +65,9 @@ List options:
 - `--external` shows only configured external plugins.
 - `--detailed` includes versions, IDs, and source details. Console output includes these details by default.
 
-Use `MODRINTH`, `HANGAR`, `SPIGOTMC`, or `POLYMART` for `[platform]`.
-For `/pp view` and `/pp install`, `--byId` requires a platform.
+Use `modrinth`, `hangar`, `spigotmc`, or `polymart` for `--from`. Case does not matter.
+For `/pp view` and `/pp install`, `--byId` requires `--from`.
+Tab completion offers only the marketplaces that list the plugin you named.
 On Modrinth, use the project ID, such as `P1OZGk5p`, instead of the URL slug.
 `--exact` or `-e` matches the full plugin name without case sensitivity.
 
@@ -74,14 +75,14 @@ On Modrinth, use the project ID, such as `P1OZGk5p`, instead of the URL slug.
 
 | Command | Permission | Purpose |
 | --- | --- | --- |
-| `/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion] [--page <number>]` | `pluginportal.manage.install` | Downloads a compatible plugin JAR. |
-| `/pp update <name> [--byId] [--ignoreOutdated] [--refresh] [--channel <name>] [--version <version>]` | `pluginportal.maintain.update` | Updates one tracked plugin. |
+| `/pp install <name> [--from <marketplace>] [--channel <channel>] [--byId] [--exact] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion] [--page <number>]` | `pluginportal.manage.install` | Downloads a compatible plugin JAR. |
+| `/pp update <name> [--byId] [--ignoreOutdated] [--refresh] [--channel <channel>] [--version <version>]` | `pluginportal.maintain.update` | Updates one tracked plugin. |
 | `/pp updateAll [--ignoreOutdated]` | `pluginportal.maintain.update` | Updates tracked marketplace plugins. Premium. |
 | `/pp blacklist [name] [--byId] [--page <number>] [--full]` | `pluginportal.maintain.update` | Changes the exclusion from `updateAll`. If you omit the name, lists exclusions. |
-| `/pp platform <name> <platform> [--byId]` | `pluginportal.maintain.update` | Downloads a compatible version from another linked marketplace. |
+| `/pp platform <name> --from <marketplace> [--byId]` | `pluginportal.maintain.update` | Downloads a compatible version from another linked marketplace. |
 | `/pp uninstall <name> [--byId]` | `pluginportal.manage.uninstall` | Removes a tracked plugin JAR. Alias: `/pp delete`. |
 | `/pp install-url <url>` | `pluginportal.manage.install-url` | Downloads a JAR from a direct URL. Requires the console. |
-| `/pp upgrade [--yes] [--channel <name>]` | `pluginportal.admin` | Checks for a Plugin Portal update. Add `--yes` to download it. |
+| `/pp upgrade [--yes] [--channel <channel>]` | `pluginportal.admin` | Checks for a Plugin Portal update. Add `--yes` to download it. |
 
 After an install, update, uninstall, platform change, or self-upgrade, restart the server or proxy.
 Plugin Portal stages Paper updates in its update folder, normally `plugins/update/`.
@@ -104,7 +105,7 @@ Click the command to fill it in. The console shows it as text.
 
 | Reason | Alternative |
 | --- | --- |
-| Only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> MODRINTH beta --byId`. |
+| Only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> --from modrinth --channel beta --byId`. |
 | Only a build for another server type is compatible, such as a Paper-only build on Spigot. | Add `--ignoreServerType`. The build may not load. |
 | The builds support only other Minecraft versions. The message lists them. | Add `--version <version> --ignoreMinecraftVersion` to install that exact version. |
 
@@ -114,15 +115,19 @@ On Folia, Plugin Portal still refuses a JAR that is not marked as supporting Fol
 `--ignoreMinecraftVersion` requires `--version`. It skips only the Minecraft version check.
 Plugin Portal does not save these options. Updates still use the normal checks.
 
-The channel on `/pp install` is a positional argument.
-The channel on `/pp update` is a flag.
+Use `release`, `beta`, or `alpha` for `--channel`. Case does not matter.
+Tab completion offers only the channels that have a build for this server's software and Minecraft version.
+If the version list cannot load, it offers all three.
 
 ```text
-/pp install P1OZGk5p MODRINTH --byId
-/pp install "Plugin Name" MODRINTH beta
+/pp install P1OZGk5p --from modrinth --byId
+/pp install "Plugin Name" --from modrinth --channel beta
 /pp update "Plugin Name" --channel beta --refresh
 /pp update "Plugin Name" --version "1.2.3"
 ```
+
+Commands from 3.x still work. `/pp install "Plugin Name" MODRINTH beta` is the same as the `--from` and `--channel` form.
+If you give a marketplace or channel both ways and they differ, Plugin Portal refuses the command.
 
 Plugin Portal saves the selected channel for future updates.
 An exact version must still be compatible.
@@ -346,7 +351,7 @@ If names are duplicates, use UUIDs. Always specify the targets.
 | `/pp refresh --servers lobby,proxy` | Refreshes inventories on explicit targets. Run it on the proxy. Accepts `--server` as an alias. |
 | `/pp history [operationId] [--page <number>] [--full]` | Shows operations and results for each target. Run it on the proxy. |
 | `/pp list --server lobby` | Shows a remote inventory. |
-| `/pp install LuckPerms MODRINTH --servers lobby,proxy` | Installs a plugin on explicit targets. |
+| `/pp install LuckPerms --from modrinth --servers lobby,proxy` | Installs a plugin on explicit targets. |
 | `/pp update LuckPerms --server lobby` | Updates one tracked remote plugin. |
 | `/pp uninstall LuckPerms --server lobby` | Removes a tracked remote plugin. Keeps its data. |
 | `/pp control [enable\|disable\|status]` | Approves or disables plugin changes from the dashboard and proxy on this target. Requires admin permission and the console. |
@@ -387,7 +392,7 @@ For example, on Velocity:
 
 ```text
 ppv refresh --servers lobby,proxy
-ppv install Vebnzrzj MODRINTH --byId --servers lobby,proxy
+ppv install Vebnzrzj --from modrinth --byId --servers lobby,proxy
 ppv history
 ```
 

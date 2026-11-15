@@ -20,6 +20,7 @@
 - Add `UpdateAll.Exclude` to `config.yml`. `updateAll` skips listed plugin names and says why.
 - Page the plugin choices from `view` and `install`, and the `blacklist` list, eight per chat page. The console still shows every entry.
 - Show a short summary of 4.0 changes in the console once after an upgrade, with a link to the upgrade notes.
+- Choose a marketplace with `--from <marketplace>` and a channel with `--channel <channel>` on install, view, search, and platform, in any case. The 3.x positional forms still work. Tab completion offers only marketplaces that list the plugin and channels with a build for the server.
 
 ## Unreleased
 

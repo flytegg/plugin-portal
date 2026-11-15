@@ -10,7 +10,7 @@ Search Modrinth, Hangar, SpigotMC, and free Polymart entries from chat or the se
 2. Put it in `plugins/`.
 3. Start the server.
 4. Run `/pp search ViaVersion`.
-5. Run `/pp install ViaVersion MODRINTH`.
+5. Run `/pp install ViaVersion --from modrinth`.
 6. Restart the server to load the plugin.
 
 On Velocity, use `/ppv` instead of `/pp` for the same local and network commands.

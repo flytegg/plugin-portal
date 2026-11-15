@@ -18,7 +18,7 @@ This release does not support BungeeCord. This candidate is not a published rele
 10. View the status and inventory for all networks in Your servers.
 11. On each server, run `pp control enable` in the console to approve plugin changes from the dashboard and proxy.
 12. On each proxy, use `ppv control enable` in the console.
-13. From the proxy, use `/ppv servers`, `/ppv list --server lobby`, or `/ppv install LuckPerms MODRINTH --servers lobby,proxy`.
+13. From the proxy, use `/ppv servers`, `/ppv list --server lobby`, or `/ppv install LuckPerms --from modrinth --servers lobby,proxy`.
 14. Inspect `/ppv history`.
 15. Restart affected servers and proxies to apply JAR changes.
 
