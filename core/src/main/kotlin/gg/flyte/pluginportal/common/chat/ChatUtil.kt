@@ -111,7 +111,7 @@ fun sendPluginListMessage(
         if (console) {
             var row: Component = textPrimary(plugin.name)
             downloadablePlatforms.forEach { entry ->
-                row = row.appendNewline().append(textSecondary("  /pp $command \"${entry.platformId}\" ${entry.platform}$commandSuffix --byId"))
+                row = row.append(Component.newline()).append(textSecondary("  /pp $command \"${entry.platformId}\" ${entry.platform}$commandSuffix --byId"))
             }
             return@mapNotNull message to { row }
         }
@@ -132,7 +132,7 @@ fun sendPluginListMessage(
             textSecondary(" - ").appendPrimary("$name - ${plugin.totalDownloads.format()}")
                 .append(text("⬇", AQUA, TextDecoration.UNDERLINED))
                 .hoverEvent(
-                    text("Click to $command ${plugin.name}", AQUA).appendNewline()
+                    text("Click to $command ${plugin.name}", AQUA).append(Component.newline())
                         .append(text(plugin.sanitisedDescription ?: "", GRAY))
                 ).suggestCommand("/pp $command \"${plugin.platform(platform)?.platformId}\" $platform$commandSuffix --byId")
                 .append(platformSuffix.appendDark(")"))
@@ -155,9 +155,9 @@ fun sendPluginSearchResultsMessage(audience: Audience, query: String, plugins: L
         val viewPlatform = plugin.platforms.best ?: return@mapNotNull null
         val installPlatform = plugin.platforms.bestDownloadable
         val platformSummary = plugin.platforms.available.joinToString(", ") { it.name }
-        val hover = text(plugin.name, AQUA).appendNewline()
+        val hover = text(plugin.name, AQUA).append(Component.newline())
             .append(text("${plugin.totalDownloads.format()} downloads · $platformSummary", GRAY))
-            .appendNewline()
+            .append(Component.newline())
             .append(text(plugin.sanitisedDescription ?: "No description available", DARK_GRAY))
 
         var row = textSecondary(" - ")
@@ -185,8 +185,8 @@ fun sendPluginSearchResultsMessage(audience: Audience, query: String, plugins: L
 
         if (audience.isConsole()) {
             row = textPrimary(plugin.name).appendSecondary(" ($platformSummary)")
-                .appendNewline().appendSecondary("  /pp view \"${viewPlatform.platformId}\" ${viewPlatform.platform} --byId")
-            if (installPlatform != null) row = row.appendNewline()
+                .append(Component.newline()).appendSecondary("  /pp view \"${viewPlatform.platformId}\" ${viewPlatform.platform} --byId")
+            if (installPlatform != null) row = row.append(Component.newline())
                 .appendSecondary("  /pp install \"${installPlatform.platformId}\" ${installPlatform.platform} --byId")
         }
         "Search results for \"$query\"" to { row }
@@ -195,12 +195,12 @@ fun sendPluginSearchResultsMessage(audience: Audience, query: String, plugins: L
 }
 
 fun sendLocalPluginListMessage(audience: Audience, message: String, plugins: List<LocalPlugin>, command: String, commandSuffix: String = "") {
-    audience.sendMessage(startLine().appendSecondary(message).appendNewline())
+    audience.sendMessage(startLine().appendSecondary(message).append(Component.newline()))
     plugins.forEach { plugin ->
         val platformSuffix = textDark(" (${plugin.platform.name})")
         if (audience.isConsole()) {
             audience.sendMessage(textPrimary(plugin.name).append(platformSuffix)
-                .appendNewline().appendSecondary("  /pp $command \"${plugin.platformId}\"$commandSuffix --byId"))
+                .append(Component.newline()).appendSecondary("  /pp $command \"${plugin.platformId}\"$commandSuffix --byId"))
             return@forEach
         }
 
@@ -280,19 +280,19 @@ fun sendPagedRows(
     var section: String? = null
     for ((title, render) in visible) {
         if (title != section) {
-            if (section != null) message = message.appendNewline().appendNewline()
+            if (section != null) message = message.append(Component.newline()).append(Component.newline())
             message = message.append(textPrimary(title).bold())
             section = title
         }
-        message = message.appendNewline().append(render())
+        message = message.append(Component.newline()).append(render())
     }
     if (paginated && pages > 1) {
-        message = message.appendNewline().appendNewline().append(textSecondary("Page $selectedPage of $pages"))
+        message = message.append(Component.newline()).append(Component.newline()).append(textSecondary("Page $selectedPage of $pages"))
         if (selectedPage > 1) message = message.append(textPrimary("  [Previous]")
             .clickEvent(ClickEvent.runCommand("$command --page ${selectedPage - 1}")))
         if (selectedPage < pages) message = message.append(textPrimary("  [Next]")
             .clickEvent(ClickEvent.runCommand("$command --page ${selectedPage + 1}")))
-        message = message.appendNewline().append(textDark("$command --page <number> | --full"))
+        message = message.append(Component.newline()).append(textDark("$command --page <number> | --full"))
     }
     audience.sendMessage(message.boxed())
 }

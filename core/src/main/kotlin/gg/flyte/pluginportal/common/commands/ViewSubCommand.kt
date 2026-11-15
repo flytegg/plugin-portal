@@ -33,12 +33,12 @@ class ViewSubCommand {
             ifSingle = { plugin ->
                 if (audience.isConsole()) {
                     var details = Component.empty().append(textPrimary(plugin.name).bold())
-                        .appendNewline().appendSecondary(plugin.sanitisedDescription ?: "")
-                        .appendNewline().appendSecondary("Downloads: ${plugin.totalDownloads}")
+                        .append(Component.newline()).appendSecondary(plugin.sanitisedDescription ?: "")
+                        .append(Component.newline()).appendSecondary("Downloads: ${plugin.totalDownloads}")
                     plugin.platforms.asList().forEach { entry ->
-                        details = details.appendNewline().appendPrimary("${entry.platform}: ${entry.platformId}")
-                            .appendNewline().appendSecondary(entry.webpageURL)
-                            .appendNewline().appendSecondary("/pp install \"${entry.platformId}\" ${entry.platform} --byId")
+                        details = details.append(Component.newline()).appendPrimary("${entry.platform}: ${entry.platformId}")
+                            .append(Component.newline()).appendSecondary(entry.webpageURL)
+                            .append(Component.newline()).appendSecondary("/pp install \"${entry.platformId}\" ${entry.platform} --byId")
                     }
                     audience.sendMessage(details.boxed())
                 } else audience.sendMessage(plugin.getImageComponent().boxed())

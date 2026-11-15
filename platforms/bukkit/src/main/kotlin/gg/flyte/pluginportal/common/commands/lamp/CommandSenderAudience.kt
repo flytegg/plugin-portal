@@ -3,7 +3,6 @@
 package gg.flyte.pluginportal.common.commands.lamp
 
 import net.kyori.adventure.audience.Audience
-import net.kyori.adventure.audience.MessageType
 import net.kyori.adventure.identity.Identity
 import net.kyori.adventure.platform.bukkit.BukkitAudiences
 import net.kyori.adventure.pointer.Pointers
@@ -12,11 +11,15 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 
+/**
+ * Sends through the server's own Adventure when it has one (Paper, Folia), which may be
+ * Adventure 4 or 5. Only Spigot uses adventure-platform-bukkit, created on first need.
+ */
 class CommandSenderAudience(
     private val sender: CommandSender,
-    audiences: BukkitAudiences,
+    audiences: () -> BukkitAudiences,
 ) : Audience {
-    private val fallback = audiences.sender(sender)
+    private val fallback by lazy { audiences().sender(sender) }
     private val nativeSendMessage = sender.javaClass.methods.firstOrNull { method ->
         method.name == "sendMessage" &&
             method.parameterTypes.size == 1 &&
@@ -33,20 +36,6 @@ class CommandSenderAudience(
 
     override fun sendMessage(message: Component) {
         sendNative(message) || sendFallback(message)
-    }
-
-    override fun sendMessage(message: Component, type: MessageType) {
-        sendNative(message) || runCatching {
-            fallback.sendMessage(message, type)
-            true
-        }.getOrDefault(false) || sendPlain(message)
-    }
-
-    override fun sendMessage(source: Identity, message: Component, type: MessageType) {
-        sendNative(message) || runCatching {
-            fallback.sendMessage(source, message, type)
-            true
-        }.getOrDefault(false) || sendPlain(message)
     }
 
     private fun sendNative(message: Component): Boolean = runCatching {

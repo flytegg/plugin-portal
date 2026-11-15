@@ -49,10 +49,10 @@ class ScanSubCommand {
                         .append(SharedComponents.DISCORD_COMPONENT)
                 )
             )
-            .appendNewline()
+            .append(Component.newline())
 
         alerts.forEach { alert ->
-            alertMessage = alertMessage.appendNewline()
+            alertMessage = alertMessage.append(Component.newline())
                 .append(alert.severity().toDisplaySeverity().prefix())
                 .append(textSecondary(" ${alert.message()} "))
                 .append(

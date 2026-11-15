@@ -112,7 +112,7 @@ class UpgradeSubCommand {
                 text("Plugin Portal Upgrade", AQUA, TextDecoration.BOLD)
             )
         )
-        message = message.appendNewline()
+        message = message.append(Component.newline())
         
         // Current version
         message = message.append(
@@ -125,7 +125,7 @@ class UpgradeSubCommand {
                     .append(text(")", DARK_GRAY))
             )
         )
-        message = message.appendNewline()
+        message = message.append(Component.newline())
         
         // Available updates header
         message = message.append(
@@ -133,7 +133,7 @@ class UpgradeSubCommand {
                 text("Available Updates:", YELLOW)
             )
         )
-        message = message.appendNewline()
+        message = message.append(Component.newline())
         
         // List each available version
         versions.sortedByDescending { getChannelPriority(it.channel) }.forEach { version ->
@@ -150,7 +150,7 @@ class UpgradeSubCommand {
             message = message.append(text(" (", DARK_GRAY))
             message = message.append(text(version.channel.uppercase(), getChannelColor(version.channel)))
             message = message.append(text(")", DARK_GRAY))
-            message = message.appendNewline()
+            message = message.append(Component.newline())
             
             // Changelog if available
             val changelog = version.changelog
@@ -158,10 +158,10 @@ class UpgradeSubCommand {
                 changelog.split("\n").forEach { line ->
                     message = message.append(text("    ", DARK_GRAY))
                     message = message.append(text(line, GRAY))
-                    message = message.appendNewline()
+                    message = message.append(Component.newline())
                 }
             }
-            message = message.appendNewline()
+            message = message.append(Component.newline())
         }
         
         // Upgrade button for the latest stable or specified channel
@@ -193,7 +193,7 @@ class UpgradeSubCommand {
                 )
             )
         }
-        message = message.appendNewline()
+        message = message.append(Component.newline())
         
         message = message.append(endLine())
         
@@ -210,7 +210,7 @@ class UpgradeSubCommand {
                 .append(text("Starting upgrade to ", GRAY))
                 .append(text(versionString, AQUA, TextDecoration.BOLD))
                 .append(text("...", GRAY))
-                .appendNewline()
+                .append(Component.newline())
                 .append(endLine())
         )
         
@@ -260,11 +260,11 @@ class UpgradeSubCommand {
                 .append(text("[SUCCESS] ", GREEN, TextDecoration.BOLD))
                 .append(text("Plugin Portal has been upgraded to ", GRAY))
                 .append(text(versionString, AQUA))
-                .appendNewline()
-                .appendNewline()
+                .append(Component.newline())
+                .append(Component.newline())
                 .append(text("  ", DARK_GRAY))
                 .append(text("Please restart your server to apply the update.", YELLOW))
-                .appendNewline()
+                .append(Component.newline())
                 .append(endLine())
         )
     }

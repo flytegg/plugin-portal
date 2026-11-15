@@ -11,6 +11,7 @@ import net.kyori.adventure.audience.Audience
 import revxrsal.commands.annotation.*
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 import java.io.File
+import net.kyori.adventure.text.Component
 
 @Command("pp", "pluginportal", "ppm")
 class InstallURLSubCommand {
@@ -31,7 +32,7 @@ class InstallURLSubCommand {
                 startLine()
                     .appendSecondary("Downloading plugin from URL: ")
                     .appendPrimary(url)
-                    .appendNewline()
+                    .append(Component.newline())
             )
             
             val request = DownloadRequest(

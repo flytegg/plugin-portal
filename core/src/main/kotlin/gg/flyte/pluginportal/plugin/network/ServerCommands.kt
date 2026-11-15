@@ -59,9 +59,9 @@ class ServerCommands {
         // Same words as the dashboard: one approval covers dashboard and proxy changes.
         val allowed = Config.allowsRemoteWrites()
         actor.audience.sendMessage(Component.empty().append(textPrimary("Plugin changes").bold())
-            .appendNewline().append(textSecondary("Status  ")).append(textPrimary(if (allowed) "Allowed" else "Off"))
-            .appendNewline().append(textDark("Covers changes sent from the dashboard and from a proxy in this network. Local commands are unaffected."))
-            .appendNewline().append(textSecondary(if (allowed) "Turn off  " else "Allow  ")).append(textPrimary(if (allowed) "/pp control disable" else "/pp control enable"))
+            .append(Component.newline()).append(textSecondary("Status  ")).append(textPrimary(if (allowed) "Allowed" else "Off"))
+            .append(Component.newline()).append(textDark("Covers changes sent from the dashboard and from a proxy in this network. Local commands are unaffected."))
+            .append(Component.newline()).append(textSecondary(if (allowed) "Turn off  " else "Allow  ")).append(textPrimary(if (allowed) "/pp control disable" else "/pp control enable"))
             .boxed())
     }
 }

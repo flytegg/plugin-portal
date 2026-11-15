@@ -22,13 +22,13 @@ open class PluginPortal : JavaPlugin() {
         lateinit var instance: PluginPortal
         lateinit var pluginPortalJarFile: File
     }
-    lateinit var audiences: BukkitAudiences
-        private set
+    // Spigot only: Paper and Folia send through their own Adventure (see CommandSenderAudience).
+    private val audiencesDelegate = lazy { BukkitAudiences.create(this) }
+    val audiences: BukkitAudiences by audiencesDelegate
 
     override fun onEnable() {
         instance = this
         pluginPortalJarFile = resolveLoadedJar(file)
-        audiences = BukkitAudiences.create(this)
         PortalApplication.start(BukkitRuntime(this, pluginPortalJarFile))
         getCommand("pp")!!.apply {
             setExecutor { sender, _, label, args ->
@@ -44,7 +44,7 @@ open class PluginPortal : JavaPlugin() {
     }
 
     private fun actor(sender: CommandSender, label: String) = PortalCommandActor(
-        CommandAliasAudience(CommandSenderAudience(sender, audiences), label), sender.name,
+        CommandAliasAudience(CommandSenderAudience(sender) { audiences }, label), sender.name,
         (sender as? Player)?.uniqueId ?: UUID(0, 0), sender is ConsoleCommandSender,
         { permission -> sender.hasPermission(permission) || sender.hasPermission("pluginportal.admin") },
     )
@@ -54,7 +54,7 @@ open class PluginPortal : JavaPlugin() {
 
     override fun onDisable() {
         PortalApplication.stop()
-        if (::audiences.isInitialized) audiences.close()
+        if (audiencesDelegate.isInitialized()) audiences.close()
     }
 
     private fun resolveLoadedJar(loaded: File): File {

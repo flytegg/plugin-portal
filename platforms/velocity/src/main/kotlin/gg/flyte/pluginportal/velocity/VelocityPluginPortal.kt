@@ -17,7 +17,6 @@ import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.plugin.PortalApplication
 import gg.flyte.pluginportal.plugin.network.ServerTargets
 import net.kyori.adventure.audience.Audience
-import net.kyori.adventure.audience.MessageType
 import net.kyori.adventure.identity.Identity
 import net.kyori.adventure.pointer.Pointers
 import net.kyori.adventure.text.Component
@@ -59,10 +58,8 @@ class VelocityPluginPortal @Inject constructor(
             override fun pointers() = Pointers.builder().withStatic(Identity.NAME, name).apply {
                 if (player != null) withStatic(Identity.UUID, id)
             }.build()
+            // Only sendMessage(Component) exists in both Adventure 4 and 5.
             override fun sendMessage(message: Component) = source.sendMessage(message)
-            override fun sendMessage(message: Component, type: MessageType) = source.sendMessage(message, type)
-            override fun sendMessage(identity: Identity, message: Component) = source.sendMessage(identity, message)
-            override fun sendMessage(identity: Identity, message: Component, type: MessageType) = source.sendMessage(identity, message, type)
         }
         val alias = invocation.alias()
         return PortalCommandActor(CommandAliasAudience(audience, alias), name, id, player == null) { permission ->

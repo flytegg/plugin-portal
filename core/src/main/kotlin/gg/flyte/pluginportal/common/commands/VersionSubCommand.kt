@@ -31,11 +31,11 @@ class VersionSubCommand {
             if (networkStatus == "Connected") GREEN else GRAY))
         var message = Component.empty().decoration(TextDecoration.BOLD, false)
             .append(centerComponentLine(textPrimary("Plugin Portal Info").bold()))
-            .appendNewline().append(detailLine(versionLine))
-            .appendNewline().append(detailLine(platformLine))
-            .appendNewline().append(detailLine(networkLine))
+            .append(Component.newline()).append(detailLine(versionLine))
+            .append(Component.newline()).append(detailLine(platformLine))
+            .append(Component.newline()).append(detailLine(networkLine))
         val restartCount = plugin.inventory.snapshot().restartCount
-        if (restartCount > 0) message = message.appendNewline().append(detailLine(
+        if (restartCount > 0) message = message.append(Component.newline()).append(detailLine(
             Component.text("Restart needed: $restartCount ${if (restartCount == 1) "change applies" else "changes apply"} after restart", YELLOW)))
         audience.sendMessage(message.boxed())
         // Show local information immediately, even when the update API is unavailable.

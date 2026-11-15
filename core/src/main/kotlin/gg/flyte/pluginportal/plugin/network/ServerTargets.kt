@@ -98,9 +98,9 @@ object ServerTargets {
     private fun submit(actor: PortalCommandActor, nodes: List<JsonObject>, action: JsonObject) {
         val operation = PortalApplication.network.submit(nodes.map { it.get("id").asString }, action)
         actor.audience.sendMessage(Component.empty().append(textPrimary("Operation submitted").bold())
-            .appendNewline().append(textSecondary(nodes.joinToString(", ") { it.get("name").asString }))
-            .appendNewline().append(textPrimary("[Results]").clickEvent(ClickEvent.runCommand("/pp history ${operation.get("id").asString}")))
-            .appendNewline().append(textDark(if (action.get("kind").asString == "inventory") "Offline servers are skipped."
+            .append(Component.newline()).append(textSecondary(nodes.joinToString(", ") { it.get("name").asString }))
+            .append(Component.newline()).append(textPrimary("[Results]").clickEvent(ClickEvent.runCommand("/pp history ${operation.get("id").asString}")))
+            .append(Component.newline()).append(textDark(if (action.get("kind").asString == "inventory") "Offline servers are skipped."
                 else "Offline servers are skipped. Restart to apply JAR changes.")).boxed())
     }
     private fun work(actor: PortalCommandActor, task: () -> Unit) {

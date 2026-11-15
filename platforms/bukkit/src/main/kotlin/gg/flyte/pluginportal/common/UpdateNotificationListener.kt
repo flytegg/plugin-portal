@@ -20,7 +20,9 @@ class UpdateNotificationListener : Listener {
 
     @EventHandler
     fun sendUpdateAvailableMessage(event: PlayerJoinEvent) {
-        val audience = gg.flyte.pluginportal.plugin.PluginPortal.instance.audiences.player(event.player)
+        val audience = gg.flyte.pluginportal.common.commands.lamp.CommandSenderAudience(event.player) {
+            gg.flyte.pluginportal.plugin.PluginPortal.instance.audiences
+        }
         if (event.player.hasPermission("pluginportal.admin") && PluginPortalBase.updateIsAvailable) {
             audience.sendMessage(updatePluginPortalComponent)
         }

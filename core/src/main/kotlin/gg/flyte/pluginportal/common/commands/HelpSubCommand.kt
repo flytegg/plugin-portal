@@ -53,9 +53,9 @@ class HelpSubCommand {
         var message = Component.empty().append(textPrimary("Plugin Portal").bold())
             .append(textDark("  /  ${page.first}"))
         page.second.filter { (command, _) -> actor.hasPermission(helpPermission(command.substringBefore(' '))) }.forEach { (command, description) ->
-            message = message.appendNewline().append(helpLine(command, description))
+            message = message.append(Component.newline()).append(helpLine(command, description))
         }
-        audience.sendMessage(message.appendNewline().appendNewline().append(footer(pageNumber)).boxed())
+        audience.sendMessage(message.append(Component.newline()).append(Component.newline()).append(footer(pageNumber)).boxed())
     }
 
     fun showCommandHelp(actor: PortalCommandActor, topic: String): Boolean {
@@ -72,7 +72,7 @@ class HelpSubCommand {
             return true
         }
         var message = Component.empty().append(textPrimary(help.first).bold())
-        help.second.forEach { message = message.appendNewline().append(textSecondary(it)) }
+        help.second.forEach { message = message.append(Component.newline()).append(textSecondary(it)) }
         audience.sendMessage(message.boxed())
         return true
     }
@@ -261,12 +261,12 @@ class HelpSubCommand {
         val topic = command.substringBefore(' ').lowercase()
         val help = commandHelp[topic]
         var hover: Component = textPrimary(help?.first ?: "/pp $command")
-            .appendNewline().append(textSecondary(description))
-        help?.second?.forEach { hover = hover.appendNewline().append(textSecondary(it)) }
+            .append(Component.newline()).append(textSecondary(description))
+        help?.second?.forEach { hover = hover.append(Component.newline()).append(textSecondary(it)) }
         return textDark(" - ")
             .append(textPrimary("/pp $command")
                 .clickEvent(ClickEvent.suggestCommand("/pp ${command.substringBefore(' ')}" + if (' ' in command) " " else ""))
-                .hoverEvent(HoverEvent.showText(hover.appendNewline().append(textDark("Click to suggest command")))))
+                .hoverEvent(HoverEvent.showText(hover.append(Component.newline()).append(textDark("Click to suggest command")))))
             .append(textSecondary("  $description"))
     }
 
@@ -278,6 +278,6 @@ class HelpSubCommand {
             .clickEvent(ClickEvent.runCommand("/pp help ${page + 1}")))
         return footer.append(textPrimary("  [Docs]")
             .clickEvent(ClickEvent.openUrl("https://pluginportal.link/docs/reference/commands")))
-            .appendNewline().append(textDark("Hover for details. /pp help <command>"))
+            .append(Component.newline()).append(textDark("Hover for details. /pp help <command>"))
     }
 }

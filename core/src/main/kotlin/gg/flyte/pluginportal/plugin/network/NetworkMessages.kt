@@ -30,17 +30,17 @@ internal class NetworkMessages {
                     val review = client.reviewEnrollment(code)
                     actor.audience.sendMessage(Component.empty()
                         .append(textPrimary("Review server link").bold())
-                        .appendNewline().append(textSecondary("Account  ")).append(textPrimary(review.ownerName))
-                        .appendNewline().append(textDark("Account ID  ${review.ownerId}"))
-                        .appendNewline().append(textSecondary("Network  ")).append(textPrimary(review.networkName))
-                        .appendNewline().append(textDark("Network ID  ${review.networkId}"))
-                        .appendNewline().append(textSecondary("Server  ")).append(textPrimary(review.name))
-                        .appendNewline().append(textSecondary("Role  ")).append(textPrimary(review.role))
-                        .appendNewline().append(textDark(if (review.role == "controller")
+                        .append(Component.newline()).append(textSecondary("Account  ")).append(textPrimary(review.ownerName))
+                        .append(Component.newline()).append(textDark("Account ID  ${review.ownerId}"))
+                        .append(Component.newline()).append(textSecondary("Network  ")).append(textPrimary(review.networkName))
+                        .append(Component.newline()).append(textDark("Network ID  ${review.networkId}"))
+                        .append(Component.newline()).append(textSecondary("Server  ")).append(textPrimary(review.name))
+                        .append(Component.newline()).append(textSecondary("Role  ")).append(textPrimary(review.role))
+                        .append(Component.newline()).append(textDark(if (review.role == "controller")
                             "This controller may request plugin changes on approved servers in this network."
                             else "This server will report its status and inventory to the account above."))
-                        .appendNewline().append(textDark("Remote plugin writes start disabled. Confirm only if you trust this account."))
-                        .appendNewline().append(textPrimary("/pp link confirm")).append(textSecondary("  or  ")).append(textPrimary("/pp link cancel"))
+                        .append(Component.newline()).append(textDark("Remote plugin writes start disabled. Confirm only if you trust this account."))
+                        .append(Component.newline()).append(textPrimary("/pp link confirm")).append(textSecondary("  or  ")).append(textPrimary("/pp link cancel"))
                         .boxed())
                 }
             }
@@ -56,22 +56,22 @@ internal class NetworkMessages {
         val id = client.nodeId ?: return actor.audience.sendInfo("Not linked. In the dashboard, choose Add server to get a code, then run /pp link <code> in this console.")
         work(actor) {
             var message: Component = Component.empty().append(textPrimary("Server link").bold())
-            client.ownerName?.let { message = message.appendNewline().append(textSecondary("Account  ")).append(textPrimary(it)) }
-            message = message.appendNewline().append(textSecondary("Network  ")).append(textPrimary(client.networkName ?: client.networkId ?: "Unknown"))
-                .appendNewline().append(textSecondary("Node  ")).append(textPrimary(id.take(8))).append(textSecondary("  ")).append(identifier(id, actor))
-                .appendNewline().append(textSecondary("Role  ")).append(textPrimary(when (client.role) {
+            client.ownerName?.let { message = message.append(Component.newline()).append(textSecondary("Account  ")).append(textPrimary(it)) }
+            message = message.append(Component.newline()).append(textSecondary("Network  ")).append(textPrimary(client.networkName ?: client.networkId ?: "Unknown"))
+                .append(Component.newline()).append(textSecondary("Node  ")).append(textPrimary(id.take(8))).append(textSecondary("  ")).append(identifier(id, actor))
+                .append(Component.newline()).append(textSecondary("Role  ")).append(textPrimary(when (client.role) {
                     "controller" -> "Proxy · can send changes to servers that allow them"
                     "node" -> "Server"
                     else -> "Unknown"
                 }))
-                .appendNewline().append(textSecondary("Connection  ")).append(textPrimary(client.connectionState))
-            client.lastError?.let { message = message.appendNewline().append(textSecondary("Last error  ")).append(textPrimary(it)) }
+                .append(Component.newline()).append(textSecondary("Connection  ")).append(textPrimary(client.connectionState))
+            client.lastError?.let { message = message.append(Component.newline()).append(textSecondary("Last error  ")).append(textPrimary(it)) }
             val count = PortalApplication.runtime.inventory.snapshot().restartCount
             val allowed = Config.allowsRemoteWrites()
-            message = message.appendNewline().append(textSecondary("Plugin changes  "))
+            message = message.append(Component.newline()).append(textSecondary("Plugin changes  "))
                 .append(textPrimary(if (allowed) "Allowed" else "Off"))
-            if (!allowed) message = message.appendNewline().append(textDark("Allow dashboard and proxy changes: /pp control enable"))
-            if (count > 0) message = message.appendNewline().append(textSecondary("Restart  "))
+            if (!allowed) message = message.append(Component.newline()).append(textDark("Allow dashboard and proxy changes: /pp control enable"))
+            if (count > 0) message = message.append(Component.newline()).append(textSecondary("Restart  "))
                 .append(textPrimary("$count ${if (count == 1) "change applies" else "changes apply"} after restart"))
             actor.audience.sendMessage(message.boxed())
         }
@@ -91,7 +91,7 @@ internal class NetworkMessages {
                 .append(textDark("  ${node.get("platform").asString}"))
                 .append(Component.text("  $state", color))
                 .append(textSecondary("  ")).append(identifier(id, actor))
-            if (actor.isConsole) row = row.appendNewline().append(textDark("  Role: ${node.get("role").asString}"))
+            if (actor.isConsole) row = row.append(Component.newline()).append(textDark("  Role: ${node.get("role").asString}"))
             row
         } }
         sendPagedRows(actor.audience, rows, page, full, commandPath)
@@ -127,7 +127,7 @@ internal class NetworkMessages {
                     .append(Component.text("  $status", outcomeColor(status)))
                     .append(textSecondary("  ")).append(identifier(id, actor))
                 val details = result.get("message")?.asString
-                if (details != null) row = if (actor.isConsole) row.appendNewline().append(textSecondary("  $details"))
+                if (details != null) row = if (actor.isConsole) row.append(Component.newline()).append(textSecondary("  $details"))
                     else row.hoverEvent(HoverEvent.showText(textSecondary(details)))
                 row
             }

@@ -1,8 +1,6 @@
 package gg.flyte.pluginportal.common.commands.lamp
 
 import net.kyori.adventure.audience.Audience
-import net.kyori.adventure.audience.MessageType
-import net.kyori.adventure.identity.Identity
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.event.HoverEvent
@@ -16,10 +14,8 @@ class CommandAliasAudience(
     private val localCommand = "/$commandRoot"
 
     override fun pointers() = delegate.pointers()
+    // Only sendMessage(Component) exists in both Adventure 4 and 5 (Paper 26 ships 5).
     override fun sendMessage(message: Component) = delegate.sendMessage(render(message))
-    override fun sendMessage(message: Component, type: MessageType) = delegate.sendMessage(render(message), type)
-    override fun sendMessage(identity: Identity, message: Component) = delegate.sendMessage(identity, render(message))
-    override fun sendMessage(identity: Identity, message: Component, type: MessageType) = delegate.sendMessage(identity, render(message), type)
 
     private fun render(message: Component): Component = actions(message.replaceText {
         it.match(COMMAND_REFERENCE).replacement { _, builder -> builder.content(localCommand) }
@@ -28,11 +24,13 @@ class CommandAliasAudience(
     private fun actions(message: Component): Component {
         var result = message.children(message.children().map(::actions))
         message.clickEvent()?.let { click ->
-            if (click.action() == ClickEvent.Action.RUN_COMMAND || click.action() == ClickEvent.Action.SUGGEST_COMMAND) {
-                val value = COMMAND_ACTION.matcher(click.value()).let { match ->
-                    if (match.find()) localCommand + click.value().substring(match.end()) else click.value()
+            val action = click.action()
+            val text = if (action == RUN_COMMAND || action == SUGGEST_COMMAND) commandText(click) else null
+            if (text != null) {
+                val value = COMMAND_ACTION.matcher(text).let { match ->
+                    if (match.find()) localCommand + text.substring(match.end()) else text
                 }
-                result = result.clickEvent(ClickEvent.clickEvent(click.action(), value))
+                result = result.clickEvent(if (action == RUN_COMMAND) ClickEvent.runCommand(value) else ClickEvent.suggestCommand(value))
             }
         }
         (message.hoverEvent()?.value() as? Component)?.let { hover ->
@@ -42,6 +40,19 @@ class CommandAliasAudience(
     }
 
     private companion object {
+        // Taken from the factories, whose signatures match in Adventure 4 and 5; the
+        // Action constants and ClickEvent.value() do not.
+        val RUN_COMMAND: Any = ClickEvent.runCommand("").action()
+        val SUGGEST_COMMAND: Any = ClickEvent.suggestCommand("").action()
+
+        /** Adventure 4: ClickEvent.value(). Adventure 5: ClickEvent.payload() as Payload.Text, then value(). */
+        fun commandText(click: ClickEvent): String? = runCatching {
+            ClickEvent::class.java.getMethod("value").invoke(click) as String
+        }.recoverCatching {
+            val payload = ClickEvent::class.java.getMethod("payload").invoke(click)
+            Class.forName("net.kyori.adventure.text.event.ClickEvent\$Payload\$Text").getMethod("value").invoke(payload) as String
+        }.getOrNull()
+
         val COMMAND_REFERENCE: Pattern = Pattern.compile("(?<![\\w:/])/pp(?=\\s|$|[.,!?;:)\\]])")
         val COMMAND_ACTION: Pattern = Pattern.compile("^/pp(?=\\s|$)")
     }
