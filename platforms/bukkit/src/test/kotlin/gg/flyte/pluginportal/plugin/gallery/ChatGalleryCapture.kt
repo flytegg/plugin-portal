@@ -14,6 +14,10 @@ import gg.flyte.pluginportal.common.types.Platforms
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.types.VersionDependency
+import gg.flyte.pluginportal.common.types.InstallChoice
+import gg.flyte.pluginportal.common.types.Unavailable
+import gg.flyte.pluginportal.common.types.describe
+import gg.flyte.pluginportal.common.util.networkDependencyHint
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.util.currentMinecraftVersion
@@ -39,6 +43,8 @@ import java.util.Date
  * sends to build/chat-gallery/<scenario>.json for scripts/render-chat.py. Run with
  * `./gradlew :platforms:bukkit:chatGallery`; the normal test task skips this tag.
  */
+private const val REMOTE_RESULTS = "8c2d4e6f-1a3b-4c5d-9e7f-0a1b2c3d4e5f"
+
 @Tag("chat-gallery")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ChatGalleryCapture {
@@ -114,6 +120,8 @@ class ChatGalleryCapture {
             "5qkQnnWO", "Flyte", "Manage plugins from in game.", "${api.url}/icons/pluginportal.png", 250_000, released,
             listOf(version(PortalApplication.runtime.description.version, "PluginPortal")), 1_250, released)),
         simple("legacykits", "LegacyKits", "OldSchool", "Kits for 1.8 PvP servers.", 12_040, "3.2.0", minecraft = listOf("1.8.8")),
+        // Only a Folia build: another server type of the same family, which update offers with --ignoreServerType.
+        simple("regionsync", "RegionSync", "Threaded", "Region-aware world sync.", 8_410, "1.1.0", types = listOf(ServerType.FOLIA)),
         // Modrinth lists Multiverse-Core for the Multiverse addons and nothing for WorldGuard (as of Nov 2026).
         multiverseAddon("8VMk6P0I", "Multiverse-Portals", "Portals between worlds."),
         multiverseAddon("ZvZ8Rd8H", "Multiverse-Inventories", "Separate inventories per world group."),
@@ -224,13 +232,28 @@ class ChatGalleryCapture {
             {"id":"7c1a046f-1c2a-4e4b-9d9a-3f2d8e5b0b9e","name":"old-minigames","platform":"bukkit","role":"node","online":false,"revoked":true}],
             "operations":[{"id":"5e1f3b68-0b9e-4d52-8c1a-4f6e8d2b7a5c","action":{"kind":"install","id":"LuckPerms"},
               "results":{"6f1c2a9e-4b7d-4c1e-9a3f-2d8e5b7c1a04":{"status":"succeeded"},"2d8e5b7c-1a04-4f1c-8a9e-4b7d9a3f6c1e":{"status":"staged","message":"Restart to apply"}}}],
-            "enrollments":[]}""").asJsonObject
+            "enrollments":[]}""").asJsonObject.also { state -> state.getAsJsonArray("operations").add(remoteResults()) }
         File(PortalApplication.runtime.dataFolder, "network-node.json").writeText(identity.toString())
         PortalApplication.network.close()
         val client = NetworkClient(PortalApplication.runtime).also { it.start() }
         PortalApplication::class.java.getDeclaredField("network").apply { isAccessible = true }.set(null, client)
         val deadline = System.currentTimeMillis() + 10_000
         while (client.status != "Connected" && System.currentTimeMillis() < deadline) Thread.sleep(100)
+    }
+
+    /** An operation whose result messages are the real remote texts: a Minecraft refusal and a dependency note. */
+    private fun remoteResults() = JsonObject().apply {
+        addProperty("id", REMOTE_RESULTS)
+        add("action", JsonObject().apply { addProperty("kind", "install"); addProperty("id", "legacykits") })
+        val refused = Unavailable.OtherMinecraftVersions(version("3.2.0", "LegacyKits", minecraft = listOf("1.8.8")), listOf("1.8.8"))
+        val refusal = refused.describe("LegacyKits", currentServerTypePreference(), currentMinecraftVersion()) + " " +
+            InstallChoice(ignoreMinecraftVersion = true).networkHint("legacykits", MarketplacePlatform.MODRINTH)
+        val staged = "Files changed; restart this node to apply the change. " + networkDependencyHint("Multiverse-Portals", "Multiverse-Core",
+            listOf(VersionDependency("3wmN97b8", "Multiverse-Core", "multiverse-core")), MarketplacePlatform.MODRINTH)
+        add("results", JsonObject().apply {
+            add("6f1c2a9e-4b7d-4c1e-9a3f-2d8e5b7c1a04", JsonObject().apply { addProperty("status", "failed"); addProperty("message", refusal) })
+            add("2d8e5b7c-1a04-4f1c-8a9e-4b7d9a3f6c1e", JsonObject().apply { addProperty("status", "staged"); addProperty("message", staged) })
+        })
     }
 
     @Test
@@ -251,6 +274,7 @@ class ChatGalleryCapture {
         add("list-empty", "List with nothing installed", "/pp list")
         add("search-results", "Search with results", "/pp search Luck")
         add("search-none", "Search with no results", "/pp search Zyxwvut")
+        add("search-exact", "Search for the full name only", "/pp search LuckPerms --exact")
         add("view", "View a plugin", "/pp view LuckPerms")
         add("view-choices", "View with several matches", "/pp view Lucky")
 
@@ -271,6 +295,11 @@ class ChatGalleryCapture {
         add("list-detailed", "List installed plugins in detail", "/pp list --detailed")
         add("join-notice", "Join notice for an op", "(join)")
         add("update", "Update one plugin", "/pp update PlaceholderAPI")
+        add("update-other-type", "Update refused: only a build for another server type", "/pp update RegionSync", before = {
+            LocalPluginCache.add(local("regionsync", "RegionSync", "1.0.0")); LocalPluginCache.save()
+        })
+        add("console-update-other-type", "Console: update refused for another server type", "/pp update RegionSync", console = true)
+        add("update-remote-server-type", "Remote update with --ignoreServerType", "/pp update RegionSync --ignoreServerType --server lobby")
         add("updateall-locked", "updateAll without a premium key", "/pp updateAll")
 
         add("key-menu", "Key menu", "/pp key")
@@ -291,6 +320,8 @@ class ChatGalleryCapture {
         add("link-status", "Link status when linked", "/pp link", before = ::link)
         add("servers", "Linked servers", "/pp servers")
         add("history", "Recent network operations", "/pp history")
+        add("history-results", "Remote results with notes", "/pp history $REMOTE_RESULTS")
+        add("console-history-results", "Console: remote results with notes", "/pp history $REMOTE_RESULTS", console = true)
 
         add("console-help", "Console: help overview", "/pp help", console = true)
         add("console-list", "Console: installed plugins", "/pp list", console = true)
