@@ -2,6 +2,11 @@ package gg.flyte.pluginportal.common.util
 
 import gg.flyte.pluginportal.common.chat.Status
 import gg.flyte.pluginportal.common.chat.boxed
+import gg.flyte.pluginportal.common.chat.isConsole
+import gg.flyte.pluginportal.common.commands.lamp.fromArgument
+import gg.flyte.pluginportal.common.types.VersionDependency
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import net.kyori.adventure.text.JoinConfiguration
 import gg.flyte.pluginportal.common.chat.quotedArgument
 import gg.flyte.pluginportal.common.chat.showOnHover
 import gg.flyte.pluginportal.common.chat.status
@@ -70,13 +75,48 @@ fun PortalRuntime.missingDependencies(jar: File): List<String> {
     return required.filter { it.lowercase() !in installed }
 }
 
-/** One line per missing dependency with the install command. Click fills it in; the console shows it as text. */
-fun Audience.sendMissingDependencies(pluginName: String, dependencies: List<String>, commandName: String) {
+/** Names compare without case or punctuation: `luckperms`, `LuckPerms` and `Luck-Perms` are one plugin. */
+private fun nameKey(name: String) = name.lowercase().filter(Char::isLetterOrDigit)
+
+/**
+ * The marketplace project for a dependency the JAR names, when the version lists it.
+ * Only an exact name or slug match counts; a guess could install the wrong plugin.
+ */
+fun List<VersionDependency>.projectFor(dependency: String): VersionDependency? {
+    val key = nameKey(dependency)
+    return firstOrNull { nameKey(it.name) == key || it.slug?.let(::nameKey) == key }
+}
+
+/** What to show for one missing dependency: the exact install when the marketplace names the project, else a search. */
+data class DependencyHint(val name: String, val label: String, val command: String, val install: Boolean)
+
+fun dependencyHint(dependency: String, known: List<VersionDependency>, marketplace: MarketplacePlatform?, commandName: String): DependencyHint {
+    val project = marketplace?.let { known.projectFor(dependency) }
+    fun argument(value: String) = if (value.any(Char::isWhitespace)) value.quotedArgument() else value
+    if (project == null) return DependencyHint(dependency, "/$commandName search ${argument(dependency)}", "/$commandName search ${argument(dependency)}", install = false)
+    val from = marketplace.fromArgument()
+    return DependencyHint(project.name, "/$commandName install ${argument(project.name)}$from",
+        "/$commandName install ${argument(project.platformId)}$from --byId", install = true)
+}
+
+/**
+ * One line per missing dependency. Players see the plugin name and click to fill in the exact command;
+ * the console prints the exact command, since it cannot click.
+ */
+fun Audience.sendMissingDependencies(
+    pluginName: String,
+    dependencies: List<String>,
+    commandName: String,
+    known: List<VersionDependency> = emptyList(),
+    marketplace: MarketplacePlatform? = null,
+) {
     if (dependencies.isEmpty()) return
+    val console = isConsole()
     val lines = dependencies.map { dependency ->
-        val command = "/$commandName install ${if (dependency.any(Char::isWhitespace)) dependency.quotedArgument() else dependency}"
-        status(Status.WARNING, "$pluginName needs $dependency. Install it: ")
-            .append(textPrimary(command).suggestCommand(command).showOnHover("Click to fill in this command"))
+        val hint = dependencyHint(dependency, known, marketplace, commandName)
+        val shown = if (console) hint.command else hint.label
+        status(Status.WARNING, "$pluginName needs ${hint.name}. ${if (hint.install) "Install it" else "Find it"}: ")
+            .append(textPrimary(shown).suggestCommand(hint.command).showOnHover("Click to fill in this command"))
     }
-    sendMessage(lines.reduce<Component, Component> { message, line -> message.append(Component.newline()).append(line) }.boxed())
+    sendMessage(Component.join(JoinConfiguration.newlines(), lines).boxed())
 }

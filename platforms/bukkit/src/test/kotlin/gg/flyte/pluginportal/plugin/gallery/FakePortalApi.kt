@@ -25,6 +25,13 @@ import kotlin.concurrent.thread
  * without leaving the machine. [plugins] is read on every request, so fixtures can depend on the
  * running server's type and Minecraft version.
  */
+/** Required dependencies written into fake JARs, as the real plugins declare them in plugin.yml. */
+private val JAR_DEPENDENCIES = mapOf(
+    "Multiverse-Portals" to listOf("Multiverse-Core"),
+    "Multiverse-Inventories" to listOf("Multiverse-Core"),
+    "WorldGuard" to listOf("WorldEdit"),
+)
+
 class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     private val http = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
     private val relay = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
@@ -126,7 +133,13 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     private fun pluginJar(name: String, version: String): ByteArray = ByteArrayOutputStream().also { bytes ->
         JarOutputStream(bytes).use { jar ->
             jar.putNextEntry(JarEntry("plugin.yml").apply { time = 0 }) // same bytes on every request
-            jar.write("name: $name\nversion: $version\nmain: gallery.$name\napi-version: '1.21'\n".toByteArray())
+            val depend = JAR_DEPENDENCIES[name]?.joinToString(prefix = "depend: [", postfix = "]
+").orEmpty()
+            jar.write("name: $name
+version: $version
+main: gallery.$name
+api-version: '1.21'
+$depend".toByteArray())
             jar.closeEntry()
         }
     }.toByteArray()

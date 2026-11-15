@@ -1,5 +1,8 @@
 package gg.flyte.pluginportal.common.util
 
+import gg.flyte.pluginportal.common.types.Version
+import gg.flyte.pluginportal.common.types.VersionDependency
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import java.io.File
 import java.nio.file.Files
@@ -7,11 +10,43 @@ import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class PluginDependenciesTest {
     private val paper = bukkitServerTypePreference(ServerType.PAPER)
     private val spigot = bukkitServerTypePreference(ServerType.SPIGOT)
     private val velocity = listOf(ServerType.VELOCITY)
+
+    private val luckPerms = VersionDependency("Vebnzrzj", "LuckPerms", "luckperms")
+
+    @Test
+    fun `a Velocity id matches the marketplace project and installs it exactly`() {
+        val hint = dependencyHint("luckperms", listOf(luckPerms), MarketplacePlatform.MODRINTH, "pp")
+        assertEquals(DependencyHint("LuckPerms", "/pp install LuckPerms --from modrinth",
+            "/pp install Vebnzrzj --from modrinth --byId", install = true), hint)
+    }
+
+    @Test
+    fun `without marketplace data the hint searches instead of guessing`() {
+        assertEquals(DependencyHint("WorldEdit", "/pp search WorldEdit", "/pp search WorldEdit", install = false),
+            dependencyHint("WorldEdit", emptyList(), MarketplacePlatform.MODRINTH, "pp"))
+    }
+
+    @Test
+    fun `a similar but different project is not offered`() {
+        val fawe = VersionDependency("z4HZZnLr", "FastAsyncWorldEdit", "fastasyncworldedit")
+        assertNull(listOf(fawe).projectFor("WorldEdit"))
+        assertEquals(false, dependencyHint("WorldEdit", listOf(fawe), MarketplacePlatform.MODRINTH, "pp").install)
+    }
+
+    @Test
+    fun `versions parse with and without the dependencies field`() {
+        val old = """{"versionNumber":"5.3.0","releasedAt":"2026-08-21T16:05:26Z","channel":"release","serverTypes":["PAPER"]}"""
+        val new = old.dropLast(1) + ""","dependencies":[{"platformId":"3wmN97b8","name":"Multiverse-Core","slug":"multiverse-core"}]}"""
+        assertNull(GSON.fromJson(old, Version::class.java).dependencies)
+        assertEquals(listOf(VersionDependency("3wmN97b8", "Multiverse-Core", "multiverse-core")),
+            GSON.fromJson(new, Version::class.java).dependencies)
+    }
 
     @Test
     fun `plugin yml depend is required and softdepend is ignored`() {

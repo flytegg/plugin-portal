@@ -169,7 +169,7 @@ class InstallSubCommand {
                         audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.platform))
                         if (targetChannel == null && exactVersionNumber == null) targetVersion.prereleaseNotice(plugin.name)?.let(audience::sendInfo)
                         newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)
-                            ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName) }
+                            ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, targetVersion.dependencies.orEmpty(), targetPlatform.platform) }
                         if (exactVersionNumber != null) audience.sendInfo("${plugin.name} is excluded from updateAll because you installed a specific version.")
                     }
                 }

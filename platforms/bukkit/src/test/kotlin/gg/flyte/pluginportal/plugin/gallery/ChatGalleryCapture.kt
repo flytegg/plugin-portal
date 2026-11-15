@@ -13,6 +13,7 @@ import gg.flyte.pluginportal.common.types.ModrinthPlatformEntry
 import gg.flyte.pluginportal.common.types.Platforms
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.Version
+import gg.flyte.pluginportal.common.types.VersionDependency
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.util.currentMinecraftVersion
@@ -113,7 +114,16 @@ class ChatGalleryCapture {
             "5qkQnnWO", "Flyte", "Manage plugins from in game.", "${api.url}/icons/pluginportal.png", 250_000, released,
             listOf(version(PortalApplication.runtime.description.version, "PluginPortal")), 1_250, released)),
         simple("legacykits", "LegacyKits", "OldSchool", "Kits for 1.8 PvP servers.", 12_040, "3.2.0", minecraft = listOf("1.8.8")),
+        // Modrinth lists Multiverse-Core for the Multiverse addons and nothing for WorldGuard (as of Nov 2026).
+        multiverseAddon("8VMk6P0I", "Multiverse-Portals", "Portals between worlds."),
+        multiverseAddon("ZvZ8Rd8H", "Multiverse-Inventories", "Separate inventories per world group."),
+        simple("multiverse-core", "Multiverse-Core", "Multiverse", "World management.", 3_904_120, "5.3.0"),
+        simple("worldguard", "WorldGuard", "EngineHub", "Protect regions of your world.", 3_620_550, "7.0.14"),
     )
+
+    private fun multiverseAddon(id: String, name: String, description: String) = plugin(name.lowercase(), name,
+        modrinth(id, name, "Multiverse", description, 1_204_311, listOf(version("5.3.0", name)
+            .copy(dependencies = listOf(VersionDependency("3wmN97b8", "Multiverse-Core", "multiverse-core"))))))
 
     private fun local(id: String, name: String, version: String, excluded: Boolean = false) =
         LocalPlugin("m-$id", id, name, version, MarketplacePlatform.MODRINTH, "0".repeat(64), "0".repeat(128), released.time, "release", excluded)
@@ -247,6 +257,10 @@ class ChatGalleryCapture {
         add("install-wrong-version", "Install refused: no build for this Minecraft version", "/pp install LegacyKits")
         add("install-not-found", "Install a plugin that does not exist", "/pp install Zyxwvut")
         add("install-ambiguous", "Install an ambiguous name", "/pp install Chunky")
+
+        add("install-dependency-known", "Install with a missing dependency the marketplace names", "/pp install Multiverse-Portals")
+        add("install-dependency-search", "Install with a missing dependency the marketplace does not list", "/pp install WorldGuard")
+        add("console-install-dependency", "Console: install with a missing dependency", "/pp install Multiverse-Inventories", console = true)
 
         add("list-plugins", "List installed plugins with updates", "/pp list", before = ::seedInstalledPlugins)
         add("list-outdated", "List outdated plugins", "/pp list --outdated")

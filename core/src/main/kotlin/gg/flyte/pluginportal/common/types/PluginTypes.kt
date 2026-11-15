@@ -431,6 +431,8 @@ data class Version(
     val serverTypes: Array<ServerType>,
     val sha256: String?,
     val artifacts: List<VersionArtifact>? = null,
+    /** Required dependencies as the marketplace lists them. Missing from older API responses and SpigotMC. */
+    val dependencies: List<VersionDependency>? = null,
 ) {
     fun forRuntime(preference: List<ServerType>): Version? {
         if (artifacts.isNullOrEmpty()) return this.takeIf { isCompatibleWith(preference) }
@@ -512,5 +514,8 @@ data class Hashes(
 data class Pagination(
     val total: Int, val limit: Int, val offset: Int, val hasMore: Boolean
 )
+
+/** A marketplace project another version needs. Only names the project; the JAR decides what is missing. */
+data class VersionDependency(val platformId: String, val name: String, val slug: String? = null)
 
 data class VersionArtifact(val serverTypes: Array<ServerType>, val downloadURL: String, val sha256: String?, val mcVersions: List<String>? = null)
