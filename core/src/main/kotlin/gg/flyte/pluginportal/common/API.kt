@@ -70,7 +70,8 @@ private fun encodeQueryComponent(value: String) = URLEncoder.encode(value, Chars
 
 object API {
     private var authKey: String? = null
-    private data class ApiResponse(val body: String, val code: Int)
+    /** [transportFailure] is set when no HTTP response arrived; [code] is then 0. */
+    private data class ApiResponse(val body: String, val code: Int, val host: String? = null, val transportFailure: Throwable? = null)
 
     fun enableAuthenticatedClient(mclKey: String? = null) {
         authKey = mclKey?.trim()?.takeIf { it.isNotEmpty() }
@@ -96,8 +97,8 @@ object API {
             val response = PortalHttp.send(request.build())
             ApiResponse(response.body, response.code)
         } catch (e: Exception) {
-            PluginPortalBase.plugin.logger.warning("Plugin Portal API may be down. Request failed for $url: ${e.message ?: e::class.simpleName}")
-            ApiResponse("", 500)
+            if (e is InterruptedException) Thread.currentThread().interrupt()
+            ApiResponse("", 0, URI(url).host, e)
         }
     }
 
@@ -105,6 +106,7 @@ object API {
 
     private fun logRequestFailure(action: String, response: ApiResponse, authSensitive: Boolean = false) {
         val reason = when (response.code) {
+            0 -> "could not connect to ${response.host} (${response.transportFailure?.let { it::class.simpleName }})"
             401, 403 -> if (authSensitive) "authentication was rejected" else "request was not authorized"
             404 -> "endpoint or resource was not found"
             429 -> "API rate limit was reached"
@@ -127,6 +129,10 @@ object API {
         }
 
         val response = orpcCall("/plugins", params)
+        if (!response.isSuccessful()) {
+            logRequestFailure("Plugin search", response)
+            return null
+        }
 
         return runCatching {
             GSON.fromJson(response.body, ORPCPluginsResponse::class.java).plugins // TODO: Currently ignoring pagination data
