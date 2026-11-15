@@ -144,6 +144,8 @@ class ChatGalleryCapture {
     }
 
     /** Collects until the sender has been quiet for [idleMillis]; async commands answer from worker threads. */
+    private val FIRST_MESSAGE_MILLIS = 8_000L
+
     private fun collect(sender: org.bukkit.command.CommandSender, idleMillis: Long = 900, maxMillis: Long = 20_000): List<Component> {
         val messages = mutableListOf<Component>()
         val started = System.currentTimeMillis()
@@ -151,7 +153,8 @@ class ChatGalleryCapture {
         while (System.currentTimeMillis() - started < maxMillis) {
             val message = next(sender)
             if (message != null) { messages += message; last = System.currentTimeMillis(); continue }
-            if (System.currentTimeMillis() - last >= idleMillis) break
+            // Slow commands say nothing until they finish, so wait longer for the first message.
+            if (System.currentTimeMillis() - last >= if (messages.isEmpty()) FIRST_MESSAGE_MILLIS else idleMillis) break
             Thread.sleep(25)
         }
         return messages
