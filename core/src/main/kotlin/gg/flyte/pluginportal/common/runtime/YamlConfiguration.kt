@@ -4,7 +4,12 @@ import org.yaml.snakeyaml.DumperOptions
 import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
+import org.yaml.snakeyaml.nodes.MappingNode
+import org.yaml.snakeyaml.nodes.Node
+import org.yaml.snakeyaml.nodes.ScalarNode
+import org.yaml.snakeyaml.representer.Representer
 import java.io.File
+import java.io.StringWriter
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -56,11 +61,32 @@ class YamlConfiguration private constructor(private var values: MutableMap<Strin
     }
     @Synchronized fun save(file: File) {
         file.absoluteFile.parentFile.mkdirs()
+        val dumper = DumperOptions().apply {
+            defaultFlowStyle = DumperOptions.FlowStyle.BLOCK
+            isProcessComments = true
+        }
+        val yaml = Yaml(SafeConstructor(LoaderOptions()), Representer(dumper), dumper, LoaderOptions().apply { isProcessComments = true })
+        val document = yaml.represent(values)
+        // Keep the comments of the file being replaced; Bukkit's config did, and 3.x configs rely on them.
+        if (file.exists()) runCatching { file.reader().use(yaml::compose) }.getOrNull()?.let { copyComments(it, document) }
+        val text = StringWriter().also { yaml.serialize(document, it) }.toString()
         val temporary = Files.createTempFile(file.absoluteFile.parentFile.toPath(), ".${file.name}", ".tmp")
         try {
-            val options = DumperOptions().apply { defaultFlowStyle = DumperOptions.FlowStyle.BLOCK }
-            Files.writeString(temporary, Yaml(options).dump(values))
+            Files.writeString(temporary, text)
             Files.move(temporary, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally { Files.deleteIfExists(temporary) }
+    }
+
+    private fun copyComments(from: Node, to: Node) {
+        to.blockComments = from.blockComments
+        to.inLineComments = from.inLineComments
+        to.endComments = from.endComments
+        if (from !is MappingNode || to !is MappingNode) return
+        val previous = from.value.associateBy { (it.keyNode as? ScalarNode)?.value }
+        for (entry in to.value) {
+            val match = previous[(entry.keyNode as? ScalarNode)?.value] ?: continue
+            copyComments(match.keyNode, entry.keyNode)
+            copyComments(match.valueNode, entry.valueNode)
+        }
     }
 }
