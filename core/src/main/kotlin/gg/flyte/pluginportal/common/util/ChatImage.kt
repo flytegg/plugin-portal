@@ -127,12 +127,15 @@ fun createImageGrid(image: BufferedImage, rows: Int, cols: Int): Array<Array<Buf
 
 private const val MAX_DESCRIPTION_LINES = 5
 
+private val DATE_FORMAT = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.ENGLISH)
+private fun formatDate(date: java.util.Date): String = synchronized(DATE_FORMAT) { DATE_FORMAT.format(date) }
+
 fun Plugin.buildMoreTooltip(): Component {
-    var tooltip = textPrimary("Platform Details:")
+    var tooltip: Component = Component.empty().append(textPrimary("Marketplaces"))
 
     platforms.asList().forEach { platform ->
         tooltip = tooltip.append(Component.newline()).append(Component.newline())
-            .append(textPrimary("${platform.platform.name}:").bold()).append(Component.newline())
+            .append(textPrimary(platform.platform.displayName)).append(Component.newline())
             .append(textSecondary("Author: ")).append(text(platform.author)).append(Component.newline())
             .append(textSecondary("Downloads: ")).append(text(platform.downloads.format()))
 
@@ -140,7 +143,7 @@ fun Plugin.buildMoreTooltip(): Component {
         when (platform) {
             is ModrinthPlatformEntry -> {
                 tooltip = tooltip.append(Component.newline()).append(textSecondary("Followers: "))
-                    .append(text(platform.followers.toString()))
+                    .append(text(platform.followers.format()))
             }
 
             is SpigotMCPlatformEntry -> {
@@ -152,7 +155,7 @@ fun Plugin.buildMoreTooltip(): Component {
 
             is HangarPlatformEntry -> {
                 tooltip = tooltip.append(Component.newline()).append(textSecondary("Stars: "))
-                    .append(text(platform.stars.toString()))
+                    .append(text(platform.stars.format()))
             }
 
             is PolymartPlatformEntry -> {
@@ -173,18 +176,18 @@ fun Plugin.buildMoreTooltip(): Component {
         }
 
         tooltip = tooltip.append(Component.newline()).append(textSecondary("Last Updated: "))
-            .append(text(platform.lastModified?.toString() ?: "Unknown"))
+            .append(text(platform.lastModified?.let(::formatDate) ?: "Unknown"))
 
         // Add version info with Folia support
         platform.newestCompatibleVersion(null, currentServerTypePreference(), currentMinecraftVersion())?.let { version ->
-            tooltip = tooltip.append(Component.newline()).appendSecondary("Latest Version: ").append(text(version.versionNumber))
+            tooltip = tooltip.append(Component.newline()).append(textSecondary("Latest Version: ")).append(text(version.versionNumber))
 
-            tooltip = tooltip.append(Component.newline()).appendSecondary("Supports Folia: ")
+            tooltip = tooltip.append(Component.newline()).append(textSecondary("Supports Folia: "))
             tooltip = tooltip.append(if (ServerPlatform.FOLIA in version.serverPlatforms) text("Yes", NamedTextColor.GREEN) else text("No", NamedTextColor.RED))
 
-            tooltip = tooltip.append(Component.newline()).appendSecondary("Supports: ${version.supportLabel}")
+            tooltip = tooltip.append(Component.newline()).append(textSecondary("Supports: ${version.supportLabel}"))
         } ?: run {
-            tooltip = tooltip.append(Component.newline()).appendSecondary("Latest Version: ").append(text("No compatible version"))
+            tooltip = tooltip.append(Component.newline()).append(textSecondary("Latest Version: ")).append(text("No compatible version"))
         }
     }
 
