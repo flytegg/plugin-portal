@@ -53,6 +53,17 @@ class PluginInventoryTest {
         }
     }
 
+    @Test fun `inventory reports latestVersion only for a newer known version`() {
+        runtime().use { runtime ->
+            val plugin = managed(jar(File(runtime.installDirectory, "fixture.jar")))
+            load()
+            fun latest(found: String?) = runtime.inventory.snapshot(listOf(plugin)) { found }.plugins.single().json()
+            assertEquals("2", latest("2").get("latestVersion").asString)
+            assertFalse(latest(null).has("latestVersion"))
+            assertFalse(latest("1").has("latestVersion"))
+        }
+    }
+
     @Test fun `Paper and Velocity replacements match descriptor identities and avoid double counting`() {
         for (velocity in listOf(false, true)) runtime(velocity).use { runtime ->
             val installed = jar(File(runtime.installDirectory, "old.jar"), velocity = velocity)

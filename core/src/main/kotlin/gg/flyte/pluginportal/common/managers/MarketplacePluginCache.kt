@@ -46,6 +46,11 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
     @Volatile var pluginUpdateCount = 0
         private set
     private var updatesAnnounced = false
+    @Volatile private var latestVersions: Map<PlatformId, String> = emptyMap()
+
+    /** The newer compatible version found by the last background check, or null when unknown or current. */
+    fun latestVersionFor(plugin: LocalPlugin): String? =
+        latestVersions[plugin.platformWithId]?.takeIf { it != plugin.version }
 
     private fun loadLocalPluginData() {
         val plugins = API.fetchLocalPluginRemotes() ?: return pp.logger.warning("Failed to fetch installed plugin data from server")
@@ -58,10 +63,12 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         }
 
         if (!Features.UPDATE.isEnabled()) return
+        val tracked = LocalPluginCache.filter { it.name != pp.description.name }
+        latestVersions = tracked.mapNotNull { local ->
+            runCatching { local.targetUpdateVersion() }.getOrNull()?.let { local.platformWithId to it.versionNumber }
+        }.toMap()
         val configured = Config.getUpdateAllExclusions()
-        pluginUpdateCount = LocalPluginCache
-            .filter { Config.updateAllExclusion(it, configured) == null && it.name != pp.description.name }
-            .count { local -> runCatching { local.targetUpdateVersion() != null }.getOrDefault(false) }
+        pluginUpdateCount = tracked.count { latestVersionFor(it) != null && Config.updateAllExclusion(it, configured) == null }
         // Console hears about updates once per startup; joins read the latest count.
         if (updatesAnnounced) return
         updatesAnnounced = true

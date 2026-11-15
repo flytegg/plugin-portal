@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.common.runtime
 
 import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.util.HashType
 import gg.flyte.pluginportal.common.util.getPluginYML
@@ -16,6 +17,7 @@ class PluginInventory(private val runtime: PortalRuntime) {
         val state: String,
         val stagedVersion: String? = null,
         val managed: LocalPlugin? = null,
+        val latestVersion: String? = null,
     ) {
         fun json() = JsonObject().apply {
             addProperty("name", name.take(120))
@@ -23,6 +25,7 @@ class PluginInventory(private val runtime: PortalRuntime) {
             addProperty("state", state)
             runningVersion?.let { addProperty("runningVersion", it.take(120)) }
             stagedVersion?.let { addProperty("stagedVersion", it.take(120)) }
+            latestVersion?.let { addProperty("latestVersion", it.take(120)) }
             managed?.let {
                 addProperty("platform", it.platform.name)
                 addProperty("id", it.platformId.take(120))
@@ -44,7 +47,10 @@ class PluginInventory(private val runtime: PortalRuntime) {
             files.flatMap { readJar(it).names }.toSet() + plugin.name.lowercase())
     }
 
-    @Synchronized fun snapshot(managed: List<LocalPlugin> = LocalPluginCache.toList()): Snapshot {
+    @Synchronized fun snapshot(
+        managed: List<LocalPlugin> = LocalPluginCache.toList(),
+        latestVersion: (LocalPlugin) -> String? = MarketplacePluginCache::latestVersionFor,
+    ): Snapshot {
         val loaded = runtime.server.plugins
         val pendingFiles = runtime.updateDirectory.listFiles { file -> file.isFile }.orEmpty().toList()
         val installed = runtime.installDirectory.listFiles { file -> file.isFile && file.extension.equals("jar", true) }
@@ -73,7 +79,8 @@ class PluginInventory(private val runtime: PortalRuntime) {
                 else -> "running"
             }
             val stagedVersion = if (state == "staged-update") replacement?.version ?: disk?.version?.takeIf { it != running?.description?.version } ?: plugin.version else null
-            entries += Entry(plugin.name, plugin.version, running?.description?.version, state, stagedVersion, plugin)
+            entries += Entry(plugin.name, plugin.version, running?.description?.version, state, stagedVersion, plugin,
+                latestVersion(plugin)?.takeIf { it != plugin.version })
         }
         for (removal in removals.values) {
             val running = loaded.firstOrNull { it !in usedLoaded && it.name.lowercase() in removal.names } ?: continue

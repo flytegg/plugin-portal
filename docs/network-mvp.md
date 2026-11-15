@@ -102,6 +102,7 @@ It refuses ambiguous duplicate plugin identities.
 
 Inventories report each plugin as `running`, `staged-install`, `staged-update`, or `staged-removal`.
 They include `stagedVersion` for a staged replacement.
+For a tracked marketplace plugin, `latestVersion` gives the newer compatible version from the last update check. It is absent when no newer version is known.
 While the current JVM has removed managed plugins loaded, they remain in the inventory.
 `restartRequired` also covers staged files with no identified plugin.
 Inventories retain the 500-entry limit. Restart detection checks all entries and staged files.
