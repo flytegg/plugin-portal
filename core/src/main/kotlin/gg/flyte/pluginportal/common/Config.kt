@@ -1,5 +1,7 @@
 package gg.flyte.pluginportal.common
 
+import gg.flyte.pluginportal.common.util.isPluginPortal
+
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
@@ -235,6 +237,8 @@ object Config {
 
     /** Why updateAll skips this plugin, or null when it is eligible. */
     fun updateAllExclusion(plugin: LocalPlugin, configured: List<String> = getUpdateAllExclusions()): String? = when {
+        // The marketplace path would stage a second Plugin Portal JAR beside the running one.
+        plugin.isPluginPortal -> "update Plugin Portal with /${PluginPortalBase.plugin.commandName} upgrade"
         plugin.excludedFromUpdates -> "excluded with /pp blacklist"
         configured.any { it.trim().equals(plugin.name, ignoreCase = true) } -> "listed in $UPDATE_ALL_EXCLUDE_PATH"
         else -> null
