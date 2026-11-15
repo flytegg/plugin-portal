@@ -13,7 +13,6 @@ import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.format.NamedTextColor
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.Subcommand
-import revxrsal.commands.annotation.Switch
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 
 @Command("pp", "pluginportal", "ppm")
@@ -22,14 +21,9 @@ class EditorSubCommand {
     @RequiresAuth
     @Subcommand("editor")
     @CommandPermission("pluginportal.manage.editor")
-    fun editorCommand(
-        audience: Audience, @Switch("isConsole") isConsole: Boolean = false
-    ) {
-        startTemporaryEditor(audience, isConsole)
-    }
-
-    private fun startTemporaryEditor(audience: Audience, isConsole: Boolean) {
-        val sendRawLink = isConsole || audience.isConsole()
+    fun editorCommand(audience: Audience) {
+        // The console cannot click, so it gets the raw URL.
+        val sendRawLink = audience.isConsole()
 
         val link = API.createTemporaryServerLink(serverMetadata()) ?: return audience.sendFailure("Failed to create temporary dashboard link.")
 
@@ -154,9 +148,9 @@ class EditorSubCommand {
     @RequiresAuth
     @Subcommand("editor url")
     @CommandPermission("pluginportal.manage.editor")
-    fun editorURLCommand(audience: Audience, @Switch("isConsole") isConsole: Boolean = false) {
+    fun editorURLCommand(audience: Audience) {
         val currentURL = TypedSocketManager.getCurrentURL() ?: return audience.sendFailure("No active editor session found. Use /pp editor to create one.")
-        val sendRawLink = isConsole || audience.isConsole() // TODO: Dupe from setup command
+        val sendRawLink = audience.isConsole()
 
         if (sendRawLink) {
             audience.sendMessage(
