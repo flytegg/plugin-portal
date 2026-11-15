@@ -5,7 +5,8 @@ plugins {
 dependencies {
     api(project(":core"))
     compileOnly(libs.spigot.api)
-    implementation(libs.adventure.bukkit)
+    compileOnly(libs.adventure.bukkit)
+    testImplementation(libs.adventure.bukkit)
     implementation("org.bstats:bstats-bukkit:3.1.0")
     testImplementation("org.mockbukkit.mockbukkit:mockbukkit-v1.21:4.110.0")
     testImplementation("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
@@ -45,6 +46,12 @@ tasks.register<Exec>("paperSmoke") {
 
 tasks.processResources {
     val releaseVersion = project.version.toString() + ((findProperty("channel") as? String)?.takeUnless { it == "stable" }?.let { "-$it" } ?: "")
+    val adventure = libs.versions.adventure.asProvider().get()
+    val adventurePlatform = libs.versions.adventure.platform.get()
     inputs.property("releaseVersion", releaseVersion)
-    filesMatching("plugin.yml") { expand("version" to releaseVersion) }
+    inputs.property("adventure", adventure)
+    inputs.property("adventurePlatform", adventurePlatform)
+    filesMatching("plugin.yml") {
+        expand("version" to releaseVersion, "adventure" to adventure, "adventurePlatform" to adventurePlatform)
+    }
 }

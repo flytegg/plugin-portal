@@ -5,6 +5,12 @@ version: ${version}
 description: A package manager for plugins.
 api-version: 1.13
 folia-supported: true
+# Paper and Folia already include Adventure; Spigot downloads these once from Maven Central.
+libraries:
+  - net.kyori:adventure-api:${adventure}
+  - net.kyori:adventure-text-minimessage:${adventure}
+  - net.kyori:adventure-text-serializer-plain:${adventure}
+  - net.kyori:adventure-platform-bukkit:${adventurePlatform}
 website: https://flyte.gg
 commands:
   pp:
