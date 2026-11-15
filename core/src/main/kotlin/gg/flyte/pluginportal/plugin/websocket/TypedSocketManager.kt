@@ -326,15 +326,8 @@ object TypedSocketManager {
                 identifier.channel?.let { addProperty("channel", it) }
             })
 
-            if (actionResponse.success) {
-                sendSuccess(message.id, message.type, PluginOperationResult(
-                    platform = identifier.platform,
-                    id = identifier.id,
-                    operation = "install"
-                ))
-            } else {
-                sendError(message.id, message.type, ErrorCodes.INSTALL_FAILED, actionResponse.message ?: "Installation failed")
-            }
+            updateActivity()
+            client?.send(operationFrame(message.id, message.type, identifier, "install", actionResponse, ErrorCodes.INSTALL_FAILED, "Installation failed"))
         } catch (e: Exception) {
             PortalLogger.error("Error handling install: ${e.message ?: e::class.simpleName}")
             sendError(message.id, message.type, ErrorCodes.INSTALL_FAILED, "Failed to install plugin")
@@ -386,15 +379,8 @@ object TypedSocketManager {
                 addProperty("id", identifier.id)
             })
 
-            if (actionResponse.success) {
-                sendSuccess(message.id, message.type, PluginOperationResult(
-                    platform = identifier.platform,
-                    id = identifier.id,
-                    operation = "update"
-                ))
-            } else {
-                sendError(message.id, message.type, ErrorCodes.UPDATE_FAILED, actionResponse.message ?: "Update failed")
-            }
+            updateActivity()
+            client?.send(operationFrame(message.id, message.type, identifier, "update", actionResponse, ErrorCodes.UPDATE_FAILED, "Update failed"))
         } catch (e: Exception) {
             PortalLogger.error("Error handling update: ${e.message ?: e::class.simpleName}")
             sendError(message.id, message.type, ErrorCodes.UPDATE_FAILED, "Failed to update plugin")
@@ -511,6 +497,14 @@ object TypedSocketManager {
             sendError(message.id, message.type, ErrorCodes.INTERNAL_ERROR, "Failed to update setting")
         }
     }
+
+    /** Install and update replies. A success carries the notes the console prints: prerelease, dependencies, Minecraft. */
+    internal fun operationFrame(
+        id: String, type: String, identifier: PluginIdentifier, operation: String,
+        response: PluginActionResponse, errorCode: String, fallback: String,
+    ): String = wsGson.toJson(WSResponse(id, type,
+        if (response.success) WSResult.Success(PluginOperationResult(identifier.platform, identifier.id, operation, response.message))
+        else WSResult.Error(WSError(errorCode, response.message ?: fallback))))
 
     private fun sendSuccess(id: String, type: String, data: Any) {
         updateActivity()

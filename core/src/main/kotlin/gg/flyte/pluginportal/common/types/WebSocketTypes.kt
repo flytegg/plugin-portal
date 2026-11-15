@@ -87,7 +87,9 @@ data class PluginIdentifier(
 data class PluginOperationResult(
     val platform: String,
     val id: String,
-    val operation: String
+    val operation: String,
+    /** Notes for the person who started it; absent from 3.x plugins. */
+    val message: String? = null,
 )
 
 data class ConnectionStatus(
