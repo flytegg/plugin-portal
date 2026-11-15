@@ -10,9 +10,8 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.util.async
 import net.kyori.adventure.audience.Audience
-import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.NamedTextColor
 import revxrsal.commands.annotation.Command
+import revxrsal.commands.annotation.Flag
 import revxrsal.commands.annotation.Named
 import revxrsal.commands.annotation.Optional
 import revxrsal.commands.annotation.Subcommand
@@ -30,9 +29,12 @@ class BlacklistSubCommand {
         audience: Audience,
         @Optional @Named("name") @SuggestWith(InstalledPluginNotPortalSuggestionProvider::class) name: String? = null,
         @Switch("byId") byId: Boolean = false,
+        @Optional @Flag("page") page: Int? = null,
+        @Switch("full") full: Boolean = false,
     ) {
         if (name.isNullOrBlank()) {
             async {
+                if (full && page != null) return@async audience.sendFailure("Use either --full or --page, not both")
                 val configured = Config.getUpdateAllExclusions()
                 val blacklisted = LocalPluginCache
                     .filter { Config.updateAllExclusion(it, configured) != null && it.name != PluginPortalBase.plugin.description.name }
@@ -40,15 +42,13 @@ class BlacklistSubCommand {
 
                 if (blacklisted.isEmpty()) return@async audience.sendInfo("No plugins are blacklisted from updateAll.")
 
-                var message = Component.text("Plugins blacklisted from updateAll", NamedTextColor.GRAY)
-                blacklisted.forEach { plugin ->
-                    message = message.append(Component.newline())
-                        .append(textDark(" - "))
-                        .appendPrimary(plugin.name)
-                        .append(textDark(" (${plugin.platform.name})"))
-                    if (!plugin.excludedFromUpdates) message = message.append(textDark(" config.yml"))
+                val rows = blacklisted.map { plugin ->
+                    "Plugins blacklisted from updateAll" to {
+                        textDark(" - ").appendPrimary(plugin.name)
+                            .appendDark(" (${plugin.platform.name})" + if (plugin.excludedFromUpdates) "" else " config.yml")
+                    }
                 }
-                audience.sendMessage(message.boxed())
+                sendPagedRows(audience, rows, page, full, "/pp blacklist")
             }
             return
         }

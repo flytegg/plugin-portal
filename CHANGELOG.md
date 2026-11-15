@@ -18,6 +18,7 @@
 - Remove `/pp network …` and `/ppnetwork` in this beta. Use `link`, `unlink`, `servers`, `history`, `refresh`, and plugin commands with explicit targets.
 - Tell the console once per startup, and Bukkit operators on join, how many tracked plugins have updates.
 - Add `UpdateAll.Exclude` to `config.yml`. `updateAll` skips listed plugin names and says why.
+- Page the plugin choices from `view` and `install`, and the `blacklist` list, eight per chat page. The console still shows every entry.
 
 ## Unreleased
 

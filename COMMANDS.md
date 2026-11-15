@@ -45,13 +45,13 @@ This release does not support BungeeCord or datapacks.
 | --- | --- |
 | `/pp help [page or command]` | Shows help pages 1 to 3, or help for a command. |
 | `/pp search <query> [platform] [--page <number>] [--full]` | Searches the marketplace catalog. |
-| `/pp view <name> [platform] [--byId] [--exact]` | Shows marketplace details and available actions. |
+| `/pp view <name> [platform] [--byId] [--exact] [--page <number>]` | Shows marketplace details and available actions. |
 | `/pp list [--all] [--untracked] [--outdated] [--external] [--detailed] [--page <number>] [--full]` | Lists local plugins and configured external plugins. |
 | `/pp info` | Shows the exact version, platform, plan (Free or Premium), network connection, and number of changes that require a restart. Alias: `/pp version`. |
 
 These commands require `pluginportal.view`.
 
-Lists and search results show eight entries per page in chat.
+Lists, search results, and the choices from `view` and `install` show eight entries per page in chat.
 Use the page buttons or `--page 2` to continue.
 Use `--full` to show every entry.
 Unless you request a page, the console shows every entry.
@@ -74,10 +74,10 @@ On Modrinth, use the project ID, such as `P1OZGk5p`, instead of the URL slug.
 
 | Command | Permission | Purpose |
 | --- | --- | --- |
-| `/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>]` | `pluginportal.manage.install` | Downloads a compatible plugin JAR. |
+| `/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>] [--page <number>]` | `pluginportal.manage.install` | Downloads a compatible plugin JAR. |
 | `/pp update <name> [--byId] [--ignoreOutdated] [--refresh] [--channel <name>] [--version <version>]` | `pluginportal.maintain.update` | Updates one tracked plugin. |
 | `/pp updateAll [--ignoreOutdated]` | `pluginportal.maintain.update` | Updates tracked marketplace plugins. Premium. |
-| `/pp blacklist [name] [--byId]` | `pluginportal.maintain.update` | Changes the exclusion from `updateAll`. If you omit the name, lists exclusions. |
+| `/pp blacklist [name] [--byId] [--page <number>] [--full]` | `pluginportal.maintain.update` | Changes the exclusion from `updateAll`. If you omit the name, lists exclusions. |
 | `/pp platform <name> <platform> [--byId]` | `pluginportal.maintain.update` | Downloads a compatible version from another linked marketplace. |
 | `/pp uninstall <name> [--byId]` | `pluginportal.manage.uninstall` | Removes a tracked plugin JAR. Alias: `/pp delete`. |
 | `/pp install-url <url>` | `pluginportal.manage.install-url` | Downloads a JAR from a direct URL. Requires the console. |

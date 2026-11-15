@@ -22,6 +22,7 @@ class ViewSubCommand {
         @Optional @Named("platform") platform: MarketplacePlatform? = null,
         @Optional @Switch("byId") byId: Boolean = false,
         @Optional @Switch(value="exact", shorthand='e') exact: Boolean = false,
+        @Optional @Flag("page") page: Int? = null,
     ) {
         MarketplacePluginCache.handlePluginSearchFeedback(
             audience,
@@ -42,7 +43,10 @@ class ViewSubCommand {
                     audience.sendMessage(details.boxed())
                 } else audience.sendMessage(plugin.getImageComponent().boxed())
             },
-            ifMore = { sendPluginListMessage(audience, "Choose a plugin to view", it, "view") }
+            ifMore = {
+                val pageCommand = "/pp view ${name.quotedArgument()}${platform?.let { " $it" } ?: ""}${if (exact) " --exact" else ""}"
+                sendPluginListMessage(audience, "Choose a plugin to view", it, "view", page = page, pageCommand = pageCommand)
+            }
         )
     }
 }

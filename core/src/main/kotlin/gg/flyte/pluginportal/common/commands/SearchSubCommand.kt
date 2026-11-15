@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.common.commands
 
 import gg.flyte.pluginportal.common.chat.sendFailure
+import gg.flyte.pluginportal.common.chat.quotedArgument
 import gg.flyte.pluginportal.common.chat.sendPluginSearchResultsMessage
 import gg.flyte.pluginportal.common.commands.lamp.MarketplacePluginSuggestionProvider
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
@@ -38,8 +39,7 @@ class SearchSubCommand {
             return@async
         }
 
-        val quotedQuery = query.replace("\\", "\\\\").replace("\"", "\\\"")
-        val command = "/pp search \"$quotedQuery\"${platform?.let { " $it" } ?: ""}"
+        val command = "/pp search ${query.quotedArgument()}${platform?.let { " $it" } ?: ""}"
         sendPluginSearchResultsMessage(audience, query, plugins, page, full, command)
     }
 }

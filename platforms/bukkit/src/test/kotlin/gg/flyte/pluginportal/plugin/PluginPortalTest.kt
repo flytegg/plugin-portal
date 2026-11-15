@@ -4,6 +4,12 @@ import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.commands.lamp.CommandAliasAudience
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import gg.flyte.pluginportal.common.chat.sendPagedRows
+import gg.flyte.pluginportal.common.chat.sendPluginListMessage
+import gg.flyte.pluginportal.common.types.ModrinthPlatformEntry
+import gg.flyte.pluginportal.common.types.Platforms
+import gg.flyte.pluginportal.common.types.Plugin
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import java.util.Date
 import gg.flyte.pluginportal.common.commands.lamp.CommandSenderAudience
 import net.kyori.adventure.text.Component
 import gg.flyte.pluginportal.common.Config
@@ -189,6 +195,47 @@ class PluginPortalTest {
         sendPagedRows(CommandSenderAudience(server.consoleSender, plugin.audiences), rows, null, false, "/pp list")
         val console = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
         assertTrue(console.contains("Entry 1") && console.contains("Entry 9"))
+    }
+
+    @Test
+    fun `marketplace choices page with the command that listed them`() {
+        val plugins = (1..10).map { number ->
+            val entry = ModrinthPlatformEntry(
+                entryId = "entry$number", platform = MarketplacePlatform.MODRINTH, platformId = "choice$number",
+                author = "fixture", description = null, iconURL = null, downloads = 0, lastModified = null,
+                versions = emptyList(), followers = 0, lastSynced = Date(0),
+            )
+            Plugin("choice$number", "Choice $number", 0, Platforms(entry, null, null, null), Date(0), Date(0))
+        }
+        val player = server.addPlayer()
+        val playerAudience = CommandSenderAudience(player, plugin.audiences)
+        val plain = PlainTextComponentSerializer.plainText()
+        fun clicks(component: Component): List<String> =
+            listOfNotNull(component.clickEvent()?.value()) + component.children().flatMap(::clicks)
+
+        sendPluginListMessage(playerAudience, "Choose a plugin to view", plugins, "view", pageCommand = "/pp view \"Choice\"")
+        val firstPage = requireNotNull(player.nextComponentMessage())
+        assertTrue(plain.serialize(firstPage).contains("Choice 8"))
+        assertFalse(plain.serialize(firstPage).contains("Choice 9"))
+        assertTrue(clicks(firstPage).contains("/pp view \"Choice\" --page 2"))
+
+        sendPluginListMessage(playerAudience, "Choose a plugin to view", plugins, "view", page = 2, pageCommand = "/pp view \"Choice\"")
+        val secondPage = plain.serialize(requireNotNull(player.nextComponentMessage()))
+        assertTrue(secondPage.contains("Choice 10"))
+        assertFalse(secondPage.contains("Choice 8 "))
+
+        sendPluginListMessage(CommandSenderAudience(server.consoleSender, plugin.audiences), "Choose", plugins, "view")
+        val console = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
+        assertTrue(console.contains("/pp view \"choice1\" MODRINTH --byId") && console.contains("Choice 10"))
+    }
+
+    @Test
+    fun `blacklist reads page flags when no plugin name is given`() {
+        assertTrue(server.dispatchCommand(server.consoleSender, "pp blacklist --page 2"))
+        val plain = PlainTextComponentSerializer.plainText()
+        var reply: Component? = null
+        repeat(50) { if (reply == null) reply = server.consoleSender.nextComponentMessage() ?: run { Thread.sleep(100); null } }
+        assertTrue(plain.serialize(requireNotNull(reply)).contains("No plugins are blacklisted"))
     }
 
     @Test

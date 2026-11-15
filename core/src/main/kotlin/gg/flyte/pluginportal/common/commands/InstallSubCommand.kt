@@ -44,6 +44,7 @@ class InstallSubCommand {
         @Optional @Switch("byId") byId: Boolean = false,
         @Optional @Switch(value="exact", shorthand='e') exact: Boolean = false,
         @Optional @Flag("version") @Named("version") versionNumber: String? = null,
+        @Optional @Flag("page") page: Int? = null,
         @Optional @Flag("server") @SuggestWith(ServerTargetSuggestionProvider::class) server: String? = null,
         @Optional @Flag(value = "servers", shorthand = 'S') @SuggestWith(ServerTargetSuggestionProvider::class) servers: String? = null,
     ) {
@@ -133,12 +134,15 @@ class InstallSubCommand {
                 }
             },
             ifMore = {
+                val suffix = buildInstallSuggestionSuffix(platform, channel, exact, versionNumber)
                 sendPluginListMessage(
                     audience,
                     "Choose a plugin to install",
                     it,
                     "install",
-                    buildInstallSuggestionSuffix(platform, channel, exact, versionNumber)
+                    suffix,
+                    page = page,
+                    pageCommand = "/pp install ${name.quotedArgument()}${platform?.let { " $it" } ?: ""}$suffix",
                 )
             }
         )

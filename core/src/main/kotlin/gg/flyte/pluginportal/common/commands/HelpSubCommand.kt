@@ -133,7 +133,7 @@ class HelpSubCommand {
             "Choose page 1 to 3, or a command name.",
             "Example: /pp help platform"
         )),
-        "install" to ("/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>]" to listOf(
+        "install" to ("/pp install <name> [platform] [channel] [--byId] [--exact] [--version <version>] [--page <number>]" to listOf(
             "Install a compatible plugin. Restart the server to load it.",
             "Quote names with spaces. --byId requires a platform and its project ID.",
             "The channel is positional: release, beta, alpha, or a provider channel.",
@@ -169,11 +169,12 @@ class HelpSubCommand {
             "Search the marketplace. Quote queries with spaces.",
             "Example: /pp search \"ViaVersion\" MODRINTH"
         )),
-        "view" to ("/pp view <name> [platform] [--byId] [--exact]" to listOf(
+        "view" to ("/pp view <name> [platform] [--byId] [--exact] [--page <number>]" to listOf(
             "View marketplace details. --byId requires a platform.",
+            "If several plugins match, use --page to see more choices.",
             "Example: /pp view LuckPerms MODRINTH --exact"
         )),
-        "blacklist" to ("/pp blacklist [name] [--byId]" to listOf(
+        "blacklist" to ("/pp blacklist [name] [--byId] [--page <number>] [--full]" to listOf(
             "Without a name, list plugins excluded from updateAll.",
             "With a name, toggle the exclusion. The plugin stays tracked.",
             "The list includes names from UpdateAll.Exclude in config.yml.",

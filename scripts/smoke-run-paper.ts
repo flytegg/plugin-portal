@@ -104,6 +104,7 @@ try {
     await runCommand("pp list --page 1 --detailed", /Marketplace/, "reordered list options");
     await runCommand("pp blacklist ViaVersion", /blacklisted from/, "exclude a plugin from bulk updates");
     await runCommand("pp blacklist", /ViaVersion/, "persisted exclusion list");
+    await runCommand("pp blacklist --page 1", /ViaVersion/, "paged exclusion list");
 
   }
 

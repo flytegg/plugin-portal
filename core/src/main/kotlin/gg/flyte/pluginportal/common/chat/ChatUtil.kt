@@ -94,46 +94,41 @@ private fun Audience.send(status: Status, msg: String) = sendMessage(status(stat
 
 
 fun Audience.isConsole() = get(Identity.UUID).isEmpty && "CONSOLE" == get(Identity.NAME).getOrDefault("")
-fun sendPluginListMessage(audience: Audience, message: String, plugins: List<Plugin>, command: String, commandSuffix: String = "") {
-    audience.sendMessage(startLine().appendSecondary(message).appendNewline())
-    if (audience.isConsole()) {
-        plugins.forEach { plugin ->
-            audience.sendMessage(textPrimary(plugin.name))
-            plugin.platforms.asList().filter { Config.isDownloadPlatformEnabled(it.platform) }.forEach { entry ->
-                audience.sendMessage(textSecondary("  /pp $command \"${entry.platformId}\" ${entry.platform}$commandSuffix --byId"))
+
+/** Lists marketplace matches to choose from. [pageCommand] repeats the original command for page buttons. */
+fun sendPluginListMessage(
+    audience: Audience,
+    message: String,
+    plugins: List<Plugin>,
+    command: String,
+    commandSuffix: String = "",
+    page: Int? = null,
+    pageCommand: String = "/pp $command",
+) {
+    val console = audience.isConsole()
+    val rows = plugins.mapNotNull { plugin ->
+        val downloadablePlatforms = plugin.platforms.asList().filter { Config.isDownloadPlatformEnabled(it.platform) }
+        if (console) {
+            var row: Component = textPrimary(plugin.name)
+            downloadablePlatforms.forEach { entry ->
+                row = row.appendNewline().append(textSecondary("  /pp $command \"${entry.platformId}\" ${entry.platform}$commandSuffix --byId"))
             }
+            return@mapNotNull message to { row }
         }
-        return
-    }
-    if (plugins.size > 16) audience.sendInfo("Showing 16 of ${plugins.size} matches. Use /pp search <name> to page through results, or use a more specific name.")
-    plugins.take(16).forEach { plugin ->
-        var platformSuffix = textDark(" (")
-
-        val downloadablePlatforms = plugin.platforms.asList()
-            .filter { Config.isDownloadPlatformEnabled(it.platform) }
-
-        downloadablePlatforms.forEachIndexed { index, platformPlugin ->
-            val platform = platformPlugin.platform
-            platformSuffix = platformSuffix.append(
-                textDark(platform.name)
-                    .hoverEvent(text("Click to $command with ${platform.name}"))
-                    .suggestCommand(
-                        "/pp $command \"${platformPlugin.platformId}\" $platform$commandSuffix --byId"
-                    )
+        val platform = plugin.bestPlatform ?: return@mapNotNull null
+        message to {
+            var platformSuffix = textDark(" (")
+            downloadablePlatforms.forEachIndexed { index, platformPlugin ->
+                platformSuffix = platformSuffix.append(
+                    textDark(platformPlugin.platform.name)
+                        .hoverEvent(text("Click to $command with ${platformPlugin.platform.name}"))
+                        .suggestCommand("/pp $command \"${platformPlugin.platformId}\" ${platformPlugin.platform}$commandSuffix --byId")
+                )
+                if (index != downloadablePlatforms.size - 1) platformSuffix = platformSuffix.appendDark(", ")
+            }
+            val name = plugin.name.shortenToLine(
+                23 + plugin.totalDownloads.format().pixelLength() + plugin.platformString.pixelLength()
             )
-
-            if (audience.isConsole()) platformSuffix = platformSuffix.appendDark(":${platformPlugin.platformId}")
-
-            if (index != downloadablePlatforms.size - 1) {
-                platformSuffix = platformSuffix.appendDark(", ")
-            }
-        }
-
-        val platform = plugin.bestPlatform ?: return@forEach
-        val name = plugin.name.shortenToLine(
-            23 + plugin.totalDownloads.format().pixelLength() + plugin.platformString.pixelLength()
-        )
-        audience.sendMessage(
             textSecondary(" - ").appendPrimary("$name - ${plugin.totalDownloads.format()}")
                 .append(text("⬇", AQUA, TextDecoration.UNDERLINED))
                 .hoverEvent(
@@ -141,10 +136,13 @@ fun sendPluginListMessage(audience: Audience, message: String, plugins: List<Plu
                         .append(text(plugin.sanitisedDescription ?: "", GRAY))
                 ).suggestCommand("/pp $command \"${plugin.platform(platform)?.platformId}\" $platform$commandSuffix --byId")
                 .append(platformSuffix.appendDark(")"))
-        )
+        }
     }
-    audience.sendMessage(solidLine("", ""))
+    sendPagedRows(audience, rows, page, false, pageCommand)
 }
+
+/** Quotes a command argument so page buttons can rerun the command. */
+fun String.quotedArgument() = "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 fun sendPluginSearchResultsMessage(audience: Audience, query: String, plugins: List<Plugin>, page: Int? = null, full: Boolean = false, command: String = "/pp search") {
     val duplicateNames = plugins
