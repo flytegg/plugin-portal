@@ -138,7 +138,7 @@ object ServerTargets {
 
     /**
      * Linked nodes named by [selection]: names, UUIDs, or this proxy's velocity.toml names for linked nodes.
-     * A velocity.toml entry that never linked itself is refused; the proxy cannot enroll it.
+     * A velocity.toml entry that never linked itself is refused; the proxy cannot link it.
      */
     fun resolve(selection: String, source: TargetSource = targets): List<JsonObject> {
         notController(source)?.let { throw IllegalStateException(it) }
@@ -151,7 +151,7 @@ object ServerTargets {
     private fun notController(source: TargetSource): String? {
         val self = if (source.commandName == "ppv") "proxy" else "server"
         return when {
-            source.nodeId == null -> "This $self isn't linked. In the dashboard, choose Add server to get a code, then run /${source.commandName} link <code> in this console."
+            source.nodeId == null -> "This $self isn't linked. Run /${source.commandName} link in this console."
             source.role != "controller" -> "This $self is linked as a server, not a controller. Run targeted commands on a linked proxy."
             else -> null
         }
@@ -234,17 +234,9 @@ object ServerTargets {
     private fun work(actor: PortalCommandActor, task: () -> Unit) {
         PortalApplication.runtime.executor.execute {
             try { task() }
-            catch (failure: UnlinkedBackendException) { actor.audience.sendMessage(unlinkedMessage(failure)) }
             catch (failure: Exception) { actor.audience.sendFailure(failure.message ?: "Server request failed") }
         }
     }
-
-    internal fun unlinkedMessage(failure: UnlinkedBackendException): Component = status(Status.FAILURE, failure.message!!)
-        .append(Component.newline()).append(textSecondary("Dashboard  "))
-        .append(textPrimary(DASHBOARD_URL).hyperlink().clickEvent(ClickEvent.openUrl(DASHBOARD_URL)).showOnHover("Open the dashboard"))
-        .boxed()
-
-    private const val DASHBOARD_URL = "https://pluginportal.link/dashboard"
 }
 
 class ServerTargetSuggestionProvider : SuggestionProvider<PortalCommandActor> {

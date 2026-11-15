@@ -14,37 +14,39 @@ import net.kyori.adventure.text.format.NamedTextColor.*
 internal class NetworkMessages {
     private val client get() = PortalApplication.network
 
-    fun reviewLink(actor: PortalCommandActor, code: String) {
-        if (!actor.isConsole) return actor.audience.sendFailure("Run enrollment in the server or proxy console.")
-        work(actor) {
-            when (code.lowercase()) {
-                "confirm" -> {
-                    client.confirmEnrollment()
-                    actor.audience.sendSuccess("Server linked. Remote plugin changes remain disabled; approve them with /pp control enable in this console.")
-                }
-                "cancel" -> {
-                    client.cancelEnrollment()
-                    actor.audience.sendInfo("Pending link discarded. This server was not enrolled.")
-                }
-                else -> {
-                    val review = client.reviewEnrollment(code)
-                    actor.audience.sendMessage(Component.empty()
-                        .append(textPrimary("Review server link").bold())
-                        .append(Component.newline()).append(textSecondary("Account  ")).append(textPrimary(review.ownerName))
-                        .append(Component.newline()).append(textDark("Account ID  ${review.ownerId}"))
-                        .append(Component.newline()).append(textSecondary("Network  ")).append(textPrimary(review.networkName))
-                        .append(Component.newline()).append(textDark("Network ID  ${review.networkId}"))
-                        .append(Component.newline()).append(textSecondary("Server  ")).append(textPrimary(review.name))
-                        .append(Component.newline()).append(textSecondary("Role  ")).append(textPrimary(review.role))
-                        .append(Component.newline()).append(textDark(if (review.role == "controller")
-                            "This controller may request plugin changes on approved servers in this network."
-                            else "This server will report its status and inventory to the account above."))
-                        .append(Component.newline()).append(textDark("Remote plugin writes start disabled. Confirm only if you trust this account."))
-                        .append(Component.newline()).append(textPrimary("/pp link confirm")).append(textSecondary("  or  ")).append(textPrimary("/pp link cancel"))
-                        .boxed())
-                }
-            }
+    private val command get() = PortalApplication.runtime.commandName
+
+    /** `link` starts a request, reprints the waiting one, or shows status once this server is linked. */
+    fun link(actor: PortalCommandActor, action: String?, name: String?) {
+        when {
+            action != null && !action.equals("cancel", true) ->
+                return actor.audience.sendFailure("Use /$command link, /$command link --name <name>, or /$command link cancel.")
+            action == null && client.nodeId != null -> return showLinkStatus(actor)
+            !actor.isConsole -> return actor.audience.sendFailure("Run /$command link in the server console.")
+            action != null -> return actor.audience.sendInfo(if (client.cancelLink()) "Link request cancelled." else "No link request is waiting.")
         }
+        val audience = actor.audience
+        work(actor) {
+            val waiting = client.pendingLink != null
+            val pending = client.startLink(name) { outcome -> audience.sendLinkOutcome(outcome) }
+            val minutes = maxOf(1, (pending.expiresAt - System.currentTimeMillis() + 30_000) / 60_000)
+            var message: Component = status(Status.INFO, "Open ")
+                .append(textPrimary(pending.verificationUrl).hyperlink().clickEvent(ClickEvent.openUrl(pending.verificationUrl)))
+                .append(textSecondary(" and approve this server. Code: "))
+                .append(textPrimary(pending.userCode).bold())
+                .append(textSecondary(". Expires in $minutes ${if (minutes == 1L) "minute" else "minutes"}."))
+            if (waiting && name != null) message = message.append(Component.newline())
+                .append(textDark("This request was already waiting; change the name on the website."))
+            audience.sendMessage(message.boxed())
+        }
+    }
+
+    private fun net.kyori.adventure.audience.Audience.sendLinkOutcome(outcome: NetworkLink.Outcome) = when (outcome) {
+        is NetworkLink.Outcome.Approved -> sendSuccess("Linked to ${client.networkName ?: "your network"} as ${client.identityName ?: "this server"}. " +
+            "Remote plugin changes are off; run $command control enable to allow them.")
+        NetworkLink.Outcome.Denied -> sendFailure("Link request denied on the website. Run $command link to try again.")
+        NetworkLink.Outcome.Expired -> sendFailure("Link code expired. Run $command link for a new code.")
+        is NetworkLink.Outcome.Failed -> sendFailure("${outcome.message}. Run $command link to try again.")
     }
 
     fun unlink(actor: PortalCommandActor) {
@@ -53,7 +55,7 @@ internal class NetworkMessages {
     }
 
     fun showLinkStatus(actor: PortalCommandActor) {
-        val id = client.nodeId ?: return actor.audience.sendInfo("Not linked. In the dashboard, choose Add server to get a code, then run /pp link <code> in this console.")
+        val id = client.nodeId ?: return actor.audience.sendInfo("Not linked. Run /$command link in this console.")
         work(actor) {
             var message: Component = Component.empty().append(textPrimary("Server link").bold())
             client.ownerName?.let { message = message.append(Component.newline()).append(textSecondary("Account  ")).append(textPrimary(it)) }
@@ -80,7 +82,7 @@ internal class NetworkMessages {
     fun showServers(actor: PortalCommandActor, page: Int?, full: Boolean, commandPath: String) = work(actor) {
         if (!validPage(actor, page, full)) return@work
         val nodes = client.state().getAsJsonArray("nodes").map { it.asJsonObject }
-        if (nodes.isEmpty()) return@work actor.audience.sendInfo("No enrolled nodes.")
+        if (nodes.isEmpty()) return@work actor.audience.sendInfo("No linked servers.")
         val rows = nodes.map { node -> "Network nodes" to {
             val id = node.get("id").asString
             val revoked = node.get("revoked").asBoolean

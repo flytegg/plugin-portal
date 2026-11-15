@@ -14,21 +14,18 @@ class NetworkTargetsTest {
 
     private fun node(id: String, name: String, listen: String? = null, revoked: Boolean = false) =
         """{"id":"$id","name":"$name","revoked":$revoked${listen?.let { ""","inventory":{"listen":$it}""" } ?: ""}}"""
-    private fun state(vararg nodes: String, pending: List<String> = emptyList()) = JsonParser.parseString(
-        """{"nodes":[${nodes.joinToString(",")}],"enrollments":[${pending.joinToString(",") { """{"name":"$it"}""" }}]}""").asJsonObject
+    private fun state(vararg nodes: String) = JsonParser.parseString("""{"nodes":[${nodes.joinToString(",")}]}""").asJsonObject
 
     /** A proxy with lobby (port 25566, wildcard bind) and "Survival World" (10.0.0.5:25567) linked, and velocity.toml entries. */
     private val network = state(
         node(proxyId, "proxy", """{"host":"0.0.0.0","port":25577}"""),
         node(lobbyId, "lobby", """{"port":25566}"""),
         node(smpId, "Survival World", """{"host":"10.0.0.5","port":25567}"""),
-        pending = listOf("waiting"),
     )
     private val velocityToml = listOf(
         ProxyBackend("lobby", "127.0.0.1:25566"),
         ProxyBackend("survival", "10.0.0.5:25567"),
         ProxyBackend("minigames", "127.0.0.1:25568"),
-        ProxyBackend("waiting", "127.0.0.1:25569"),
     )
 
     private class FakeSource(
@@ -70,9 +67,9 @@ class NetworkTargetsTest {
     @Test fun `completion lists linked servers then unlinked velocity entries`() {
         val output = ServerTargets.suggestions("pp install LuckPerms --servers ", proxy())
         assertEquals(listOf("proxy", proxyId, "lobby", lobbyId, "Survival World", smpId, "minigames"), output)
-        // Same list for --server; the velocity name of a linked node and a name waiting to link are not repeated.
+        // Same list for --server; the velocity name of a linked node is not repeated.
         assertEquals(output, ServerTargets.suggestions("pp list --server ", proxy()))
-        assertFalse(output.contains("survival") || output.contains("waiting"))
+        assertFalse(output.contains("survival"))
     }
 
     @Test fun `--servers continues after a comma without repeating chosen names`() {
@@ -91,7 +88,7 @@ class NetworkTargetsTest {
         assertEquals(listOf("(link this proxy first: /ppv link)"), ServerTargets.suggestions("pp install X --servers ", unlinked))
         assertEquals(listOf("(link this server first: /pp link)"), ServerTargets.suggestions("pp install X --server ", FakeSource(nodeId = null, role = null, commandName = "pp")))
         val notLinked = assertFailsWith<IllegalStateException> { ServerTargets.resolve("lobby", unlinked) }
-        assertEquals("This proxy isn't linked. In the dashboard, choose Add server to get a code, then run /ppv link <code> in this console.", notLinked.message)
+        assertEquals("This proxy isn't linked. Run /ppv link in this console.", notLinked.message)
 
         val server = FakeSource(role = "node", commandName = "pp", state = network)
         assertEquals(listOf("(only a linked proxy can target servers)"), ServerTargets.suggestions("pp list --server ", server))
@@ -109,14 +106,9 @@ class NetworkTargetsTest {
 
     @Test fun `resolve refuses an unlinked velocity entry`() {
         val failure = assertFailsWith<UnlinkedBackendException> { ServerTargets.resolve("lobby,minigames", proxy()) }
-        assertEquals("minigames is in your Velocity config but isn't linked. Add it in the dashboard, then run the link command in that server's console.", failure.message)
-        fun clicks(component: net.kyori.adventure.text.Component): List<String> =
-            listOfNotNull(component.clickEvent()?.value()) + component.children().flatMap(::clicks)
-        assertEquals(listOf("https://pluginportal.link/dashboard"), clicks(ServerTargets.unlinkedMessage(failure)))
+        assertEquals("minigames is in your Velocity config but isn't linked. Run /pp link in that server's console.", failure.message)
         assertEquals("Server 'nowhere' was not found. Use /pp servers.",
             assertFailsWith<IllegalArgumentException> { ServerTargets.resolve("nowhere", proxy()) }.message)
-        assertEquals("Server 'waiting' was not found. Use /pp servers.",
-            assertFailsWith<IllegalArgumentException> { ServerTargets.resolve("waiting", proxy()) }.message)
     }
 
     @Test fun `a revoked node is unlinked again`() {

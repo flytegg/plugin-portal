@@ -208,17 +208,18 @@ val helpTopics: List<CommandHelp> = listOf(
         permission = "pluginportal.network",
     ),
     CommandHelp(
-        "link", "Link status or link this server", "Show link status, or link this server.",
+        "link", "Link this server", "Link this server, or show its link status.",
         options = listOf(
-            HelpOption("<code>", text = "Link with a dashboard code", note = "Get a code from Add server in the dashboard."),
-            HelpOption("confirm", text = "Approve the pending link", note = "Review the account, network and role first."),
-            HelpOption("cancel", text = "Discard the pending link"),
+            HelpOption("--name", "<name>", "Name it on the network", note = "Defaults to the server folder name."),
+            HelpOption("cancel", text = "Cancel the waiting request"),
         ),
         notes = listOf(
-            "Without arguments, shows account, network, connection, write approval and restart count.",
-            "Link changes are console only. Writes start disabled.",
+            "Prints a website link and a code. Open the link and approve the server.",
+            "Run it again to see the same code. Codes expire after 10 minutes.",
+            "Once linked, shows account, network, connection, write approval and restart count.",
+            "Console only. Writes start disabled.",
         ),
-        example = "link confirm",
+        example = "link --name lobby",
         permission = "pluginportal.network",
     ),
     CommandHelp(

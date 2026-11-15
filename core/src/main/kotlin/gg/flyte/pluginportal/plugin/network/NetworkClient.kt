@@ -29,18 +29,19 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         { Thread(it, "PluginPortal-network-operation").apply { isDaemon = true } })
     private val closed = AtomicBoolean(false)
     private val store = NetworkStateStore(runtime.dataFolder)
-    private val enrollment = NetworkEnrollment({ platform }) { route, body -> request(route, body, authenticated = false) }
+    private val link = NetworkLink({ route, body -> request(route, body, authenticated = false) },
+        { delay, task -> scheduler.schedule(task, delay, TimeUnit.MILLISECONDS) })
     private val executor = NetworkOperationExecutor(runtime, store, { nodeId }, { closed.get() },
         { inventory() }, { id, result -> sendResult(id, result) }, { publishInventory() })
     @Volatile private var identity: JsonObject? = null
     @Volatile private var socket: PortalHttp.TextSocket? = null
-    @Volatile var status: String = "Not enrolled"
+    @Volatile var status: String = "Not linked"
         private set
     @Volatile var lastError: String? = null
         private set
     val connectionState get() = when (status) {
         "Connected" -> "connected"
-        "Connecting", "Enrolled; connecting" -> "connecting"
+        "Connecting", "Linked; connecting" -> "connecting"
         else -> "offline"
     }
     private var retrySeconds = 2L
@@ -54,6 +55,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
     val networkId get() = identity?.get("networkId")?.asString
     val networkName get() = identityLabel("networkName")
     val ownerName get() = identityLabel("ownerName") ?: identityLabel("ownerId")
+    val identityName get() = identityLabel("name")
     private fun identityLabel(key: String) = identity?.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
         ?.asString?.filterNot(Char::isISOControl)?.take(120)?.takeIf { it.isNotBlank() }
     val role get() = identity?.get("role")?.asString
@@ -65,7 +67,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
             identity = store.readIdentity()
             if (identity != null) scheduler.execute { connect() }
         } catch (_: Exception) {
-            status = "Network files could not be loaded; enrollment is disabled until they are repaired"
+            status = "Network files could not be loaded; linking is disabled until they are repaired"
             lastError = status
             runtime.logger.warning(status)
             ready = false
@@ -74,38 +76,66 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         ready = true
     }
 
-    @Synchronized fun reviewEnrollment(code: String): EnrollmentReview {
+    /** A link request waiting for approval on the website, or null. */
+    internal val pendingLink get() = link.current
+
+    /**
+     * Asks the API for a link code, or returns the one already waiting. Blocks on HTTP, so call it off the
+     * server thread. [onOutcome] runs on the network thread once the website approves or denies, or the code expires.
+     */
+    @Synchronized internal fun startLink(name: String?, onOutcome: (NetworkLink.Outcome) -> Unit): NetworkLink.Pending {
         check(ready && !closed.get()) { "Network client is unavailable" }
-        check(identity == null) { "Already enrolled. Revoke the old node in the dashboard and run unlink first." }
-        return enrollment.review(code)
+        check(identity == null) { "Already linked. Run unlink first, then revoke the old server in the dashboard." }
+        val body = jsonObject(
+            "name" to (name?.filterNot(Char::isISOControl)?.trim()?.take(80)?.takeIf { it.isNotEmpty() } ?: defaultName()),
+            "platform" to platform,
+            // A proxy has no Minecraft version; it reports its own.
+            "minecraftVersion" to runtime.server.minecraftVersion.ifBlank { runtime.server.version }.take(120).ifBlank { "unknown" },
+            "pluginVersion" to runtime.description.version.take(120).ifBlank { "unknown" },
+        )
+        return link.start(body) { outcome ->
+            val result = if (outcome is NetworkLink.Outcome.Approved) try { completeLink(outcome.identity); outcome }
+                catch (_: Exception) { NetworkLink.Outcome.Failed("The link response was invalid") }
+                else outcome
+            onOutcome(result)
+        }
     }
 
-    @Synchronized fun confirmEnrollment() {
+    fun cancelLink() = link.cancel()
+
+    @Synchronized private fun completeLink(response: JsonObject) {
         check(ready && !closed.get() && identity == null) { "Network client is unavailable or already linked" }
-        val response = enrollment.confirm()
         require(Regex("^ppn_[A-Za-z0-9_-]{43}$").matches(response.get("credential").asString))
         require(validId(response.get("nodeId").asString) && validId(response.get("networkId").asString))
+        // Trust follows platform: only a proxy may be a controller.
+        require(response.get("role").asString == if (platform == "velocity") "controller" else "node")
+        val saved = JsonObject()
+        for (key in listOf("networkId", "nodeId", "role", "credential", "name", "networkName", "ownerId", "ownerName"))
+            response.get(key)?.takeIf { it.isJsonPrimitive }?.let { saved.add(key, it) }
         Config.setRemoteWrites(false)
-        store.saveIdentity(response)
-        identity = response
+        store.saveIdentity(saved)
+        identity = saved
         lastError = null
-        status = "Enrolled; connecting"
+        status = "Linked; connecting"
         scheduler.execute { connect() }
     }
 
-    fun cancelEnrollment() = enrollment.cancel()
+    /** The server's folder name, such as "survival" for /srv/survival/plugins/PluginPortal. */
+    private fun defaultName(): String = runtime.dataFolder.absoluteFile.parentFile?.parentFile?.name
+        ?.filterNot(Char::isISOControl)?.trim()?.take(80)?.takeIf { it.isNotEmpty() && it != "." }
+        ?: if (platform == "velocity") "proxy" else "server"
 
     @Synchronized fun leave() {
         // Removing a local credential does not grant permission to revoke a different node.
         generation.incrementAndGet()
         Config.setRemoteWrites(false)
-        enrollment.cancel()
+        link.cancel()
         identity = null
         socket?.close(1000, "Local disconnect")
         socket = null
         store.deleteIdentity()
         lastError = null
-        status = "Not enrolled; revoke the old node in the dashboard"
+        status = "Not linked; revoke the old server in the dashboard"
     }
 
     fun state(): JsonObject {
@@ -141,19 +171,17 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         return request("operations", input)
     }
 
-    private class NetworkRequestException(message: String) : IllegalStateException(message)
-
     private fun request(route: String, data: JsonObject? = null, authenticated: Boolean = true): JsonObject {
         val base = HttpInfo.getApiBaseUrl().trimEnd('/')
         val builder = PortalHttp.request("$base/network/node/$route", Duration.ofSeconds(30))
-        if (authenticated) builder.header("Authorization", "Bearer ${identity?.get("credential")?.asString ?: error("Enroll this node first")}")
+        if (authenticated) builder.header("Authorization", "Bearer ${identity?.get("credential")?.asString ?: error("Link this server first")}")
         if (data != null || route == "connect") builder.postJson(data?.toString() ?: "{}")
         val response = try { PortalHttp.send(builder.build(), transport, maxBodyBytes = 2 * 1024 * 1024L) }
             catch (_: PortalHttp.ResponseTooLargeException) { error("Network response too large") }
-        if (!response.isSuccessful) throw NetworkRequestException(when (response.code) {
-            401 -> "Node credential or enrollment code is invalid, expired, or revoked"
+        if (!response.isSuccessful) throw NetworkLink.RequestException(response.code, when (response.code) {
+            401 -> "Server credential is invalid or revoked"
             403 -> "This action requires current account access, a controller role, and console write approval on each target"
-            400 -> "Review the enrollment again, or check the plugin and target servers"
+            400 -> "The network service rejected the request; check the plugin version and target servers"
             429 -> "Network service rate or capacity limit reached"
             else -> "Network service request failed (${response.code}); try again later"
         })
@@ -208,7 +236,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
             scheduler.schedule({ if (current == generation.get()) connect() }, maxOf(1, expiresAt - System.currentTimeMillis() - 60_000), TimeUnit.MILLISECONDS)
             scheduler.schedule({ if (current == generation.get()) heartbeat(current) }, 30, TimeUnit.SECONDS)
         } catch (failure: Exception) {
-            reconnect(current, if (failure is NetworkRequestException) failure.message!! else "Could not connect to the network service; retrying")
+            reconnect(current, if (failure is NetworkLink.RequestException) failure.message!! else "Could not connect to the network service; retrying")
         }
     }
     private fun heartbeat(current: Long) {
@@ -220,7 +248,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
     private fun reconnect(current: Long, error: String) {
         if (closed.get() || !generation.compareAndSet(current, current + 1)) return
         lastError = error
-        status = "Disconnected; retrying enrollment authorization"
+        status = "Disconnected; retrying"
         // Fence duplicate failure/close callbacks so each session schedules one retry.
         val retryGeneration = current + 1
         val delay = retrySeconds + java.util.concurrent.ThreadLocalRandom.current().nextLong(0, 3)

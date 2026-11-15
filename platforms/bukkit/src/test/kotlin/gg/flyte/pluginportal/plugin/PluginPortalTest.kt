@@ -128,11 +128,12 @@ class PluginPortalTest {
     fun `short server commands provide status and require explicit refresh targets`() {
         val plain = PlainTextComponentSerializer.plainText()
         for (alias in listOf("pp", "pluginportal", "ppm")) {
-            assertTrue(server.dispatchCommand(server.consoleSender, "$alias link"))
-            val status = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
-            assertTrue(status.contains("Not linked"), status)
-            assertTrue(status.contains("Add server"), status)
-            assertTrue(status.contains("/$alias link <code>"), status)
+            assertTrue(server.dispatchCommand(server.consoleSender, "$alias link cancel"))
+            val cancel = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
+            assertTrue(cancel.contains("No link request is waiting."), cancel)
+            assertTrue(server.dispatchCommand(server.consoleSender, "$alias link confirm"))
+            val usage = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
+            assertTrue(usage.contains("/$alias link --name <name>"), usage)
             assertTrue(server.dispatchCommand(server.consoleSender, "$alias refresh"))
             val refresh = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
             assertTrue(refresh.contains("/$alias refresh --servers"), refresh)
@@ -165,7 +166,7 @@ class PluginPortalTest {
             PluginPortalBase.lamp.dispatch(actor, "pp help 3")
             val message = messages.single()
             val plain = PlainTextComponentSerializer.plainText()
-            assertTrue(plain.serialize(message).contains("\n/$alias link  Link status"), plain.serialize(message))
+            assertTrue(plain.serialize(message).contains("\n/$alias link  Link this server"), plain.serialize(message))
             fun inspect(component: Component) {
                 component.clickEvent()?.let {
                     if (it.action() == net.kyori.adventure.text.event.ClickEvent.Action.RUN_COMMAND ||
@@ -292,8 +293,7 @@ class PluginPortalTest {
         val state = com.google.gson.JsonParser.parseString("""{"nodes":[
             {"id":"00000000-0000-4000-8000-000000000001","name":"proxy","revoked":false},
             {"id":"00000000-0000-4000-8000-000000000002","name":"lobby","revoked":false,"inventory":{"listen":{"port":25566}}},
-            {"id":"00000000-0000-4000-8000-000000000003","name":"Survival World","revoked":false,"inventory":{"listen":{"port":25567}}}],
-            "enrollments":[]}""").asJsonObject
+            {"id":"00000000-0000-4000-8000-000000000003","name":"Survival World","revoked":false,"inventory":{"listen":{"port":25567}}}]}""").asJsonObject
         val targets = gg.flyte.pluginportal.plugin.network.ServerTargets
         val live = targets.targets
         targets.targets = object : gg.flyte.pluginportal.plugin.network.TargetSource {
@@ -324,8 +324,7 @@ class PluginPortalTest {
             var message: Component? = null
             repeat(50) { if (message == null) message = server.consoleSender.nextComponentMessage() ?: run { Thread.sleep(100); null } }
             val reply = PlainTextComponentSerializer.plainText().serialize(requireNotNull(message))
-            assertTrue(reply.contains("minigames is in your Velocity config but isn't linked. Add it in the dashboard, then run the link command in that server's console."), reply)
-            assertTrue(reply.contains("Dashboard  https://pluginportal.link/dashboard"), reply)
+            assertTrue(reply.contains("minigames is in your Velocity config but isn't linked. Run /pp link in that server's console."), reply)
         } finally {
             targets.targets = live
         }

@@ -77,7 +77,6 @@ internal object BackendMatch {
 /** Linked nodes plus this proxy's velocity.toml entries, for choosing `--server` targets. */
 internal class NetworkTargets(state: JsonObject, selfId: String?, backends: List<ProxyBackend>) {
     val nodes: List<JsonObject> = state.getAsJsonArray("nodes")?.map { it.asJsonObject }?.filter { it.get("revoked")?.asBoolean != true }.orEmpty()
-    private val pending = state.getAsJsonArray("enrollments")?.mapNotNull { it.asJsonObject.get("name")?.asString }.orEmpty()
     private val matched = BackendMatch.match(backends, nodes.filter { it.id != selfId })
 
     /** velocity.toml names for linked nodes that the network knows by another name. */
@@ -85,9 +84,9 @@ internal class NetworkTargets(state: JsonObject, selfId: String?, backends: List
         node?.takeIf { !it.name.equals(backend.name, ignoreCase = true) }?.let { backend.name.lowercase() to it }
     }.toMap()
 
-    /** velocity.toml entries with no linked node; a name already linked or waiting to link is not repeated. */
+    /** velocity.toml entries with no linked node; a name already linked is not repeated. */
     val unlinked: List<String> = matched.filter { it.second == null }.map { it.first.name }
-        .filter { name -> nodes.none { it.name.equals(name, true) } && pending.none { it.equals(name, true) } }
+        .filter { name -> nodes.none { it.name.equals(name, true) } }
         .distinctBy { it.lowercase() }
 
     fun completionNames(): List<String> = (nodes.flatMap { listOf(it.name, it.id) } + unlinked).distinct()
@@ -111,4 +110,4 @@ internal class NetworkTargets(state: JsonObject, selfId: String?, backends: List
 
 /** The proxy lists this server in velocity.toml, but the server never linked itself. */
 class UnlinkedBackendException(val name: String) : IllegalArgumentException(
-    "$name is in your Velocity config but isn't linked. Add it in the dashboard, then run the link command in that server's console.")
+    "$name is in your Velocity config but isn't linked. Run /pp link in that server's console.")

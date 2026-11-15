@@ -12,10 +12,8 @@ import revxrsal.commands.annotation.*
 class ServerCommands {
     @Subcommand("link")
     @CommandPermission("pluginportal.network")
-    fun link(actor: PortalCommandActor, @Optional @Named("code") code: String? = null) {
-        if (code == null) NetworkMessages().showLinkStatus(actor)
-        else NetworkMessages().reviewLink(actor, code)
-    }
+    fun link(actor: PortalCommandActor, @Optional @Suggest("cancel") @Named("action") action: String? = null,
+             @Optional @Flag("name") name: String? = null) = NetworkMessages().link(actor, action, name)
 
     @Subcommand("unlink")
     @CommandPermission("pluginportal.network")
