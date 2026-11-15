@@ -108,15 +108,17 @@ Updates follow the same rule: a plugin on a release stays on releases, and a bet
 Plugin Portal never installs a build for another server type or another Minecraft version on its own.
 If no build qualifies, the message gives the reason and the command for the alternative.
 After an install, Plugin Portal reads the new JAR's `plugin.yml`, `paper-plugin.yml`, or `velocity-plugin.json`.
-For each required dependency that is not on the server, it shows one line, for example `WorldGuard needs WorldEdit. Install it: /pp install WorldEdit`.
+For each required dependency that is not on the server, it shows one line.
+If the marketplace lists the dependency's project, the line gives the exact install, for example `Multiverse-Portals needs Multiverse-Core. Install it: /pp install Multiverse-Core --from modrinth`.
+Otherwise it gives a search, for example `WorldGuard needs WorldEdit. Find it: /pp search WorldEdit`.
 It never installs dependencies on its own and ignores optional ones.
-Click the command to fill it in. The console shows it as text.
+Click the command to fill it in. The console shows it as text, with the project ID and `--byId` for an exact install.
 
 | Reason | Alternative |
 | --- | --- |
 | `--channel release` was given, but only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> --from modrinth --channel beta --byId`. |
 | Only a build for another server type is compatible, such as a Paper-only build on Spigot. | Add `--ignoreServerType`. The build may not load. |
-| The builds support only other Minecraft versions. The message lists them. | Click **Install anyway**, or add `--ignoreMinecraftVersion`. Plugin Portal installs the newest build for this server type and warns if it lists other Minecraft versions. |
+| The builds support only other Minecraft versions. The message lists them. | Add `--ignoreMinecraftVersion`. The message shows the command. Plugin Portal installs the newest build for this server type and warns if it lists other Minecraft versions. |
 
 `--ignoreServerType` accepts builds for other Bukkit-family servers: Paper, Purpur, Pufferfish, Folia, Spigot, and Bukkit.
 It never accepts proxy or modded builds, and does nothing on Velocity.
@@ -379,6 +381,8 @@ Remote `list` supports `--page`, `--full`, `--untracked`, `--all`, and `--detail
 Remote commands do not support `--outdated`, `--external`, `install --ignoreServerType`, `update --refresh`, or `update --ignoreOutdated`.
 Remote installs and updates support `--ignoreMinecraftVersion`, with or without `--version`.
 Remote results give the same reasons. For a build for another server type, run the install in that server's console.
+After a remote install or update, the result also gives the Minecraft version warning, the prerelease notice, and one line for each missing dependency.
+A missing dependency shows the marketplace and project ID when the marketplace lists it, for example `Multiverse-Portals needs Multiverse-Core. Install 3wmN97b8 from Modrinth.` Otherwise it says to search.
 Exact versions and release channels use the same install/update arguments as local commands.
 
 The dashboard starts in read-only mode. It shows each linked server's status and plugin inventory.

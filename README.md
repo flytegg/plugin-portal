@@ -27,8 +27,10 @@ See [external sources](docs/adapters.md) for GitHub Releases and GeyserMC config
 
 Plugin Portal installs the newest release that has a build for the server software and Minecraft version.
 Without a channel, it prefers release builds. If no release is compatible, it installs the newest compatible beta (or alpha) and says so. Folia only gets builds marked for Folia.
-If nothing qualifies, it explains why and shows the command for the alternative: another channel, `--ignoreServerType`, or `--ignoreMinecraftVersion` (**Install anyway** in chat).
+If nothing qualifies, it explains why and shows the command for the alternative: another channel, `--ignoreServerType`, or `--ignoreMinecraftVersion`.
 It never makes that choice for you.
+`--ignoreMinecraftVersion` works without `--version`: it installs the newest build for the server type and warns if that build lists other Minecraft versions.
+After an install, Plugin Portal lists each missing required dependency with its install command, or a search when the marketplace does not name the project.
 You can select a release channel or an exact compatible version.
 Bulk updates exclude exact versions until you remove the exclusion with `/pp blacklist`.
 To skip a plugin in every bulk update, add its name to `UpdateAll.Exclude` in `config.yml`.
