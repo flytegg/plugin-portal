@@ -28,6 +28,24 @@ class ArtifactSafetyTest {
         backend.requireCompatibleJar(listOf(ServerType.PAPER))
         proxy.requireCompatibleJar(listOf(ServerType.VELOCITY))
     }
+    @Test fun `folia accepts only jars marked folia-supported`() {
+        fun backend(name: String, descriptor: String, extra: String) = File(root, name).also { file ->
+            JarOutputStream(file.outputStream()).use {
+                it.putNextEntry(JarEntry(descriptor))
+                it.write("name: Fixture\nversion: '1'\nmain: test.Plugin\n$extra".toByteArray())
+                it.closeEntry()
+            }
+        }
+        val unmarked = backend("unmarked.jar", "plugin.yml", "")
+        val marked = backend("marked.jar", "plugin.yml", "folia-supported: true\n")
+        val paperPlugin = backend("paper-plugin.jar", "paper-plugin.yml", "folia-supported: true\n")
+        val failure = assertFailsWith<IllegalArgumentException> { unmarked.requireCompatibleJar(listOf(ServerType.FOLIA)) }
+        assertTrue(failure.message!!.contains("not marked as supporting Folia"))
+        marked.requireCompatibleJar(listOf(ServerType.FOLIA))
+        paperPlugin.requireCompatibleJar(listOf(ServerType.FOLIA))
+        unmarked.requireCompatibleJar(listOf(ServerType.PAPER))
+        assertFailsWith<IllegalArgumentException> { paperPlugin.requireCompatibleJar(listOf(ServerType.SPIGOT, ServerType.BUKKIT)) }
+    }
     @Test fun `graceful proxy stop replaces by identity with a recoverable backup`() {
         val installed = jar(File(root, "plugins/old-name.jar"), true)
         val old = installed.readBytes()

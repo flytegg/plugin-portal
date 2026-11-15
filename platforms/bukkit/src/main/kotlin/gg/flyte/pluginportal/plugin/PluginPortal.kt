@@ -7,6 +7,7 @@ import gg.flyte.pluginportal.common.commands.lamp.CommandSenderAudience
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import gg.flyte.pluginportal.common.runtime.*
 import gg.flyte.pluginportal.common.types.enums.ServerType
+import gg.flyte.pluginportal.common.util.bukkitServerTypePreference
 import org.bstats.bukkit.Metrics
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
@@ -80,10 +81,6 @@ private class BukkitRuntime(private val plugin: PluginPortal, override val jarFi
             "spigot" in descriptor -> ServerType.SPIGOT
             else -> ServerType.BUKKIT
         }
-        when (platform) {
-            ServerType.BUKKIT -> listOf(platform)
-            ServerType.SPIGOT -> listOf(platform, ServerType.BUKKIT)
-            else -> listOf(platform, ServerType.PAPER, ServerType.SPIGOT, ServerType.BUKKIT).distinct()
-        }
+        bukkitServerTypePreference(platform)
     }
 }

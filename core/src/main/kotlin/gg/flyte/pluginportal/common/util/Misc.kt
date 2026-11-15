@@ -3,6 +3,8 @@ package gg.flyte.pluginportal.common.util
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.types.enums.ServerPlatform
+import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.types.Plugin
 import org.yaml.snakeyaml.Yaml
 import java.io.File
@@ -35,14 +37,17 @@ fun File.getPluginYML(): Map<String, Any>? = runCatching {
     }
 }.getOrNull()
 
-fun File.requireCompatibleJar(serverTypes: List<gg.flyte.pluginportal.common.types.enums.ServerType>) {
+fun File.requireCompatibleJar(serverTypes: List<ServerType>) {
     JarFile(this).use { jar ->
-        val velocity = gg.flyte.pluginportal.common.types.enums.ServerType.VELOCITY in serverTypes
+        val velocity = ServerType.VELOCITY in serverTypes
+        val folia = serverTypes.firstOrNull() == ServerType.FOLIA
         val compatible = if (velocity) jar.getJarEntry("velocity-plugin.json") != null
         else jar.getJarEntry("plugin.yml") != null ||
-            (serverTypes.any { it.platform == gg.flyte.pluginportal.common.types.enums.ServerPlatform.PAPER } && jar.getJarEntry("paper-plugin.yml") != null)
+            ((folia || serverTypes.any { it.platform == ServerPlatform.PAPER }) && jar.getJarEntry("paper-plugin.yml") != null)
         require(compatible) { "Downloaded JAR is incompatible with ${serverTypes.first()}" }
-        require(getPluginYML()?.get("version") != null) { "Downloaded JAR has no valid plugin descriptor" }
+        val descriptor = getPluginYML()
+        require(descriptor?.get("version") != null) { "Downloaded JAR has no valid plugin descriptor" }
+        require(!folia || descriptor?.get("folia-supported") == true) { "Downloaded JAR is not marked as supporting Folia, so Folia would not load it" }
     }
 }
 /** @return true if the plugin.yml name is a Plugin Portal artifact. */

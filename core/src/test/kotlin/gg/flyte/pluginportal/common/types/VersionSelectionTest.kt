@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.common.types
 
 import gg.flyte.pluginportal.common.types.enums.ServerType
+import gg.flyte.pluginportal.common.util.bukkitServerTypePreference
 import java.time.Instant
 import java.util.Date
 import kotlin.test.Test
@@ -191,15 +192,15 @@ class VersionSelectionTest {
     }
 
     @Test
-    fun `keeps paper fallback ahead of bukkit fallback on folia`() {
+    fun `folia installs only folia builds`() {
+        val folia = bukkitServerTypePreference(ServerType.FOLIA)
         val versions = listOf(
-            version("1.1.0-bukkit", "2026-06-02T00:00:00Z", ServerType.BUKKIT),
-            version("1.0.0-paper", "2026-06-01T00:00:00Z", ServerType.PAPER),
+            version("1.2.0-paper", "2026-06-03T00:00:00Z", ServerType.PAPER, ServerType.SPIGOT, ServerType.BUKKIT),
+            version("1.1.0-folia", "2026-06-02T00:00:00Z", ServerType.FOLIA),
         )
 
-        val selected = versions.newestCompatibleVersion("release", listOf(ServerType.FOLIA, ServerType.PAPER, ServerType.SPIGOT, ServerType.BUKKIT))
-
-        assertEquals("1.0.0-paper", selected?.versionNumber)
+        assertEquals("1.1.0-folia", versions.newestCompatibleVersion(null, folia)?.versionNumber)
+        assertNull(versions.take(1).newestCompatibleVersion(null, folia))
     }
 
     @Test

@@ -9,3 +9,12 @@ fun currentServerTypePreference(): List<ServerType> =
 fun currentMinecraftVersion(): String? = runCatching {
     Regex("""\b\d+\.\d+(?:\.\d+)?\b""").find(PluginPortalBase.plugin.server.minecraftVersion)?.value
 }.getOrNull()
+
+/** Server types whose builds a Bukkit-family server can load, most specific first. */
+fun bukkitServerTypePreference(detected: ServerType): List<ServerType> = when (detected) {
+    // Folia refuses plugins that are not marked folia-supported, so Paper builds are not a fallback.
+    ServerType.FOLIA -> listOf(detected)
+    ServerType.BUKKIT -> listOf(detected)
+    ServerType.SPIGOT -> listOf(detected, ServerType.BUKKIT)
+    else -> listOf(detected, ServerType.PAPER, ServerType.SPIGOT, ServerType.BUKKIT).distinct()
+}
