@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.velocity
 
 import com.google.inject.Inject
+import com.velocitypowered.api.command.CommandManager
 import com.velocitypowered.api.command.CommandSource
 import com.velocitypowered.api.command.SimpleCommand
 import com.velocitypowered.api.event.Subscribe
@@ -33,43 +34,50 @@ class VelocityPluginPortal @Inject constructor(
     @Subscribe
     fun initialize(event: ProxyInitializeEvent) {
         PortalApplication.start(VelocityRuntime(proxy, dataDirectory.toFile()))
-        proxy.commandManager.register(proxy.commandManager.metaBuilder("ppv").aliases("pluginportalvelocity").plugin(this).build(), object : SimpleCommand {
-            override fun hasPermission(invocation: SimpleCommand.Invocation) = allows(invocation.source(), "pluginportal.view")
-            override fun execute(invocation: SimpleCommand.Invocation) {
-                PluginPortalBase.lamp.dispatch(actor(invocation), "pp " + invocation.arguments().joinToString(" "))
-            }
-            override fun suggest(invocation: SimpleCommand.Invocation): List<String> =
-                ServerTargets.complete(actor(invocation), "pp " + invocation.arguments().joinToString(" "))
-            override fun suggestAsync(invocation: SimpleCommand.Invocation): CompletableFuture<List<String>> =
-                CompletableFuture.supplyAsync({ suggest(invocation) }, PortalApplication.runtime.executor)
-        })
-
-    }
-
-    private fun allows(source: CommandSource, permission: String) =
-        source !is Player || source.hasPermission(permission) || source.hasPermission("pluginportal.admin")
-
-    private fun actor(invocation: SimpleCommand.Invocation): PortalCommandActor {
-        val source = invocation.source()
-        val player = source as? Player
-        val name = player?.username ?: "CONSOLE"
-        val id = player?.uniqueId ?: UUID(0, 0)
-        val audience = object : Audience {
-            override fun pointers() = Pointers.builder().withStatic(Identity.NAME, name).apply {
-                if (player != null) withStatic(Identity.UUID, id)
-            }.build()
-            // Only sendMessage(Component) exists in both Adventure 4 and 5.
-            override fun sendMessage(message: Component) = source.sendMessage(message)
-        }
-        val alias = invocation.alias()
-        return PortalCommandActor(CommandAliasAudience(audience, alias), name, id, player == null) { permission ->
-            allows(source, permission)
-        }
+        registerPpv(proxy.commandManager, this)
     }
 
     @Subscribe fun shutdown(event: ProxyShutdownEvent) = PortalApplication.stop()
 }
 
+/** `ppv <args>` runs the shared `pp <args>` command tree as the console or the player who typed it. */
+internal fun registerPpv(
+    commands: CommandManager,
+    plugin: Any,
+    dispatch: (PortalCommandActor, String) -> Unit = { actor, command -> PluginPortalBase.lamp.dispatch(actor, command) },
+) {
+    commands.register(commands.metaBuilder("ppv").aliases("pluginportalvelocity").plugin(plugin).build(), object : SimpleCommand {
+        override fun hasPermission(invocation: SimpleCommand.Invocation) = allows(invocation.source(), "pluginportal.view")
+        override fun execute(invocation: SimpleCommand.Invocation) {
+            dispatch(actor(invocation), "pp " + invocation.arguments().joinToString(" "))
+        }
+        override fun suggest(invocation: SimpleCommand.Invocation): List<String> =
+            ServerTargets.complete(actor(invocation), "pp " + invocation.arguments().joinToString(" "))
+        override fun suggestAsync(invocation: SimpleCommand.Invocation): CompletableFuture<List<String>> =
+            CompletableFuture.supplyAsync({ suggest(invocation) }, PortalApplication.runtime.executor)
+    })
+}
+
+private fun allows(source: CommandSource, permission: String) =
+    source !is Player || source.hasPermission(permission) || source.hasPermission("pluginportal.admin")
+
+private fun actor(invocation: SimpleCommand.Invocation): PortalCommandActor {
+    val source = invocation.source()
+    val player = source as? Player
+    val name = player?.username ?: "CONSOLE"
+    val id = player?.uniqueId ?: UUID(0, 0)
+    val audience = object : Audience {
+        override fun pointers() = Pointers.builder().withStatic(Identity.NAME, name).apply {
+            if (player != null) withStatic(Identity.UUID, id)
+        }.build()
+        // Only sendMessage(Component) exists in both Adventure 4 and 5.
+        override fun sendMessage(message: Component) = source.sendMessage(message)
+    }
+    val alias = invocation.alias()
+    return PortalCommandActor(CommandAliasAudience(audience, alias), name, id, player == null) { permission ->
+        allows(source, permission)
+    }
+}
 /** A velocity.toml server as the shared backend matcher reads it: "host:port", or "[ipv6]:port". */
 internal fun proxyBackend(name: String, address: java.net.InetSocketAddress): ProxyBackend {
     val host = address.hostString.let { if (':' in it) "[$it]" else it }
