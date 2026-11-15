@@ -9,7 +9,18 @@ plugins {
 dependencies {
     implementation(project(":platforms:bukkit"))
     implementation(project(":platforms:velocity"))
+
+    // Provided at runtime by the server, proxy or plugin.yml libraries. ProGuard reads them, never bundles them.
+    proguardLibraries(libs.spigot.api)
+    proguardLibraries(libs.velocity.api)
+    proguardLibraries(libs.bundles.adventure)
 }
+
+// The shipped JAR, written by shrinkJar (see pp.shadow-convention).
+val shrinkJar = tasks.named("shrinkJar")
+val universalJar = layout.file(shrinkJar.map { task -> task.outputs.files.filter { it.extension == "jar" }.singleFile })
+
+tasks.runServer { pluginJars.setFrom(universalJar) }
 
 val supportedMinecraftVersions = (property("mcVersions") as String)
     .split(",")
@@ -35,7 +46,7 @@ modrinth {
     versionName.set("PluginPortal ${project.version}")
     versionNumber.set(project.version as String)
     versionType.set(modrinthVersionType)
-    uploadFile.set(tasks.shadowJar)
+    uploadFile.set(universalJar)
     gameVersions.addAll(supportedMinecraftVersions)
     loaders.addAll("bukkit", "folia", "paper", "purpur", "spigot", "velocity")
     changelog.set(marketplaceChangelog)
@@ -52,11 +63,11 @@ hangarPublish {
 
         platforms {
             velocity {
-                jar = tasks.shadowJar.flatMap { it.archiveFile }
+                jar = universalJar
                 platformVersions = listOf("3.4")
             }
             paper {
-                jar = tasks.shadowJar.flatMap { it.archiveFile }
+                jar = universalJar
                 platformVersions = supportedMinecraftVersions
             }
         }
@@ -65,8 +76,8 @@ hangarPublish {
 
 val verifyUniversalJar by tasks.registering {
     group = "verification"
-    dependsOn(tasks.shadowJar)
-    val artifact = tasks.shadowJar.flatMap { it.archiveFile }
+    dependsOn(shrinkJar)
+    val artifact = universalJar
     inputs.file(artifact)
     doLast {
         JarFile(artifact.get().asFile).use { jar ->
@@ -92,11 +103,12 @@ val adventureVersions = listOf("4.11.0", "4.26.1", "5.1.1", "5.2.0")
 val verifyAdventureAbi by tasks.registering(Exec::class) {
     group = "verification"
     description = "Fails if the JAR uses Adventure members missing from a supported server's Adventure."
-    dependsOn(tasks.shadowJar)
-    val artifact = tasks.shadowJar.flatMap { it.archiveFile }
+    dependsOn(shrinkJar)
+    val artifact = universalJar
     inputs.file(artifact)
     workingDir(rootProject.projectDir)
     doFirst { commandLine(listOf("python3", "scripts/check-adventure-abi.py", artifact.get().asFile.path) + adventureVersions) }
 }
 
 tasks.check { dependsOn(verifyUniversalJar, verifyAdventureAbi) }
+tasks.matching { it.name == "modrinth" || it.name.startsWith("publish") && it.name.endsWith("Hangar") }.configureEach { dependsOn(shrinkJar) }

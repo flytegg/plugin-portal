@@ -7,11 +7,15 @@ shadow = "8.3.0"
 spigot = "1.21.3-R0.1-SNAPSHOT"
 lamp = "4.0.0-rc.17"
 adventure = "4.26.1"
+# 7.8+ is built with Kotlin 2.2, which Gradle 8.14's kotlin-dsl cannot read.
+proguard = "7.7.0"
 
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 shadow-gradle-plugin = { module = "com.gradleup.shadow:shadow-gradle-plugin", version.ref = "shadow"}
+proguard-gradle = { module = "com.guardsquare:proguard-gradle", version.ref = "proguard" }
 spigot-api = { module = "org.spigotmc:spigot-api", version.ref = "spigot" }
+velocity-api = { module = "com.velocitypowered:velocity-api", version = "3.4.0-SNAPSHOT" }
 
 lamp-common = { module = "io.github.revxrsal:lamp.common", version.ref = "lamp" }
 lamp-bukkit = { module = "io.github.revxrsal:lamp.bukkit", version.ref = "lamp" }

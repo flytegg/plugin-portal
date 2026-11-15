@@ -11,5 +11,6 @@ repositories {
 dependencies {
     implementation(libs.kotlin.gradle.plugin)
     implementation(libs.shadow.gradle.plugin)
+    implementation(libs.proguard.gradle)
     implementation("xyz.jpenilla.run-paper:xyz.jpenilla.run-paper.gradle.plugin:3.0.2")
 }

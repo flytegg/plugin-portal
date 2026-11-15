@@ -122,6 +122,9 @@ This runs the released JAR first, installs ViaVersion, replaces only Plugin Port
 and checks the saved installation after restart.
 
 The built plugin JAR is written to `out/PluginPortal-<version>.jar`.
+ProGuard removes unused library classes from it (`:distribution:shrinkJar`, run by
+`shadowJar`). It does not rename or change our own code. If a library loads a class by
+reflection, add a keep rule to `distribution/proguard-rules.pro`.
 
 ## Full network integration
 
