@@ -133,13 +133,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     private fun pluginJar(name: String, version: String): ByteArray = ByteArrayOutputStream().also { bytes ->
         JarOutputStream(bytes).use { jar ->
             jar.putNextEntry(JarEntry("plugin.yml").apply { time = 0 }) // same bytes on every request
-            val depend = JAR_DEPENDENCIES[name]?.joinToString(prefix = "depend: [", postfix = "]
-").orEmpty()
-            jar.write("name: $name
-version: $version
-main: gallery.$name
-api-version: '1.21'
-$depend".toByteArray())
+            val depend = JAR_DEPENDENCIES[name]?.joinToString(prefix = "depend: [", postfix = "]\n").orEmpty()
+            jar.write("name: $name\nversion: $version\nmain: gallery.$name\napi-version: '1.21'\n$depend".toByteArray())
             jar.closeEntry()
         }
     }.toByteArray()
