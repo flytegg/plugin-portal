@@ -73,15 +73,20 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         if (updatesAnnounced) return
         updatesAnnounced = true
         pluginUpdateNotice(pluginUpdateCount, "/${pp.commandName}", PluginPortalBase.info.hasPremiumEntitlement())
-            ?.let { pp.logger.info(it.first) }
+            ?.let { pp.logger.info(it.text) }
     }
 
-    /** The notice text and the command it suggests, or null when nothing needs an update. */
-    fun pluginUpdateNotice(count: Int, command: String, premium: Boolean): Pair<String, String>? {
+    /** What a tracked-plugin update notice says and suggests. [text] is the full console line. */
+    data class UpdateNotice(val subject: String, val next: String, val label: String, val command: String) {
+        val text get() = "$subject $next"
+    }
+
+    /** The notice, or null when nothing needs an update. */
+    fun pluginUpdateNotice(count: Int, command: String, premium: Boolean): UpdateNotice? {
         if (count <= 0) return null
         val subject = if (count == 1) "1 tracked plugin has an update." else "$count tracked plugins have updates."
-        return if (premium) "$subject Run $command updateAll to install ${if (count == 1) "it" else "them"}." to "$command updateAll"
-        else "$subject Run $command list --outdated to see them, then $command update <name>." to "$command list --outdated"
+        return if (premium) UpdateNotice(subject, "Run $command updateAll to install ${if (count == 1) "it" else "them"}.", "Update all", "$command updateAll")
+        else UpdateNotice(subject, "Run $command list --outdated to see them, then $command update <name>.", "Show updates", "$command list --outdated")
     }
 
     fun getFilteredPlugins(prefix: String, platform: MarketplacePlatform? = null): List<Plugin> = API.getPlugins(prefix, platform = platform)?.toList() ?: listOf()
@@ -147,15 +152,15 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         when {
             nameIsId -> {
                 if (platform == null) {
-                    audience.sendFailure("Specify a platform to check the platformId: $name")
+                    audience.sendFailure("Can't look up ID $name: add --from <marketplace>.")
                 } else {
-                   getOrFetchPluginById(platform, name)?.let { ifSingle(it) } ?: audience.sendFailure("No plugin found")
+                   getOrFetchPluginById(platform, name)?.let { ifSingle(it) } ?: audience.sendFailure("No plugin has ID $name on ${platform.displayName}.")
                 }
             }
 
             else -> {
                 when (val resolution = resolvePluginSearch(name, getFilteredPlugins(name, platform), exact)) {
-                    SearchResolution.NotFound -> audience.sendFailure("No plugins found")
+                    SearchResolution.NotFound -> audience.sendFailure("No plugin matches \"$name\".")
                     is SearchResolution.Exact -> ifSingle(resolution.plugin)
                     is SearchResolution.AmbiguousExact -> ifMore(resolution.plugins)
                     is SearchResolution.Results -> ifMore(resolution.plugins)
@@ -187,32 +192,32 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         targetDirectory: File,
     ): ActionResponse<LocalPlugin> {
         if (!Config.isDownloadPlatformEnabled(platform)) {
-            return ActionResponseString(false, "Downloading from ${platform.name} is disabled in config.yml")
+            return ActionResponseString(false, "downloads from ${platform.displayName} are off in config.yml")
         }
 
-        val platformPlugin = plugin.platform(platform) ?: return ActionResponseString(false, "No platform plugin found")
+        val platformPlugin = plugin.platform(platform) ?: return ActionResponseString(false, "it is not on ${platform.displayName}")
         val serverTypes = currentServerTypePreference()
         val minecraftVersion = currentMinecraftVersion()
         val latestVersion = platformPlugin.newestCompatibleVersionWithFallback(null, serverTypes, minecraftVersion) {
             API.getPluginVersions(platformPlugin.platformWithId)?.toList()
         }
-            ?: return ActionResponseString(false, "No compatible version found for platform ${platform.name}")
+            ?: return ActionResponseString(false, "no compatible version on ${platform.displayName}")
 
         val downloadURL = latestVersion.downloadURL
         if (downloadURL == null && platform != MarketplacePlatform.POLYMART) {
-            return ActionResponseString(false, "No download URL found for platform ${platform.name}")
+            return ActionResponseString(false, "${platform.displayName} has no download link for it")
         }
 
         if (downloadURL != null && !isValidDownload(downloadURL)) {
             val errorMsg = when {
                 downloadURL.contains("/versions") || downloadURL.contains("/releases") ->
-                    "This plugin uses an external download page instead of a direct download. Please download it manually from: $downloadURL"
+                    "it uses an external download page. Download it by hand from $downloadURL"
 
                 downloadURL.contains("github.com") && !downloadURL.contains("/download") ->
-                    "This appears to be a GitHub page, not a direct download link. Please use the releases download URL instead."
+                    "its link is a GitHub page, not a direct download"
 
                 else ->
-                    "Invalid download URL. The URL does not appear to lead to a JAR file: $downloadURL"
+                    "its download link does not lead to a JAR: $downloadURL"
             }
             return ActionResponseString(false, errorMsg)
         }
@@ -231,7 +236,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
             ActionResponseString(true, "Downloaded ${plugin.name} from ${platform.name}.", newPlugin)
         } else {
             PortalLogger.log(audience, PortalLogger.Action.FAILED_INSTALL, targetMessage)
-            ActionResponseString(false, "Direct download failed")
+            ActionResponseString(false, "the download failed")
         }
     }
 

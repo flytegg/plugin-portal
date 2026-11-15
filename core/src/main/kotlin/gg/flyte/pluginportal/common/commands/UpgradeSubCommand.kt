@@ -12,10 +12,7 @@ import gg.flyte.pluginportal.common.types.Version
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
-import net.kyori.adventure.text.event.ClickEvent
-import net.kyori.adventure.text.event.HoverEvent
-import net.kyori.adventure.text.format.NamedTextColor.*
-import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.format.NamedTextColor.AQUA
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.Flag
 import revxrsal.commands.annotation.Optional
@@ -40,7 +37,7 @@ class UpgradeSubCommand {
         val currentChannel = currentVersion.split("-", limit = 2).getOrNull(1) ?: "release"
         val requestedChannel = PluginPortalSelfUpdateManager.normalizeChannel(channel)
 
-        audience.sendInfo("Checking for updates...")
+        audience.sendInfo("Checking for Plugin Portal updates…")
         
         thread {
             try {
@@ -65,21 +62,21 @@ class UpgradeSubCommand {
                 if (canonicalPlugin != null) {
                     val target = PluginPortalSelfUpdateManager.findMarketplaceTarget(requestedChannel)
                     if (target == null) {
-                        return@thread audience.sendFailure("No compatible Plugin Portal version found on channel $requestedChannel.")
+                        return@thread audience.sendFailure("Can't upgrade Plugin Portal: no compatible version in the $requestedChannel channel.")
                     }
-                    return@thread audience.sendSuccess("Plugin Portal is already up to date on channel $requestedChannel!")
+                    return@thread audience.sendInfo("Plugin Portal $currentVersion is up to date in the $requestedChannel channel.")
                 }
 
                 if (requestedChannel != PluginPortalSelfUpdateManager.DEFAULT_CHANNEL) {
-                    return@thread audience.sendFailure("Could not check channel $requestedChannel because the Plugin Portal marketplace entry is unavailable.")
+                    return@thread audience.sendFailure("Can't check the $requestedChannel channel: the Plugin Portal marketplace entry is unavailable.")
                 }
 
                 val updateCheck = API.checkForPPUpdate(currentVersion)
-                    ?: return@thread audience.sendFailure("Failed to check for updates. Please check your internet connection.")
+                    ?: return@thread audience.sendFailure("Can't check for Plugin Portal updates. Check the server's internet connection.")
 
                 val latest = updateCheck.latest
                 if (!updateCheck.updateAvailable || latest == null) {
-                    return@thread audience.sendSuccess("Plugin Portal is already up to date!")
+                    return@thread audience.sendInfo("Plugin Portal $currentVersion is up to date.")
                 }
                 
                 if (confirm) {
@@ -90,7 +87,7 @@ class UpgradeSubCommand {
                 
             } catch (e: Exception) {
                 val reason = e.message ?: e::class.simpleName
-                audience.sendFailure("An error occurred while checking for updates: $reason")
+                audience.sendFailure("Can't check for Plugin Portal updates: $reason.")
                 PluginPortalBase.plugin.logger.warning("Failed to check for Plugin Portal updates: $reason")
             }
         }
@@ -103,116 +100,27 @@ class UpgradeSubCommand {
         requestedChannel: String,
         versions: List<LatestVersion>
     ) {
-        var message = Component.empty()
-        
-        // Header
-        message = message.append(startLine())
-        message = message.append(
-            centerComponentLine(
-                text("Plugin Portal Upgrade", AQUA, TextDecoration.BOLD)
-            )
+        val result = mutableListOf<Component>(
+            title("Plugin Portal upgrade"),
+            line(body("Installed "), value(currentVersion.substringBefore("-")), meta(" ${currentChannel.lowercase()}")),
         )
-        message = message.append(Component.newline())
-        
-        // Current version
-        message = message.append(
-            centerComponentLine(
-                Component.empty()
-                    .append(text("Current Version: ", GRAY))
-                    .append(text(currentVersion.substringBefore("-"), WHITE))
-                    .append(text(" (", DARK_GRAY))
-                    .append(text(currentChannel.uppercase(), getChannelColor(currentChannel)))
-                    .append(text(")", DARK_GRAY))
-            )
-        )
-        message = message.append(Component.newline())
-        
-        // Available updates header
-        message = message.append(
-            centerComponentLine(
-                text("Available Updates:", YELLOW)
-            )
-        )
-        message = message.append(Component.newline())
-        
-        // List each available version
         versions.sortedByDescending { getChannelPriority(it.channel) }.forEach { version ->
-            val versionString = if (!version.channel.equals("release", ignoreCase = true) && !version.channel.equals("stable", ignoreCase = true)) {
-                "${version.version}-${version.channel}"
-            } else {
-                version.version
-            }
-            
-            // Version header with arrow
-            message = message.append(text("  ", DARK_GRAY))
-            message = message.append(text("→ ", GOLD))
-            message = message.append(text(version.version, WHITE))
-            message = message.append(text(" (", DARK_GRAY))
-            message = message.append(text(version.channel.uppercase(), getChannelColor(version.channel)))
-            message = message.append(text(")", DARK_GRAY))
-            message = message.append(Component.newline())
-            
-            // Changelog if available
-            val changelog = version.changelog
-            if (changelog != null) {
-                changelog.split("\n").forEach { line ->
-                    message = message.append(text("    ", DARK_GRAY))
-                    message = message.append(text(line, GRAY))
-                    message = message.append(Component.newline())
-                }
-            }
-            message = message.append(Component.newline())
+            result += line(body("Available "), value(version.version), meta(" ${version.channel.lowercase()}"))
+            version.changelog?.split("\n")?.forEach { result += body("  $it") }
         }
-        
-        // Upgrade button for the latest stable or specified channel
+
         val recommendedVersion = versions.find { it.channel.equals("release", ignoreCase = true) || it.channel.equals("stable", ignoreCase = true) } ?: versions.first()
         val channelSuffix = if (requestedChannel == PluginPortalSelfUpdateManager.DEFAULT_CHANNEL) "" else " --channel $requestedChannel"
         val upgradeCommand = "/pp upgrade --yes$channelSuffix"
-        
-        if (audience.isConsole()) {
-            // For console, show the command to run
-            message = message.append(
-                centerComponentLine(
-                    Component.empty()
-                        .append(text("To upgrade, run: ", GRAY))
-                        .append(text(upgradeCommand, GREEN))
-                )
-            )
-        } else {
-            // For players, show clickable button
-            message = message.append(
-                centerComponentLine(
-                    Component.empty()
-                        .append(text("[", DARK_GRAY))
-                        .append(
-                            text("CLICK TO UPGRADE TO ${recommendedVersion.version}", GREEN, TextDecoration.UNDERLINED)
-                                .clickEvent(ClickEvent.runCommand(upgradeCommand))
-                                .hoverEvent(HoverEvent.showText(text("Run $upgradeCommand", GREEN)))
-                        )
-                        .append(text("]", DARK_GRAY))
-                )
-            )
-        }
-        message = message.append(Component.newline())
-        
-        message = message.append(endLine())
-        
-        audience.sendMessage(message)
+        result += if (audience.isConsole()) line(body("To upgrade, run: "), text(upgradeCommand, AQUA))
+            else action("Upgrade to ${recommendedVersion.version}", "Download Plugin Portal ${recommendedVersion.version}. It loads after a restart.", upgradeCommand, run = true)
+        audience.sendMessage(lines(result))
     }
-    
+
     private fun performMarketplaceUpgrade(audience: Audience, update: AvailableUpdate) {
         val versionString = update.versionString
         
-        audience.sendMessage(
-            Component.empty()
-                .append(startLine())
-                .append(text("[PluginPortal] ", DARK_GRAY))
-                .append(text("Starting upgrade to ", GRAY))
-                .append(text(versionString, AQUA))
-                .append(text("...", GRAY))
-                .append(Component.newline())
-                .append(endLine())
-        )
+        audience.sendMessage(progress("Upgrading Plugin Portal to", versionString))
         
         try {
             val currentVersion = PluginPortalBase.plugin.description.version
@@ -229,7 +137,7 @@ class UpgradeSubCommand {
             sendUpgradeSuccess(audience, versionString)
         } catch (e: Exception) {
             val reason = e.message ?: e::class.simpleName
-            audience.sendFailure("Failed to download update: $reason")
+            audience.sendFailure("Can't download the Plugin Portal update: $reason.")
             PluginPortalBase.plugin.logger.warning("Failed to download Plugin Portal update: $reason")
         }
     }
@@ -241,40 +149,20 @@ class UpgradeSubCommand {
             PluginPortalBase.plugin.logger.info("Downloading Plugin Portal update ${PluginPortalBase.plugin.description.version} -> $versionString")
             val result = API.downloadPluginPortalUpdate(versionString, targetVersion.channel.toLegacyUpdateChannel())
 
-            if (!result) return audience.sendFailure("Failed to download update. See console for more details.")
+            if (!result) return audience.sendFailure("Can't download the Plugin Portal update. The console log has details.")
 
             PluginPortalBase.plugin.logger.info("Successfully downloaded Plugin Portal v$versionString")
             DiscordWebhookNotifier.pluginPortalUpdated(PluginPortalBase.plugin.description.version, versionString, automatic = false)
             sendUpgradeSuccess(audience, versionString)
         } catch (e: Exception) {
             val reason = e.message ?: e::class.simpleName
-            audience.sendFailure("Failed to download update: $reason")
+            audience.sendFailure("Can't download the Plugin Portal update: $reason.")
             PluginPortalBase.plugin.logger.warning("Failed to download Plugin Portal update: $reason")
         }
     }
 
     private fun sendUpgradeSuccess(audience: Audience, versionString: String) {
-        audience.sendMessage(
-            Component.empty()
-                .append(startLine())
-                .append(text("[SUCCESS] ", GREEN))
-                .append(text("Plugin Portal has been upgraded to ", GRAY))
-                .append(text(versionString, AQUA))
-                .append(Component.newline())
-                .append(Component.newline())
-                .append(text("  ", DARK_GRAY))
-                .append(text("Please restart your server to apply the update.", YELLOW))
-                .append(Component.newline())
-                .append(endLine())
-        )
-    }
-    
-    private fun getChannelColor(channel: String) = when(channel) {
-        "stable", "release" -> GREEN
-        "rc" -> GOLD
-        "beta" -> YELLOW
-        "alpha" -> RED
-        else -> GRAY
+        audience.send(Status.SUCCESS, line(body("Downloaded Plugin Portal "), value(versionString), body(".")), restartNote("upgrade"))
     }
     
     private fun getChannelPriority(channel: String) = when(channel) {

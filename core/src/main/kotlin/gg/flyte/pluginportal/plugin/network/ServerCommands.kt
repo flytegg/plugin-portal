@@ -38,14 +38,14 @@ class ServerCommands {
                 @Optional @Flag("server") @SuggestWith(ServerTargetSuggestionProvider::class) server: String? = null,
                 @Optional @Flag(value = "servers", shorthand = 'S') @SuggestWith(ServerTargetSuggestionProvider::class) servers: String? = null) {
         if (!ServerTargets.requested(actor, server, servers) { ServerTargets.refresh(actor, it) }) {
-            actor.audience.sendFailure("Choose explicit targets: /pp refresh --servers <name,name>. Use /pp servers to list them.")
+            actor.audience.sendFailure("Can't refresh: name the servers with /pp refresh --servers <name,name>. /pp servers lists them.")
         }
     }
 
     @Subcommand("control", "dashboard")
     @CommandPermission("pluginportal.admin")
     fun dashboard(actor: PortalCommandActor, @Optional @Suggest("enable", "disable", "status") action: String = "status") {
-        if (!actor.isConsole) return actor.audience.sendFailure("Run /pp control $action in this server's console.")
+        if (!actor.isConsole) return actor.audience.sendFailure("Can't change this from chat. Run /pp control $action in this server's console.")
         when (action.lowercase()) {
             "enable", "disable" -> {
                 Config.setRemoteWrites(action.equals("enable", true))
@@ -56,10 +56,10 @@ class ServerCommands {
         }
         // Same words as the dashboard: one approval covers dashboard and proxy changes.
         val allowed = Config.allowsRemoteWrites()
-        actor.audience.sendMessage(Component.empty().append(textPrimary("Plugin changes").bold())
-            .append(Component.newline()).append(textSecondary("Status  ")).append(textPrimary(if (allowed) "Allowed" else "Off"))
-            .append(Component.newline()).append(textDark("Covers changes sent from the dashboard and from a proxy in this network. Local commands are unaffected."))
-            .append(Component.newline()).append(textSecondary(if (allowed) "Turn off  " else "Allow  ")).append(textPrimary(if (allowed) "/pp control disable" else "/pp control enable"))
-            .boxed())
+        actor.audience.sendMessage(lines(
+            line(title("Remote plugin changes"), body(" "), value(if (allowed) "Allowed" else "Off")),
+            body("Covers changes from the dashboard and from a proxy in this network. Local commands are unaffected."),
+            line(body(if (allowed) "Turn off with " else "Allow with "), value(if (allowed) "/pp control disable" else "/pp control enable")),
+        ))
     }
 }

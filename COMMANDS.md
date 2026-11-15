@@ -91,7 +91,7 @@ After an install, update, uninstall, platform change, or self-upgrade, restart t
 Plugin Portal stages Paper updates in its update folder, normally `plugins/update/`.
 It stages Velocity updates in `plugins/pluginportal/pending-updates/`.
 
-`/pp list` marks installs, updates, and removals that require a restart with `Restart to apply`.
+`/pp list` marks installs, updates, and removals that require a restart with `restart pending`. Hover it to see the staged version.
 For updates, it also shows the staged version.
 While the server or proxy still has a removed plugin loaded, the plugin stays in the list.
 `/pp info` reports how many changes apply after a restart.

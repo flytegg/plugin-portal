@@ -20,14 +20,14 @@ object PluginModificationManager {
     @Deprecated("Use Plugin#download instead")
     fun install(audience: Audience, plugin: Plugin, platformFlag: MarketplacePlatform?): ActionResponse<LocalPlugin> {
         if (LocalPluginCache.hasPlugin(plugin)) {
-            return ActionResponseString(false, "Plugin already installed, use the update command instead")
+            return ActionResponseString(false, "it is already installed. Use /pp update instead")
         }
 
         if (plugin.isPluginPortalMarketplaceEntry) {
             return ActionResponseString(false, "Plugin Portal is already installed")
         }
 
-        val platform = platformFlag ?: plugin.bestPlatform ?: return ActionResponseString(false, "We couldn't find a valid platform!")
+        val platform = platformFlag ?: plugin.bestPlatform ?: return ActionResponseString(false, "no enabled marketplace offers it")
 
         // Use the new download adapter system
         val request = DownloadRequest(
@@ -41,7 +41,7 @@ object PluginModificationManager {
         return if (result.success) {
             ActionResponseString(true, "Successfully installed ${plugin.name}", result.localPlugin)
         } else {
-            ActionResponseString(false, result.error ?: "Installation failed")
+            ActionResponseString(false, result.error ?: "the install failed")
         }
     }
     fun uninstall(audience: Audience, localPlugin: LocalPlugin): ActionResponse<Nothing> {
@@ -49,11 +49,11 @@ object PluginModificationManager {
         val targetMessage = "${localPlugin.name} from $targetPlatform with ID ${localPlugin.platformId}"
 
         if (localPlugin.isPluginPortal) {
-            return ActionResponseString(false, "You cannot delete Plugin Portal")
+            return ActionResponseString(false, "Plugin Portal can't uninstall itself")
         }
 
         val files = try { localPlugin.managedFiles() } catch (failure: IllegalArgumentException) {
-            return ActionResponseString(false, failure.message ?: "Could not identify plugin JARs safely")
+            return ActionResponseString(false, failure.message ?: "its JAR could not be identified safely")
         }
 
         PluginPortalBase.plugin.inventory.recordRemoval(localPlugin, files)
@@ -61,7 +61,7 @@ object PluginModificationManager {
         if (files.isEmpty()) {
             LocalPluginCache.remove(localPlugin)
             LocalPluginCache.save()
-            return ActionResponseString(false, "Could not find plugin jar to delete")
+            return ActionResponseString(false, "its JAR is missing, so Plugin Portal stopped tracking it")
         }
 
         val failedDeletes = LocalPluginCache.deletePlugin(localPlugin, files)
@@ -69,7 +69,7 @@ object PluginModificationManager {
             val fileNames = failedDeletes.joinToString(", ") { it.file.name }
             val failures = failedDeletes.joinToString("; ") { "${it.file.path}: ${it.reason}" }
             PortalLogger.warn("Failed to delete plugin jar for $targetMessage: $failures")
-            return ActionResponseString(false, "Could not delete plugin jar: $fileNames. Stop the server and delete it manually.")
+            return ActionResponseString(false, "$fileNames could not be deleted. Stop the server and delete it by hand")
         }
 
         PortalLogger.log(audience, PortalLogger.Action.DELETE, targetMessage)

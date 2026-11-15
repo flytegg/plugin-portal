@@ -1,9 +1,8 @@
 package gg.flyte.pluginportal.common.commands
 
 import gg.flyte.pluginportal.common.chat.Status
-import gg.flyte.pluginportal.common.chat.boxed
+import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.chat.sendFailure
-import gg.flyte.pluginportal.common.chat.status
 import gg.flyte.pluginportal.common.support.SupportDiagnosticsBundle
 import gg.flyte.pluginportal.common.support.SupportDiagnosticsUploader
 import gg.flyte.pluginportal.common.util.async
@@ -19,11 +18,11 @@ class SupportSubCommand {
     @CommandPermission("pluginportal.admin")
     fun supportCommand(audience: Audience, @Named("code") code: String) {
         if (!Regex("""^\d{8}$""").matches(code)) {
-            audience.sendFailure("Support code must be 8 digits.")
+            audience.sendFailure("Can't use support code $code: it must be 8 digits.")
             return
         }
 
-        audience.sendMessage(status(Status.INFO, "Preparing secure support bundle...").boxed())
+        audience.sendInfo("Preparing a support bundle…")
 
         async {
             try {
@@ -31,17 +30,13 @@ class SupportSubCommand {
                 val result = SupportDiagnosticsUploader.upload(code, payload)
 
                 if (result.success) {
-                    audience.sendMessage(
-                        status(
-                            Status.SUCCESS,
-                            "Support bundle uploaded (${result.bundleId ?: "received"}). It expires in 24 hours."
-                        ).boxed()
-                    )
+                    audience.send(Status.SUCCESS, line(body("Uploaded support bundle"),
+                        *listOfNotNull(result.bundleId?.let { value(" $it") }).toTypedArray(), body(".")), body("It expires in 24 hours."))
                 } else {
-                    audience.sendFailure(result.message ?: "Support bundle upload failed.")
+                    audience.sendFailure("Can't upload the support bundle: ${result.message?.trimEnd('.') ?: "the upload failed"}.")
                 }
             } catch (e: Exception) {
-                audience.sendFailure("Support bundle upload failed: ${e.message ?: e::class.simpleName}")
+                audience.sendFailure("Can't upload the support bundle: ${e.message ?: e::class.simpleName}.")
             }
         }
     }

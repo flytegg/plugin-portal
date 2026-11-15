@@ -1,8 +1,7 @@
 package gg.flyte.pluginportal.common.commands
 
 import gg.flyte.pluginportal.common.Config
-import gg.flyte.pluginportal.common.chat.sendFailure
-import gg.flyte.pluginportal.common.chat.sendSuccess
+import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import net.kyori.adventure.audience.Audience
@@ -20,11 +19,9 @@ class ConfigSubCommand {
         LocalPluginCache.reloadCache()
         val externalErrors = ExternalPluginManager.reload()
         if (externalErrors.isEmpty()) {
-            audience.sendSuccess("Reloaded config.yml, plugins.json, and external-plugins.yml")
+            audience.sendSuccess("Reloaded config.yml, plugins.json and external-plugins.yml.")
         } else {
-            audience.sendFailure(
-                "Reloaded config.yml and plugins.json, but external-plugins.yml has errors: ${externalErrors.joinToString("; ")}"
-            )
+            audience.sendWarning("Reloaded config.yml and plugins.json. external-plugins.yml has errors: ${externalErrors.joinToString("; ")}.")
         }
     }
 

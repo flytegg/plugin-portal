@@ -32,7 +32,7 @@ class ScanSubCommand {
         val pluginFile = runCatching { File(Constants.INSTALL_DIRECTORY, pluginFileName) }.getOrNull()
 
         if (pluginFile == null) {
-            audience.sendMessage(text("Plugin file not found: $pluginFileName"))
+            audience.sendFailure("Can't scan $pluginFileName: the file does not exist.")
             return
         }
 
@@ -40,51 +40,18 @@ class ScanSubCommand {
             .filter { result -> result.severity().ordinal <= Severity.MEDIUM.ordinal }
 
         if (alerts.isEmpty())
-            return audience.sendMessage(status(Status.SUCCESS, "No issues found in $pluginFileName").boxed())
+            return audience.sendSuccess("Scanned $pluginFileName. No issues found.")
 
-        var alertMessage = textSecondary("Found ${alerts.size} issues in $pluginFileName. [HOVER]")
-            .hoverEvent(
-                HoverEvent.showText(
-                    text("This does not mean this plugin is malicious, nearly all plugins will have some issues. Do not panic and read the issues carefully. If you are unsure, ask for help in our ")
-                        .append(SharedComponents.DISCORD_COMPONENT)
-                )
-            )
-            .append(Component.newline())
-
+        val result = mutableListOf<Component>(
+            title("${alerts.size} ${if (alerts.size == 1) "finding" else "findings"} in $pluginFileName"),
+            body("Most plugins have some. Read each one; ask on Discord if unsure."),
+        )
         alerts.forEach { alert ->
-            alertMessage = alertMessage.append(Component.newline())
-                .append(alert.severity().toDisplaySeverity().prefix())
-                .append(textSecondary(" ${alert.message()} "))
-                .append(
-                    textDark("[MORE]").hoverEvent(HoverEvent.showText(text(alert.format())))
-                )
+            result += line(meta("${alert.severity().name.lowercase()}  "), body(alert.message()))
+                .hoverEvent(HoverEvent.showText(hoverText(alert.format())))
         }
+        result += line(body("Get help on "), SharedComponents.DISCORD_COMPONENT, body("."))
+        return audience.sendMessage(lines(result))
 
-        return audience.sendMessage(alertMessage.boxed())
-
-    }
-
-    enum class DisplaySeverity(val color: TextColor) {
-        HIGHEST(NamedTextColor.DARK_RED),
-        HIGH(NamedTextColor.RED),
-        MEDIUM(NamedTextColor.GOLD),
-        LOW(NamedTextColor.YELLOW),
-        LOWEST(NamedTextColor.GRAY),
-        UNKNOWN(NamedTextColor.DARK_GRAY);
-
-        fun prefix(): Component {
-            return Component.text("[${name}]", color)
-        }
-    }
-
-    fun Severity.toDisplaySeverity(): DisplaySeverity {
-        return when (this) {
-            Severity.HIGHEST -> DisplaySeverity.HIGHEST
-            Severity.HIGH -> DisplaySeverity.HIGH
-            Severity.MEDIUM -> DisplaySeverity.MEDIUM
-            Severity.LOW -> DisplaySeverity.LOW
-            Severity.LOWEST -> DisplaySeverity.LOWEST
-            Severity.UNKNOWN -> DisplaySeverity.UNKNOWN
-        }
     }
 }

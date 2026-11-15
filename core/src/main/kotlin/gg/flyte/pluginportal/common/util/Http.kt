@@ -31,16 +31,17 @@ fun Plugin.download(
     excludedFromUpdates: Boolean = false,
     onFailure: (String) -> Unit = {},
 ): LocalPlugin? {
-    fun Audience?.logFailure(msg: String, consolemsg: String) {
-        onFailure(msg)
-        this?.sendFailure(msg)
+    /** [reason] is a clause: chat shows "Can't download X: reason." */
+    fun Audience?.logFailure(reason: String, consolemsg: String) {
+        onFailure(reason)
+        this?.sendFailure("Can't download $name: $reason.")
         if (this == null || !isConsole()) PluginPortalBase.plugin.logger.info(consolemsg)
     }
 
     val platformPlugin = if (marketplacePlatform != null) {
         platform(marketplacePlatform) ?: run {
             audience.logFailure(
-                "$name is not available on ${marketplacePlatform.name}.",
+                "it is not on ${marketplacePlatform.displayName}",
                 "Download blocked for $name ($id) because ${marketplacePlatform.name} is not available."
             )
             return null
@@ -48,7 +49,7 @@ fun Plugin.download(
     } else {
         platforms.bestDownloadable ?: run {
             audience.logFailure(
-                "No enabled downloadable platform is available for $name.",
+                "no enabled marketplace offers it",
                 "Download blocked for $name ($id) because no enabled downloadable platform is available."
             )
             return null
@@ -57,7 +58,7 @@ fun Plugin.download(
     val platform = platformPlugin.platform
     if (!Config.isDownloadPlatformEnabled(platform)) {
         audience.logFailure(
-            "Downloading from ${platform.name} is disabled in config.yml.",
+            "downloads from ${platform.displayName} are off in config.yml",
             "Download blocked for $name ($platform ${platformPlugin.platformId}) because the platform is disabled."
         )
         return null
@@ -72,14 +73,14 @@ fun Plugin.download(
         }
         ?: run {
             audience.logFailure(
-                "No compatible version found for ${preferredChannel ?: "the default channel"}",
+                "no compatible version${preferredChannel?.let { " in the $it channel" } ?: ""}",
                 "No compatible version found for $name ($platform ${platformPlugin.platformId})"
             )
             return null
         }
 
     if (!update && LocalPluginCache.hasPlugin(this)) {
-        audience.logFailure("This plugin is already installed", "$name is already installed")
+        audience.logFailure("it is already installed", "$name is already installed")
         return null
     }
 
@@ -87,7 +88,7 @@ fun Plugin.download(
         val polymart = platformPlugin as? PolymartPlatformEntry
         if (polymart?.premium != null) {
             audience.logFailure(
-                "Downloading premium Polymart plugins is currently not supported.",
+                "Plugin Portal can't download premium Polymart plugins",
                 "Unable to download premium Polymart plugin $name (${platformPlugin.platformId})"
             )
             return null
@@ -98,17 +99,15 @@ fun Plugin.download(
     }
 
     if (downloadUrl == null) {
-        audience.logFailure("""
-            PluginPortal cannot determine a download URL for this plugin.
-            This is usually because the plugin author is using an external download link not recognizable by plugin portal.
-            """.trimIndent(), "Unable to determine a download URL for $name ($platform ${platformPlugin.platformId})" )
+        audience.logFailure("its author links to an external download that Plugin Portal can't read", "Unable to determine a download URL for $name ($platform ${platformPlugin.platformId})" )
         return null
     }
 
     val file = download(
         URL(downloadUrl),
         jarFile,
-        audience, expectedSha256 = version.sha256, onFailure = onFailure,
+        null, expectedSha256 = version.sha256,
+        onFailure = { audience.logFailure(it, "Download failed for $name (${platformPlugin.platformId}): $it") },
     ) ?: return null
 
     LocalPluginCache.removeIf { plugin ->
@@ -146,13 +145,13 @@ fun download(url: URL, destination: File, audience: Audience?, authCreds: AuthCr
     val reason = downloadFailureReason(it)
     logger.warning("Plugin download failed: $reason")
     onFailure(reason)
-    audience?.sendFailure(reason)
+    audience?.sendFailure("Can't download ${destination.name}: $reason.")
 }.getOrNull()
 
 /** Validation failures carry a user-facing message; network errors are named by type and host only. */
 internal fun downloadFailureReason(failure: Throwable): String = when (failure) {
-    is IllegalArgumentException, is IllegalStateException -> failure.message ?: "Download failed"
-    is java.net.UnknownHostException -> "Download failed: cannot resolve ${failure.message}."
-    is java.net.SocketTimeoutException -> "Download failed: the marketplace did not respond in time."
-    else -> "Download failed: ${failure::class.simpleName}."
+    is IllegalArgumentException, is IllegalStateException -> failure.message?.asReason() ?: "the download failed"
+    is java.net.UnknownHostException -> "the host ${failure.message} could not be found"
+    is java.net.SocketTimeoutException -> "the marketplace did not respond in time"
+    else -> "the download failed (${failure::class.simpleName})"
 }

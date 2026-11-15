@@ -7,10 +7,8 @@ import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 import gg.flyte.pluginportal.plugin.PortalApplication
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.event.ClickEvent
-import net.kyori.adventure.text.event.HoverEvent
-import net.kyori.adventure.text.format.NamedTextColor.*
-import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.format.NamedTextColor.YELLOW
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.Subcommand
 
@@ -22,35 +20,22 @@ class VersionSubCommand {
     fun onCommand(audience: Audience) {
         val plugin = PluginPortalBase.plugin
         val version = plugin.description.version
-        val networkStatus = PortalApplication.network.status
-        val versionLine = textSecondary("Version: ").append(Component.text(version, WHITE))
-        val platformLine = textSecondary("Platform: ").append(Component.text(plugin.server.name, WHITE))
-            .append(textDark("  |  ")).append(textSecondary("Plan: ")).append(
-                Component.text(PortalApplication.planLabel(), if (PortalApplication.isAuthed()) GREEN else WHITE))
-        val networkLine = textSecondary("Network: ").append(Component.text(networkStatus,
-            if (networkStatus == "Connected") GREEN else GRAY))
-        var message = Component.empty().decoration(TextDecoration.BOLD, false)
-            .append(centerComponentLine(textPrimary("Plugin Portal Info").bold()))
-            .append(Component.newline()).append(detailLine(versionLine))
-            .append(Component.newline()).append(detailLine(platformLine))
-            .append(Component.newline()).append(detailLine(networkLine))
+        val result = mutableListOf<Component>(
+            line(title("Plugin Portal"), body(" "), value(version)),
+            line(body("Server "), value(plugin.server.name), body("  Plan "), value(PortalApplication.planLabel())),
+            line(body("Network "), value(PortalApplication.network.status)),
+        )
         val restartCount = plugin.inventory.snapshot().restartCount
-        if (restartCount > 0) message = message.append(Component.newline()).append(detailLine(
-            Component.text("Restart needed: $restartCount ${if (restartCount == 1) "change applies" else "changes apply"} after restart", YELLOW)))
-        audience.sendMessage(message.boxed())
+        if (restartCount > 0) result += restartNote("apply $restartCount ${if (restartCount == 1) "change" else "changes"}")
+        audience.sendMessage(lines(result))
         // Show local information immediately, even when the update API is unavailable.
         PortalApplication.runtime.executor.execute {
             val update = runCatching { API.checkForPPUpdate(version) }.getOrNull()
             if (update?.updateAvailable == true && update.latest != null) {
                 val latest = update.latest
-                audience.sendMessage(detailLine(textSecondary("Update available: ").append(Component.text(latest.version, WHITE))
-                    .append(Component.text("  [Review]", GREEN))
-                    .clickEvent(ClickEvent.suggestCommand("/pp upgrade"))
-                    .hoverEvent(HoverEvent.showText(textSecondary("Review the update before downloading")))).boxed())
+                audience.sendMessage(line(text("Update available: ${latest.version}", YELLOW), text("  "),
+                    audience.action("Review", "See what's new in ${latest.version} before you upgrade.", "/pp upgrade")))
             }
         }
     }
-
-    private fun detailLine(component: Component): Component =
-        centerComponentLine(component.decoration(TextDecoration.BOLD, false))
 }

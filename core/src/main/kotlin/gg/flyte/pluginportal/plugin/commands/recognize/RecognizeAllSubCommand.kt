@@ -21,7 +21,7 @@ import gg.flyte.pluginportal.common.util.isJarFile
 import gg.flyte.pluginportal.common.util.isPluginPortal
 import gg.flyte.pluginportal.plugin.PortalApplication
 import net.kyori.adventure.audience.Audience
-import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.Flag
@@ -65,10 +65,10 @@ class RecognizeAllSubCommand {
                         !LocalPluginCache.hasManagedDownloadedFile(it.value)
                 }
                 ?.map { RecognitionInfo(it.value, Recognize.getPolymartData(it.value)) }
-                ?.ifEmpty { return@async audience.sendSuccess("No plugins are unrecognized") }
-                ?: return@async audience.sendFailure("Could not determine a plugin directory")
+                ?.ifEmpty { return@async audience.sendInfo("Every JAR is already tracked.") }
+                ?: return@async audience.sendFailure("Can't recognize plugins: the plugin folder is missing.")
 
-            audience.infoAndLog("Attempting to recognize ${jars.size} plugins...")
+            audience.infoAndLog("Recognizing ${jars.size} JARs…")
 
             val polymartPluginDatas = jars.filter { it.polymartData != null }
             val polymartPlugins = if (polymartPluginDatas.isNotEmpty()) {
@@ -133,17 +133,18 @@ class RecognizeAllSubCommand {
             log("Finished recognizing plugins. Found ${recognizedPlugins.size}/${jars.size}")
 
             if (recognizedPlugins.isEmpty()) {
-                audience.sendInfo("No new plugins were recognised")
+                audience.sendInfo("No new plugins recognized.")
             } else {
-                var component = textPrimary("Recognition Results:\n")
+                val result = mutableListOf<Component>(title("Recognized ${recognizedPlugins.size} of ${jars.size} JARs"))
                 recognizedPlugins.forEach { plugin ->
-                    component = component.appendDark("  - ").append(text("${plugin.name} ${plugin.version} (${plugin.platform})\n", NamedTextColor.GREEN))
+                    result += line(value(plugin.name), body("  ${plugin.version}"), meta("  ${plugin.platform.displayName}"))
                 }
-                component = component.appendPrimary("\nUnable to Recognize:\n")
-                unrecognizedPlugins.forEach { file ->
-                    component = component.appendDark("  - ").append(text("${file.name}\n", NamedTextColor.RED))
+                if (unrecognizedPlugins.isNotEmpty()) {
+                    result += Component.empty()
+                    result += title("Not recognized")
+                    unrecognizedPlugins.forEach { file -> result += body(file.name) }
                 }
-                audience.sendMessage(component.boxed())
+                audience.sendMessage(lines(result))
             }
         }
     }

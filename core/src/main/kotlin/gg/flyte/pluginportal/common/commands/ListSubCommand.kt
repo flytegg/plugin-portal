@@ -19,14 +19,15 @@ import gg.flyte.pluginportal.common.runtime.PluginInventory
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.util.HashType
-import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.util.isJarFile
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.event.HoverEvent
-import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.ComponentLike
+import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.format.NamedTextColor.YELLOW
 import java.io.File
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.Subcommand
@@ -41,9 +42,6 @@ import gg.flyte.pluginportal.plugin.network.ServerTargetSuggestionProvider
 
 @Command("pp", "pluginportal", "ppm")
 class ListSubCommand {
-
-    private val BUTTON_PIXEL_LENGTH = "[Update] [Uninstall]".pixelLength()
-    private val UPTODATE_BUTTON_PIXEL_LENGTH = "[Up to date] [Uninstall]".pixelLength()
 
     @EnabledCommand(Features.LIST)
     @Subcommand("list")
@@ -78,11 +76,11 @@ class ListSubCommand {
             }
             if (untracked) {
                 val jars = findUnrecognizedJars(LocalPluginCache.toList())
-                if (jars.isEmpty()) return@async audience.sendSuccess("No untracked JARs found")
+                if (jars.isEmpty()) return@async audience.sendInfo("No untracked JARs found.")
                 val rows = jars.map { jar ->
                     "Unrecognized JARs" to {
-                        if (detailed || audience.isConsole()) getDetailedUnrecognizedJarLine(jar)
-                        else getCompactUnrecognizedJarLine(jar)
+                        if (detailed || audience.isConsole()) getDetailedUnrecognizedJarLine(jar, audience.isConsole())
+                        else getCompactUnrecognizedJarLine(jar, false)
                     }
                 }
                 return@async sendPagedRows(audience, rows, page, full,
@@ -101,7 +99,7 @@ class ListSubCommand {
             val failedMarketplaceChecks = mutableListOf<Pair<LocalPlugin, String>>()
             val marketplaceUpdates = if (outdated && plugins.isNotEmpty()) {
                 val remotes = API.getAllPluginsByPlatformIds(plugins.map(LocalPlugin::platformWithId))
-                    ?: return@async audience.sendFailure("Could not check marketplace plugins for updates")
+                    ?: return@async audience.sendFailure("Can't check for updates: the marketplace did not answer.")
                 plugins.mapNotNull { local ->
                     val remote = remotes[local.platform]?.get(local.platformId)
                     if (remote == null) {
@@ -132,30 +130,30 @@ class ListSubCommand {
 
             if (outdated && marketplaceUpdates.isEmpty() && externalPlugins.isEmpty() && failedExternalChecks.isEmpty() && failedMarketplaceChecks.isEmpty()) {
                 return@async audience.sendSuccess(
-                    if (externalOnly) "All external plugins are up to date" else "All plugins are up to date"
+                    if (externalOnly) "All external plugins are up to date." else "All plugins are up to date."
                 )
             }
             if (!outdated && plugins.isEmpty() && externalPlugins.isEmpty() && unrecognizedJars.isEmpty() && removals.isEmpty()) {
-                val emptyMessage = if (externalOnly) "No external plugins configured" else "No plugins found"
-                return@async audience.sendMessage(Component.text(emptyMessage, NamedTextColor.GRAY).boxed())
+                if (externalOnly) return@async audience.sendInfo("No external plugins are configured.")
+                return@async audience.sendInfo("No tracked plugins yet.",
+                    line(body("Find one with "), audience.action("/pp search <name>", "Search the marketplace.", "/pp search "), body(".")))
             }
 
             val console = audience.isConsole()
             val showDetails = detailed || console
             val rows = mutableListOf<Pair<String, () -> Component>>()
             if (outdated) marketplaceUpdates.forEach { update ->
-                rows += "Marketplace" to { getOutdatedMarketplaceLine(update, showDetails, console).append(restartTag(update.plugin)) }
+                rows += "Updates available" to { line(getOutdatedMarketplaceLine(update, showDetails, console), restartTag(update.plugin)) }
             } else plugins.forEach { plugin ->
-                rows += "Marketplace" to {
-                    (if (showDetails) getDetailedPluginLine(plugin, console) else getCompactPluginLine(plugin, console)).append(restartTag(plugin))
+                rows += "Installed plugins" to {
+                    line(if (showDetails) getDetailedPluginLine(plugin, console) else getCompactPluginLine(plugin), restartTag(plugin))
                 }
             }
             removals.forEach { entry ->
-                rows += "Removed" to { textDark(" - ").append(textPrimary(entry.name))
-                    .append(textSecondary(" ${entry.runningVersion}")).append(restartTag(entry)) }
+                rows += "Removed" to { line(value(entry.name), body("  ${entry.runningVersion ?: entry.version}"), restartTag(entry)) }
             }
             externalPlugins.forEach { plugin ->
-                rows += "External" to {
+                rows += "External plugins" to {
                     if (outdated) getOutdatedExternalPluginLine(plugin, showDetails, console)
                     else if (showDetails) getDetailedExternalPluginLine(plugin, console)
                     else getCompactExternalPluginLine(plugin, console)
@@ -163,17 +161,17 @@ class ListSubCommand {
             }
             failedMarketplaceChecks.forEach { (plugin, reason) ->
                 rows += "Marketplace check failures" to {
-                    textDark(" - ").appendPrimary(plugin.name).appendSecondary(": $reason")
+                    line(value(plugin.name), body(": $reason"))
                 }
             }
             failedExternalChecks.forEach { entry ->
                 rows += "External check failures" to {
-                    textDark(" - ").appendPrimary(entry.config.id).appendSecondary(": ${entry.check.message}")
+                    line(value(entry.config.id), body(": ${entry.check.message}"))
                 }
             }
             unrecognizedJars.forEach { jar ->
                 rows += "Unrecognized JARs" to {
-                    if (showDetails) getDetailedUnrecognizedJarLine(jar) else getCompactUnrecognizedJarLine(jar)
+                    if (showDetails) getDetailedUnrecognizedJarLine(jar, console) else getCompactUnrecognizedJarLine(jar, false)
                 }
             }
             val filters = buildString {
@@ -187,106 +185,75 @@ class ListSubCommand {
     }
 
     private fun restartTag(entry: PluginInventory.Entry?): Component = if (entry == null) Component.empty()
-        else Component.text("  [Restart to apply${entry.stagedVersion?.let { " $it" } ?: ""}]", NamedTextColor.YELLOW)
+        else meta("  restart pending").hoverEvent(HoverEvent.showText(body(
+            entry.stagedVersion?.let { "${entry.name} $it loads when the server restarts." } ?: "This change applies when the server restarts.")))
+
+    /** The marketplace build a tracked plugin would update to, from the cached catalog only. */
+    private fun updateTarget(plugin: LocalPlugin): Version? = if (plugin.isUpToDate) null
+        else MarketplacePluginCache.getCachedPluginById(plugin.platform, plugin.platformId)?.let(plugin::targetUpdateVersion)
+
+    private fun viewCommand(plugin: LocalPlugin) = "/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId"
+    private fun updateCommand(plugin: LocalPlugin) = "/pp update \"${plugin.platformId}\" --byId"
+
+    /** White name; click views it. The hover also names the uninstall command, which has no button. */
+    private fun pluginName(plugin: LocalPlugin, shown: String = plugin.name): Component = value(shown)
+        .clickEvent(ClickEvent.suggestCommand(viewCommand(plugin)))
+        .hoverEvent(HoverEvent.showText(lines(
+            value(plugin.name),
+            body("${plugin.version} from ${plugin.platform.displayName}. Click to view it."),
+            meta(viewCommand(plugin)),
+            meta("Uninstall: /pp uninstall \"${plugin.platformId}\" --byId"),
+        )))
+
+    /** The yellow "→ 5.2.1" that fills in the update command. */
+    private fun updateArrow(plugin: LocalPlugin, version: String): Component = text("  → $version", YELLOW)
+        .clickEvent(ClickEvent.suggestCommand(updateCommand(plugin)))
+        .hoverEvent(HoverEvent.showText(lines(body("Update ${plugin.name} from ${plugin.version} to $version."), meta(updateCommand(plugin)))))
 
     private fun getOutdatedMarketplaceLine(update: MarketplaceUpdate, detailed: Boolean, console: Boolean): Component {
         val plugin = update.plugin
-        var line = textDark(" - ")
-            .append(
-                textPrimary(plugin.name)
-                    .showOnHover("View ${plugin.name}")
-                    .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
-            )
-            .appendDark(" (${plugin.platform.name}) ")
-
-        if (detailed) {
-            line = line.appendSecondary("id=${plugin.platformId} ")
-        }
-
-        line = line
-            .append(Component.text(plugin.version, NamedTextColor.RED))
-            .appendDark(" → ")
-            .append(Component.text(update.version.versionNumber, NamedTextColor.GREEN))
-
-        if (Config.updateAllExclusion(plugin) != null) line = line.appendDark(" (skipped by updateAll)")
-        if (!console) {
-            line = line.appendSecondary("  ").append(
-                textPrimary("Update")
-                    .hyperlink()
-                    .showOnHover("Update ${plugin.name}")
-                    .suggestCommand("/pp update \"${plugin.platformId}\" --byId")
-            )
-        }
-
-        return line
+        val parts = mutableListOf<ComponentLike>(pluginName(plugin), body("  "), versionChange(plugin.version, update.version.versionNumber),
+            meta("  ${plugin.platform.displayName}"))
+        if (detailed) parts += meta(" ${plugin.platformId}")
+        Config.updateAllExclusion(plugin)?.let { parts += meta("  skipped").hoverEvent(HoverEvent.showText(body("updateAll skips ${plugin.name}: $it."))) }
+        parts += if (console) body("  ${updateCommand(plugin)}")
+            else line(Component.text("  "), action("Update", "Update ${plugin.name} to ${update.version.versionNumber}.", updateCommand(plugin)))
+        return line(*parts.toTypedArray())
     }
 
-    private fun getCompactExternalPluginLine(entry: ExternalListEntry, console: Boolean): Component {
-        var line = Component.text(" - ", NamedTextColor.DARK_GRAY)
-            .append(
-                textPrimary(entry.config.id)
-                    .hoverEvent(HoverEvent.showText(textSecondary("External plugin: ${entry.config.sourceId}")))
-                    .suggestCommand("/pp external check ${entry.config.id}")
-            )
-            .append(textDark(" (${entry.providerName()}) "))
-            .append(externalStatusButton(entry))
+    private fun externalName(entry: ExternalListEntry): Component = value(entry.config.id)
+        .clickEvent(ClickEvent.suggestCommand("/pp external check ${entry.config.id}"))
+        .hoverEvent(HoverEvent.showText(lines(listOfNotNull(
+            value(entry.config.id),
+            body("External plugin from ${entry.config.sourceId}. Click to check it."),
+            meta("/pp external check ${entry.config.id}"),
+            entry.state?.installed?.let { meta("Uninstall: /pp external uninstall ${entry.config.id}") },
+        ))))
 
-        if (!console && entry.state?.installed != null) {
-            line = line.append(Component.text(" ")).append(externalUninstallButton(entry))
-        }
-        return line
+    private fun getCompactExternalPluginLine(entry: ExternalListEntry, console: Boolean): Component {
+        val parts = mutableListOf<ComponentLike>(externalName(entry))
+        entry.state?.installed?.let { parts += body("  ${it.version}") }
+        parts += meta("  ${entry.providerName()}")
+        parts += externalStatus(entry, console)
+        return line(*parts.toTypedArray())
     }
 
     private fun getOutdatedExternalPluginLine(entry: ExternalListEntry, detailed: Boolean, console: Boolean): Component {
         val installed = entry.state?.installed ?: return getCompactExternalPluginLine(entry, console)
         val available = entry.check.artifact ?: return getCompactExternalPluginLine(entry, console)
-        var line = textDark(" - ")
-            .append(
-                textPrimary(entry.config.id)
-                    .showOnHover("External plugin: ${entry.config.sourceId}")
-                    .suggestCommand("/pp external check ${entry.config.id}")
-            )
-            .appendDark(" (${entry.providerName()}) ")
-
-        if (detailed) line = line.appendSecondary("source=${entry.config.sourceId} ")
-
-        line = line
-            .append(Component.text(installed.version, NamedTextColor.RED))
-            .appendDark(" → ")
-            .append(Component.text(available.version, NamedTextColor.GREEN))
-
-        if (!console) {
-            line = line.append(Component.text(" "))
-                .append(externalActionButton("Update", "/pp external update ${entry.config.id}", NamedTextColor.AQUA))
-                .append(Component.text(" "))
-                .append(externalUninstallButton(entry))
-        }
-        return line
+        val parts = mutableListOf<ComponentLike>(externalName(entry), body("  "), versionChange(installed.version, available.version),
+            meta("  ${entry.providerName()}"))
+        if (detailed) parts += meta(" ${entry.config.sourceId}")
+        val command = "/pp external update ${entry.config.id}"
+        parts += if (console) body("  $command") else line(Component.text("  "), action("Update", "Update ${entry.config.id} to ${available.version}.", command))
+        return line(*parts.toTypedArray())
     }
 
     private fun getDetailedExternalPluginLine(entry: ExternalListEntry, console: Boolean): Component {
-        val installed = entry.state?.installed?.version ?: "not installed"
-        val latest = entry.check.artifact?.version
-        var line = Component.text(" - ", NamedTextColor.DARK_GRAY)
-            .append(textPrimary(entry.config.id).suggestCommand("/pp external check ${entry.config.id}"))
-            .append(textDark(" (${entry.providerName()}) "))
-            .append(textSecondary("source="))
-            .append(textPrimary(entry.config.sourceId))
-            .append(textDark(" installed="))
-            .append(Component.text(installed, entry.installedColor()))
-
-        if (latest != null && latest != installed) {
-            line = line.append(textDark(" latest=")).append(Component.text(latest, NamedTextColor.GREEN))
-        }
-
-        line = entry.status()?.let { line.append(textDark(" status=")).append(textSecondary(it)) } ?: line
-        if (!console) {
-            line = line.append(Component.text(" ")).append(externalStatusButton(entry))
-            if (entry.state?.installed != null) {
-                line = line.append(Component.text(" ")).append(externalUninstallButton(entry))
-            }
-        }
-        return line
+        val parts = mutableListOf<ComponentLike>(externalName(entry), body("  ${entry.state?.installed?.version ?: "not installed"}"),
+            meta("  ${entry.providerName()} ${entry.config.sourceId}"))
+        parts += externalStatus(entry, console)
+        return line(*parts.toTypedArray())
     }
 
     private fun ExternalListEntry.providerName(): String = when (config.provider.lowercase()) {
@@ -295,38 +262,20 @@ class ListSubCommand {
         else -> config.provider
     }
 
-    private fun externalStatusButton(entry: ExternalListEntry): Component = when {
-        !entry.check.success -> externalActionButton("Check failed", "/pp external check ${entry.config.id}", NamedTextColor.RED)
-        entry.state?.staged != null -> externalActionButton("Staged", "/pp external check ${entry.config.id}", NamedTextColor.GRAY)
-        entry.state?.installed == null -> externalActionButton("Install", "/pp external install ${entry.config.id}", NamedTextColor.AQUA)
-        entry.check.updateAvailable -> externalActionButton("Update", "/pp external update ${entry.config.id}", NamedTextColor.AQUA)
-        else -> externalActionButton("Up to date", "/pp external check ${entry.config.id}", NamedTextColor.GRAY)
-    }
-
-    private fun externalUninstallButton(entry: ExternalListEntry): Component = externalActionButton(
-        "Uninstall",
-        "/pp external uninstall ${entry.config.id}",
-        NamedTextColor.RED
-    )
-
-    private fun externalActionButton(label: String, command: String, color: NamedTextColor): Component = textDark("[")
-        .append(Component.text(label, color))
-        .appendDark("]")
-        .showOnHover("Click to run $command", color)
-        .suggestCommand(command)
-
-    private fun ExternalListEntry.status(): String? = when {
-        !check.success -> "check failed"
-        state?.staged != null -> "${state.staged.version} staged"
-        check.updateAvailable -> "update available"
-        state?.installed != null -> "up to date"
-        else -> null
-    }
-
-    private fun ExternalListEntry.installedColor(): NamedTextColor = when {
-        state?.installed == null -> NamedTextColor.GRAY
-        check.updateAvailable -> NamedTextColor.RED
-        else -> NamedTextColor.GREEN
+    /** What the external plugin needs next: a click for install or update, quiet words otherwise. */
+    private fun externalStatus(entry: ExternalListEntry, console: Boolean): Component {
+        val id = entry.config.id
+        return when {
+            !entry.check.success -> meta("  check failed").hoverEvent(HoverEvent.showText(hoverText(entry.check.message)))
+            entry.state?.staged != null -> meta("  ${entry.state.staged.version} restart pending")
+            entry.state?.installed == null -> line(Component.text("  "),
+                if (console) body("/pp external install $id") else action("Install", "Install $id.", "/pp external install $id"))
+            entry.check.updateAvailable -> if (console) body("  /pp external update $id")
+                else text("  → ${entry.check.artifact?.version ?: "update"}", YELLOW)
+                    .clickEvent(ClickEvent.suggestCommand("/pp external update $id"))
+                    .hoverEvent(HoverEvent.showText(lines(body("Update $id."), meta("/pp external update $id"))))
+            else -> Component.empty()
+        }
     }
 
     private data class ExternalListEntry(
@@ -340,63 +289,25 @@ class ListSubCommand {
         val version: Version,
     )
 
-    private fun getCompactPluginLine(plugin: LocalPlugin, console: Boolean): Component {
-        val buttonLength = if (plugin.isUpToDate) UPTODATE_BUTTON_PIXEL_LENGTH else BUTTON_PIXEL_LENGTH
-        val name = plugin.name.shortenToLine(plugin.platform.toString().pixelLength() + 12 + buttonLength)
-
-        var line = Component.text(" - ", NamedTextColor.DARK_GRAY)
-            .append(
-                textPrimary(name)
-                    .hoverEvent(
-                        HoverEvent.showText(
-                            Component.text("Click to view ", NamedTextColor.GRAY).appendPrimary(plugin.name)))
-                    .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
-            )
-            .append(textDark(" (${plugin.platform.name}) "))
-            .append(SharedComponents.getUpdateButton(plugin))
-
-        if (!console) line = line
-            .append(Component.text(" "))
-            .append(SharedComponents.getInstallButton(plugin, true))
-
-        return line
+    /** One quiet row: name, version, marketplace, and a yellow arrow when an update exists. Fits the chat width. */
+    private fun getCompactPluginLine(plugin: LocalPlugin): Component {
+        val update = updateTarget(plugin)?.versionNumber
+        val tail = "  ${plugin.version}  ${plugin.platform.displayName}" + (update?.let { "  → $it" } ?: "") + "  restart pending"
+        val name = plugin.name.shortenToLine(tail.pixelLength())
+        val parts = mutableListOf<ComponentLike>(pluginName(plugin, name), body("  ${plugin.version}"), meta("  ${plugin.platform.displayName}"))
+        if (update != null) parts += updateArrow(plugin, update)
+        return line(*parts.toTypedArray())
     }
 
+    /** Adds the marketplace ID, and for the console the update command to copy. No arrow means up to date. */
     private fun getDetailedPluginLine(plugin: LocalPlugin, console: Boolean): Component {
-        val marketplace = MarketplacePluginCache.getCachedPluginById(plugin.platform, plugin.platformId)
-        val targetVersion = marketplace?.let(plugin::targetUpdateVersion)?.versionNumber
-        val status = if (plugin.isUpToDate) "Up to date" else "Update available"
-
-        var line = Component.text(" - ", NamedTextColor.DARK_GRAY)
-            .append(
-                textPrimary(plugin.name)
-                    .hoverEvent(
-                        HoverEvent.showText(
-                            Component.text("Click to view ", NamedTextColor.GRAY).appendPrimary(plugin.name)))
-                    .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
-            )
-            .append(textDark(" (${plugin.platform.name}) "))
-            .append(textSecondary("id="))
-            .append(textPrimary(plugin.platformId))
-            .append(textDark(" version="))
-            .append(Component.text(plugin.version, if (plugin.isUpToDate) NamedTextColor.GREEN else NamedTextColor.RED))
-
-        if (targetVersion != null && targetVersion != plugin.version) {
-            line = line
-                .append(textDark(" latest="))
-                .append(Component.text(targetVersion, NamedTextColor.GREEN))
-        }
-
-        line = line
-            .append(textDark(" status="))
-            .append(Component.text(status, if (plugin.isUpToDate) NamedTextColor.GRAY else NamedTextColor.AQUA))
-
-        if (!console) {
-            line = line.append(Component.text(" ")).append(SharedComponents.getUpdateButton(plugin))
-                .append(Component.text(" ")).append(SharedComponents.getInstallButton(plugin, true))
-        }
-
-        return line
+        val update = updateTarget(plugin)?.versionNumber
+        val parts = mutableListOf<ComponentLike>(pluginName(plugin), body("  "))
+        parts += if (update != null) versionChange(plugin.version, update) else body(plugin.version)
+        parts += meta("  ${plugin.platform.displayName} ${plugin.platformId}")
+        if (update != null) parts += if (console) body("  ${updateCommand(plugin)}")
+            else line(Component.text("  "), action("Update", "Update ${plugin.name} to $update.", updateCommand(plugin)))
+        return line(*parts.toTypedArray())
     }
 
     private fun findUnrecognizedJars(
@@ -437,28 +348,15 @@ class ListSubCommand {
         }.getOrDefault(emptySet())
     }
 
-    private fun getCompactUnrecognizedJarLine(jar: UnrecognizedJar): Component =
-        Component.text(" - ", NamedTextColor.DARK_GRAY)
-            .append(textPrimary(jar.file.name).suggestCommand("/pp recognize \"${jar.file.name}\""))
-            .append(Component.text(" "))
-            .append(recognizeButton(jar.file))
+    private fun getCompactUnrecognizedJarLine(jar: UnrecognizedJar, console: Boolean): Component =
+        line(value(jar.file.name), Component.text("  "), recognizeAction(jar.file, console))
 
-    private fun getDetailedUnrecognizedJarLine(jar: UnrecognizedJar): Component =
-        Component.text(" - ", NamedTextColor.DARK_GRAY)
-            .append(textPrimary(jar.file.name).suggestCommand("/pp recognize \"${jar.file.name}\""))
-            .append(Component.text(" "))
-            .append(textSecondary("sha256="))
-            .append(textPrimary(jar.sha256.take(12)))
-            .append(Component.text(" "))
-            .append(recognizeButton(jar.file))
+    private fun getDetailedUnrecognizedJarLine(jar: UnrecognizedJar, console: Boolean): Component =
+        line(value(jar.file.name), meta("  sha256 ${jar.sha256.take(12)}  "), recognizeAction(jar.file, console))
 
-    private fun recognizeButton(file: File): Component {
+    private fun recognizeAction(file: File, console: Boolean): Component {
         val command = "/pp recognize \"${file.name}\""
-        return textDark("[")
-            .append(Component.text("RECOGNIZE", NamedTextColor.AQUA))
-            .append(textDark("]"))
-            .hoverEvent(HoverEvent.showText(textSecondary("Click to run $command")))
-            .clickEvent(ClickEvent.runCommand(command))
+        return if (console) body(command) else action("Recognize", "Match ${file.name} to a marketplace plugin.", command, run = true)
     }
 
     private data class UnrecognizedJar(

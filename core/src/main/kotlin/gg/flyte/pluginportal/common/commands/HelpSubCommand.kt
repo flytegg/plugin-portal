@@ -27,14 +27,12 @@ class HelpSubCommand {
                 it.annotations().contains(gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth::class.java)
             }) return actor.audience.sendFailure(gg.flyte.pluginportal.plugin.PortalApplication.lockedPremiumMessage())
         val help = helpTopic(topic)
-        if (commands.isEmpty() || help == null) return actor.audience.sendFailure("Unknown command. Use /pp help for available commands.")
+        if (commands.isEmpty() || help == null) return actor.audience.sendFailure("Unknown command. Run /pp help to see every command.")
         if (commands.none { it.isVisibleTo(actor) } || !actor.hasPermission(help.permission)) {
             return actor.audience.sendFailure("You do not have permission to use this command.")
         }
         // Lamp falls back here when a known command's arguments are missing or do not parse.
-        actor.audience.sendMessage(status(Status.FAILURE, "Missing or invalid arguments.")
-            .append(Component.newline()).append(Component.newline())
-            .append(HelpRenderer.usage(help)).boxed())
+        actor.audience.send(Status.FAILURE, body("Missing or invalid arguments."), HelpRenderer.usage(help))
     }
 
     @Subcommand("help")
@@ -46,14 +44,14 @@ class HelpSubCommand {
         val audience = actor.audience
         val pageNumber = topic.toIntOrNull()
         if (pageNumber == null) {
-            if (!showCommandHelp(actor, topic)) audience.sendFailure("Unknown topic. Use /pp help or /pp help <command>.")
+            if (!showCommandHelp(actor, topic)) audience.sendFailure("Unknown help topic. Run /pp help or /pp help <command>.")
             return
         }
         if (pageNumber !in 1..helpPages.size) {
             return audience.sendFailure("Choose help page 1 to ${helpPages.size}, or a command such as /pp help install.")
         }
         val topics = helpPages[pageNumber - 1].second.mapNotNull(::helpTopic).filter { actor.hasPermission(it.permission) }
-        audience.sendMessage(HelpRenderer.overview(pageNumber, topics, actor.isConsole).boxed())
+        audience.sendMessage(HelpRenderer.overview(pageNumber, topics, actor.isConsole))
     }
 
     fun showCommandHelp(actor: PortalCommandActor, topic: String): Boolean {
@@ -62,7 +60,7 @@ class HelpSubCommand {
             actor.audience.sendFailure("You do not have permission to use this command.")
             return true
         }
-        actor.audience.sendMessage(HelpRenderer.command(help, actor.isConsole).boxed())
+        actor.audience.sendMessage(HelpRenderer.command(help, actor.isConsole))
         return true
     }
 }

@@ -175,7 +175,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
     private fun request(route: String, data: JsonObject? = null, authenticated: Boolean = true): JsonObject {
         val base = HttpInfo.getApiBaseUrl().trimEnd('/')
         val builder = PortalHttp.request("$base/network/node/$route", Duration.ofSeconds(30))
-        if (authenticated) builder.header("Authorization", "Bearer ${identity?.get("credential")?.asString ?: error("Link this server first")}")
+        if (authenticated) builder.header("Authorization", "Bearer ${identity?.get("credential")?.asString ?: error("This server is not linked. Run /pp link in the server console.")}")
         if (data != null || route == "connect") builder.postJson(data?.toString() ?: "{}")
         val response = try { PortalHttp.send(builder.build(), transport, maxBodyBytes = 2 * 1024 * 1024L) }
             catch (_: PortalHttp.ResponseTooLargeException) { error("Network response too large") }

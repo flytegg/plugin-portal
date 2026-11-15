@@ -38,19 +38,17 @@ class DeleteSubCommand {
             ifSingle = { plugin: LocalPlugin ->
                 val response = PluginModificationManager.uninstall(audience, plugin)
                 if (response.success) {
-                    audience.sendMessage(
-                        status(Status.SUCCESS, "${plugin.name} has been deleted\n")
-                            .appendSecondary("- Please restart your server for these changes to take effect").boxed())
+                    audience.send(Status.SUCCESS, line(body("Uninstalled "), value(plugin.name), body(" ${plugin.version}.")), restartNote("unload it"))
                 } else {
-                    response.alertFailure(audience)
+                    response.alertFailure(audience, "uninstall ${plugin.name}")
                 }
             }.async(),
             ifMore = {
                 sendLocalPluginListMessage(
                     audience,
-                    "Multiple plugins found, click one to prompt delete command",
+                    "Choose a plugin to uninstall",
                     it,
-                    "delete"
+                    "uninstall"
                 )
             },
         )

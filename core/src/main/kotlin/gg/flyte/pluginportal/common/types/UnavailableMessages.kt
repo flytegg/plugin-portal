@@ -28,7 +28,21 @@ data class InstallChoice(
         if (ignoreMinecraftVersion) append(" --ignoreMinecraftVersion")
     }
 
-    val lead: String get() = if (ignoreServerType || ignoreMinecraftVersion) "To install it anyway, run: " else "To install it, run: "
+    val lead: String get() = if (ignoreServerType || ignoreMinecraftVersion) "To install it anyway, run:" else "To install it, run:"
+
+    /** The clickable label for this choice: it names what the click does. */
+    val label: String get() = when {
+        ignoreMinecraftVersion -> "Install $versionNumber anyway"
+        ignoreServerType -> "Install anyway"
+        else -> "Install the $channel build"
+    }
+
+    /** What the click does, for the hover. */
+    val does: String get() = when {
+        ignoreMinecraftVersion -> "Install $versionNumber, which is built for other Minecraft versions."
+        ignoreServerType -> "Install a build made for another server type. It may not load."
+        else -> "Install the newest $channel build."
+    }
 
     /** Network and editor installs return text only; they name the dashboard choice or the console command. */
     fun networkHint(platformId: String, marketplace: MarketplacePlatform): String = when {
@@ -55,26 +69,30 @@ val Unavailable.choice: InstallChoice?
 fun Version.prereleaseNotice(pluginName: String): String? {
     val channel = releaseChannel?.lowercase()?.takeUnless { isStable } ?: return null
     val article = if (channel.first() in "aeiou") "an" else "a"
-    return "Installed $pluginName $versionNumber. This plugin has no stable release for your server, so this is $article $channel."
+    return "$pluginName $versionNumber is $article $channel build. It has no stable release for your server."
 }
 
-/** One or two short sentences. Proxies have no Minecraft version, so [minecraftVersion] is null there. */
-fun Unavailable.describe(pluginName: String, runtimeTypes: List<ServerType>, minecraftVersion: String?): String {
+/** "Can't install X: why." Proxies have no Minecraft version, so [minecraftVersion] is null there. */
+fun Unavailable.describe(pluginName: String, runtimeTypes: List<ServerType>, minecraftVersion: String?): String =
+    "Can't install $pluginName: ${reason(runtimeTypes, minecraftVersion)}."
+
+/** Why no build fits, as a clause that follows "Can't install X:" or "Skipped X:". No final full stop. */
+fun Unavailable.reason(runtimeTypes: List<ServerType>, minecraftVersion: String?): String {
     val server = runtimeTypes.first().label
     val target = minecraftVersion?.let { "Minecraft $it on $server" } ?: server
     return when (this) {
         is Unavailable.Prerelease ->
-            "No stable build of $pluginName is compatible with $target. The ${version.releaseChannel} build ${version.versionNumber} is."
+            "no stable build supports $target. The ${version.releaseChannel} build ${version.versionNumber} does"
         is Unavailable.OtherServerType ->
-            "$pluginName has no $server build${minecraftVersion?.let { " for Minecraft $it" } ?: ""}. " +
-                "Build ${version.versionNumber} is for ${version.serverTypes.labels()}, so it may not load on $server."
+            "no $server build${minecraftVersion?.let { " for Minecraft $it" } ?: ""}. " +
+                "Build ${version.versionNumber} is for ${version.serverTypes.labels()}, so it may not load on $server"
         is Unavailable.OtherMinecraftVersions ->
-            "No build of $pluginName is compatible with $target. Its $server builds support Minecraft ${minecraftVersions.summary()}."
-        is Unavailable.EmptyChannel -> "$pluginName has no builds in the $channel channel."
-        is Unavailable.VersionNotFound -> "$pluginName has no version $versionNumber. Check the version list and try again."
+            "no build supports $target. Its $server builds support Minecraft ${minecraftVersions.summary()}"
+        is Unavailable.EmptyChannel -> "no builds in the $channel channel"
+        is Unavailable.VersionNotFound -> "there is no version $versionNumber"
         is Unavailable.NoServerBuild ->
-            if (serverTypes.isEmpty()) "$pluginName has no downloadable builds."
-            else "$pluginName has no build for $server. Its builds are for ${serverTypes.labels()}."
+            if (serverTypes.isEmpty()) "no downloadable builds"
+            else "no build for $server. Its builds are for ${serverTypes.labels()}"
     }
 }
 

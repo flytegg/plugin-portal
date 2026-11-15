@@ -83,7 +83,7 @@ class EditorSubCommand {
     private fun startTemporaryEditor(audience: Audience, isConsole: Boolean) {
         val sendRawLink = isConsole || audience.isConsole()
 
-        val link = API.createTemporaryServerLink(serverMetadata()) ?: return audience.sendFailure("Failed to create temporary dashboard link.")
+        val link = API.createTemporaryServerLink(serverMetadata()) ?: return audience.sendFailure("Can't open the editor: the dashboard did not create a link.")
 
         val editorURL = link.url
 
@@ -93,26 +93,12 @@ class EditorSubCommand {
             try {
                 TypedSocketManager.start(link.pluginToken, link.code, editorURL)
             } catch (e: Exception) {
-                audience.sendFailure("Failed to start editor websocket: ${e.message ?: e::class.simpleName}")
+                audience.sendFailure("Can't open the editor: ${e.message ?: e::class.simpleName}.")
                 return
             }
         }
 
-        if (sendRawLink) {
-            audience.sendMessage(
-                status(Status.SUCCESS, "Plugin Portal Editor ready! URL: ").append(
-                    text(editorURL).colorPrimary().clickEvent(ClickEvent.openUrl(editorURL))
-                ).boxed()
-            )
-
-            return
-        }
-
-        audience.sendMessage(
-            status(Status.SUCCESS, "Plugin Portal Editor ready! ").append(
-                text("[Open Editor]").colorPrimary().clickEvent(ClickEvent.openUrl(editorURL))
-            ).boxed()
-        )
+        audience.sendEditorLink("The editor is ready.", editorURL, sendRawLink)
     }
 
     private fun serverMetadata(): MCServerMetadata {
@@ -129,46 +115,26 @@ class EditorSubCommand {
     @CommandPermission("pluginportal.manage.editor")
     fun editorStatusCommand(audience: Audience) {
         if (!TypedSocketManager.hasConnectedBefore()) {
-            return audience.sendInfo("No editor session has been started yet. Use /pp editor to create one.")
+            return audience.sendInfo("No editor session yet. Run /pp editor to start one.")
         }
 
         val isConnected = TypedSocketManager.isConnected()
         val connectionStatus = if (isConnected) "Connected" else "Disconnected"
-        val statusColor = if (isConnected) Status.SUCCESS else Status.FAILURE
+        val result = mutableListOf<Component>(line(title("Editor"), body(" "), value(connectionStatus),
+            *listOfNotNull(TypedSocketManager.getRoomCode()?.takeIf { isConnected }?.let { meta("  room $it") }).toTypedArray()))
 
-        var message = status(statusColor, "Editor Status: $connectionStatus")
-        
         if (isConnected) {
-            val roomCode = TypedSocketManager.getRoomCode()
-            if (roomCode != null) {
-                message = message.append(textSecondary(" (Room: $roomCode)"))
-            }
-            
             val duration = TypedSocketManager.getConnectionDuration()
-            val minutes = duration / 60000
-            val seconds = (duration % 60000) / 1000
-            message = message.append(Component.newline())
-                .append(textSecondary("- Connected for: $minutes minutes, $seconds seconds"))
-            
-            val timeSinceActivity = TypedSocketManager.getTimeSinceLastActivity()
-            val minutesSinceActivity = timeSinceActivity / 60000
-            message = message.append(Component.newline())
-                .append(textSecondary("- Last activity: $minutesSinceActivity minutes ago"))
-            
+            result += line(body("Connected for "), value("${duration / 60000} min ${(duration % 60000) / 1000} s"))
+            val minutesSinceActivity = TypedSocketManager.getTimeSinceLastActivity() / 60000
+            result += line(body("Last activity "), value("$minutesSinceActivity min ago"))
             val timeUntilTimeout = 30 - minutesSinceActivity
-            if (timeUntilTimeout <= 10 && timeUntilTimeout > 0) {
-                message = message.append(Component.newline())
-                    .append(text("- WARNING: Connection will timeout in $timeUntilTimeout minutes", NamedTextColor.YELLOW))
-            }
-            
+            if (timeUntilTimeout in 1..10) result += audience.status(Status.WARNING, "The session times out in $timeUntilTimeout min without activity.")
             val connectedUsers = TypedSocketManager.getConnectedUsers()
-            if (connectedUsers.isNotEmpty()) {
-                message = message.append(Component.newline())
-                    .append(textSecondary("- Connected users: ${connectedUsers.joinToString(", ")}"))
-            }
+            if (connectedUsers.isNotEmpty()) result += line(body("Users "), value(connectedUsers.joinToString(", ")))
         }
 
-        audience.sendMessage(message.boxed())
+        audience.sendMessage(lines(result))
     }
 
     @RequiresAuth
@@ -176,11 +142,11 @@ class EditorSubCommand {
     @CommandPermission("pluginportal.manage.editor")
     fun editorStopCommand(audience: Audience) {
         if (!TypedSocketManager.hasConnectedBefore()) {
-            return audience.sendInfo("No editor session is currently active.")
+            return audience.sendInfo("No editor session is running.")
         }
 
         TypedSocketManager.stop()
-        audience.sendSuccess("Editor session stopped successfully.")
+        audience.sendSuccess("Stopped the editor session.")
     }
 
     @RequiresAuth
@@ -188,18 +154,18 @@ class EditorSubCommand {
     @CommandPermission("pluginportal.manage.editor")
     fun editorReconnectCommand(audience: Audience) {
         if (!TypedSocketManager.hasConnectedBefore()) {
-            return audience.sendFailure("No previous editor session found. Use /pp editor to create a new one.")
+            return audience.sendFailure("Can't reconnect: there is no earlier editor session. Run /pp editor to start one.")
         }
 
         if (TypedSocketManager.isConnected()) {
-            return audience.sendInfo("Editor is already connected.")
+            return audience.sendInfo("The editor is already connected.")
         }
 
         try {
             TypedSocketManager.reconnect()
-            audience.sendSuccess("Reconnecting to editor session...")
+            audience.sendInfo("Reconnecting to the editor session…")
         } catch (e: Exception) {
-            audience.sendFailure("Failed to reconnect: ${e.message}")
+            audience.sendFailure("Can't reconnect to the editor: ${e.message}.")
         }
     }
 
@@ -207,21 +173,13 @@ class EditorSubCommand {
     @Subcommand("editor url")
     @CommandPermission("pluginportal.manage.editor")
     fun editorURLCommand(audience: Audience, @Switch("isConsole") isConsole: Boolean = false) {
-        val currentURL = TypedSocketManager.getCurrentURL() ?: return audience.sendFailure("No active editor session found. Use /pp editor to create one.")
+        val currentURL = TypedSocketManager.getCurrentURL() ?: return audience.sendFailure("No editor session is running. Run /pp editor to start one.")
         val sendRawLink = isConsole || audience.isConsole() // TODO: Dupe from setup command
 
-        if (sendRawLink) {
-            audience.sendMessage(
-                status(Status.SUCCESS, "Current Editor URL: ").append(
-                    text(currentURL).colorPrimary().clickEvent(ClickEvent.openUrl(currentURL))
-                ).boxed()
-            )
-        } else {
-            audience.sendMessage(
-                status(Status.SUCCESS, "Current Editor URL: ").append(
-                    text("[Open Editor]").colorPrimary().clickEvent(ClickEvent.openUrl(currentURL))
-                ).boxed()
-            )
-        }
+        audience.sendEditorLink("The editor session is running.", currentURL, sendRawLink)
     }
+
+    /** Players get an "Open editor" link; the console gets the URL to copy. */
+    private fun Audience.sendEditorLink(message: String, url: String, raw: Boolean) =
+        send(Status.SUCCESS, line(body("$message "), if (raw) text(url, NamedTextColor.AQUA) else link("Open editor", "Open the editor in your browser.", url)))
 }

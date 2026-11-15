@@ -9,9 +9,8 @@ import gg.flyte.pluginportal.common.commands.lamp.NoSuggestionProvider
 import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
-import gg.flyte.pluginportal.common.util.getImageComponent
+import gg.flyte.pluginportal.common.util.sendPluginView
 import net.kyori.adventure.audience.Audience
-import net.kyori.adventure.text.Component
 import revxrsal.commands.annotation.*
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 
@@ -36,19 +35,7 @@ class ViewSubCommand {
             platform,
             byId,
             exact = exact,
-            ifSingle = { plugin ->
-                if (audience.isConsole()) {
-                    var details = Component.empty().append(textPrimary(plugin.name).bold())
-                        .append(Component.newline()).appendSecondary(plugin.sanitisedDescription ?: "")
-                        .append(Component.newline()).appendSecondary("Downloads: ${plugin.totalDownloads}")
-                    plugin.platforms.asList().forEach { entry ->
-                        details = details.append(Component.newline()).appendPrimary("${entry.platform}: ${entry.platformId}")
-                            .append(Component.newline()).appendSecondary(entry.webpageURL)
-                            .append(Component.newline()).appendSecondary("/pp install \"${entry.platformId}\"${entry.platform.fromArgument()} --byId")
-                    }
-                    audience.sendMessage(details.boxed())
-                } else audience.sendMessage(plugin.getImageComponent().boxed())
-            },
+            ifSingle = { plugin -> audience.sendPluginView(plugin) },
             ifMore = {
                 val pageCommand = "/pp view ${name.quotedArgument()}${platform.fromArgument()}${if (exact) " --exact" else ""}"
                 sendPluginListMessage(audience, "Choose a plugin to view", it, "view", page = page, pageCommand = pageCommand)
