@@ -7,15 +7,22 @@ import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import net.kyori.adventure.audience.Audience
 import revxrsal.commands.annotation.Command
+import revxrsal.commands.annotation.SecretCommand
 import revxrsal.commands.annotation.Subcommand
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 
 @Command("pp", "pluginportal", "ppm")
 class ConfigSubCommand {
 
-    @Subcommand("config refresh", "config reload", "reload")
+    /** Older names for reload. They keep working but stay out of help and completion. */
+    @SecretCommand
+    @Subcommand("config refresh", "config reload")
     @CommandPermission("pluginportal.manage.config")
-    fun refreshConfig(audience: Audience) {
+    fun configReload(audience: Audience) = reload(audience)
+
+    @Subcommand("reload")
+    @CommandPermission("pluginportal.manage.config")
+    fun reload(audience: Audience) {
         Config.reload()
         LocalPluginCache.reloadCache()
         val externalErrors = ExternalPluginManager.reload()

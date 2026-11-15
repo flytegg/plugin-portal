@@ -261,7 +261,6 @@ val helpTopics: List<CommandHelp> = listOf(
         notes = listOf(
             "Reloads config.yml, plugins.json and external-plugins.yml.",
             "Does not reload plugins or apply staged updates.",
-            "Aliases: /pp config reload, /pp config refresh.",
         ),
         aliases = listOf("config"),
     ),

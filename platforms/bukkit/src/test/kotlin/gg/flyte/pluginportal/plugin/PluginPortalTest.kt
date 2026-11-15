@@ -123,6 +123,24 @@ class PluginPortalTest {
     }
 
     @Test
+    fun `reload keeps its config names but completion and help show only reload`() {
+        val completions = complete("pp ")
+        assertTrue("reload" in completions && "config" !in completions, completions.toString())
+        assertEquals(emptyList<String>(), complete("pp config "))
+        for (command in listOf("pp reload", "pp config reload", "pp config refresh")) {
+            assertTrue("config.yml" in text(console(command)), command)
+        }
+        val help = text(console("pp help reload")) + text(console("pp help 3"))
+        assertFalse("config reload" in help || "config refresh" in help, help)
+    }
+
+    @Test
+    fun `editor takes no console switch`() {
+        assertFalse(complete("pp editor ").any { "isConsole" in it }, complete("pp editor ").toString())
+        assertFalse("isConsole" in text(console("pp help editor")))
+    }
+
+    @Test
     fun `server help preserves command aliases in text clicks and hover hints`() {
         for (alias in listOf("pp", "ppm", "pluginportal", "ppv", "pluginportalvelocity")) {
             val overview = dispatchAs(alias, "pp help 3").single()
