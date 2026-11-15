@@ -53,7 +53,10 @@ fun versionChange(from: String, to: String): Component = line(text(from, RED), m
  */
 fun action(label: String, does: String, command: String, run: Boolean = false): TextComponent = text(label, AQUA)
     .clickEvent(if (run) ClickEvent.runCommand(command) else ClickEvent.suggestCommand(command))
-    .hoverEvent(HoverEvent.showText(lines(body(does), meta(command))))
+    .hoverEvent(HoverEvent.showText(if (command.usesInternalId()) body(does) else lines(body(does), meta(command))))
+
+/** Commands that name a plugin by marketplace ID read as noise in a hover; the click still fills them in. */
+private fun String.usesInternalId() = " --byId" in this
 
 /** A clickable web link. */
 fun link(label: String, does: String, url: String): TextComponent = text(label, AQUA)

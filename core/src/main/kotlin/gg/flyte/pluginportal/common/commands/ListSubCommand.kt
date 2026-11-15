@@ -201,8 +201,7 @@ class ListSubCommand {
         .hoverEvent(HoverEvent.showText(lines(
             value(plugin.name),
             body("${plugin.version} from ${plugin.platform.displayName}. Click to view it."),
-            meta(viewCommand(plugin)),
-            meta("Uninstall: /pp uninstall \"${plugin.platformId}\" --byId"),
+            meta("Uninstall: /pp uninstall ${if (plugin.name.any(Char::isWhitespace)) plugin.name.quotedArgument() else plugin.name}"),
         )))
 
     /** The yellow "→ 5.2.1" that fills in the update command. */
