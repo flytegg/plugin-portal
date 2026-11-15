@@ -12,5 +12,4 @@ dependencies {
     implementation("gs.mclo:api:4.0.3")
     implementation("com.github.HangarMC:HangarJarScanner:906710dc36")
     implementation("dev.masecla:Modrinth4J:2.0.0")
-    implementation("org.java-websocket:Java-WebSocket:1.5.7")
 }

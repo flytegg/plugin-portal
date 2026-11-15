@@ -8,18 +8,18 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.types.*
 import gg.flyte.pluginportal.common.util.GSON
 import gg.flyte.pluginportal.common.util.HttpInfo
+import gg.flyte.pluginportal.common.util.PortalHttp
 import com.google.gson.Gson
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.plugin.PortalApplication
-import org.java_websocket.client.WebSocketClient
-import org.java_websocket.handshake.ServerHandshake
-import java.net.URI
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 object TypedSocketManager {
 
-    private var client: WebSocketClient? = null
+    private var client: PortalHttp.TextSocket? = null
+    @Volatile private var lastPong: Long = 0
     private var reconnectExecutor = Executors.newSingleThreadScheduledExecutor()
     private var isEnabled = false
     private var hasConnectedOnce = false
@@ -47,6 +47,17 @@ object TypedSocketManager {
         isEnabled = true
         hasConnectedOnce = true
         connectToWebSocket()
+        reconnectExecutor.scheduleAtFixedRate(::checkConnectionLost, 60, 60, TimeUnit.SECONDS)
+    }
+
+    // Detect half-open connections: ping every minute and drop a socket silent for 90 seconds.
+    private fun checkConnectionLost() {
+        val socket = client?.takeIf { it.isOpen } ?: return
+        if (lastPong < System.currentTimeMillis() - 90_000) {
+            socket.abort(IOException("The connection was closed because the other endpoint did not respond with a pong in time."))
+        } else {
+            socket.sendPing()
+        }
     }
 
     fun isConnected(): Boolean = client?.isOpen == true
@@ -63,7 +74,7 @@ object TypedSocketManager {
         connectedUsers.clear()
         lastLoggedWebCount = -1
         lastLoggedPluginCount = -1
-        client?.close()
+        client?.close(1000, "")
         reconnectExecutor.shutdown()
     }
 
@@ -115,20 +126,23 @@ object TypedSocketManager {
                 "${HttpInfo.getSocketBaseUrl()}/ws/temp/$roomCode?token=<redacted>&role=server"
             }
             PortalLogger.info(PortalLogger.Action.WEBSOCKET, "Attempting WebSocket connection to: $redactedUrl")
-            val uri = URI(wsUrl)
             val headers = if (roomCode == "server") mapOf("x-api-key" to secret) else emptyMap()
 
-            client = object : WebSocketClient(uri, headers) {
-                override fun onOpen(handshake: ServerHandshake?) {
+            client = PortalHttp.openWebSocket(wsUrl, headers, object : PortalHttp.TextListener {
+                override fun onOpen(socket: PortalHttp.TextSocket) {
                     PortalLogger.info(PortalLogger.Action.WEBSOCKET, "Connected to plugin portal websocket")
                     reconnectScheduled = false
                     connectionStartTime = System.currentTimeMillis()
                     lastActivityTime = System.currentTimeMillis()
+                    lastPong = System.currentTimeMillis()
                 }
 
-                override fun onMessage(message: String?) {
-                    if (message == null) return
-                    
+                override fun onPong(socket: PortalHttp.TextSocket) {
+                    lastPong = System.currentTimeMillis()
+                }
+
+                override fun onMessage(socket: PortalHttp.TextSocket, message: String) {
+                    lastPong = System.currentTimeMillis()
                     updateActivity()
 
                     try {
@@ -149,10 +163,10 @@ object TypedSocketManager {
                     }
                 }
 
-                override fun onClose(code: Int, reason: String?, remote: Boolean) {
+                override fun onClosed(socket: PortalHttp.TextSocket, code: Int, reason: String) {
                     PortalLogger.info(
                         PortalLogger.Action.WEBSOCKET,
-                        "Disconnected from plugin portal websocket (code $code${reason?.let { ", reason: $it" } ?: ""})"
+                        "Disconnected from plugin portal websocket (code $code, reason: $reason)"
                     )
 
                     if (isEnabled && shouldReconnectAfterClose(code)) {
@@ -160,15 +174,13 @@ object TypedSocketManager {
                     }
                 }
 
-                override fun onError(ex: Exception?) {
-                    PortalLogger.error("WebSocket error: ${ex?.message ?: ex?.javaClass?.simpleName ?: "unknown error"}")
+                override fun onFailure(socket: PortalHttp.TextSocket, error: Throwable) {
+                    PortalLogger.error("WebSocket error: ${error.message ?: error.javaClass.simpleName}")
                     if (isEnabled) {
                         scheduleReconnect()
                     }
                 }
-            }
-
-            client?.connect()
+            })
 
         } catch (e: Exception) {
             PortalLogger.error("Failed to connect to websocket: ${e.message ?: e::class.simpleName}")
