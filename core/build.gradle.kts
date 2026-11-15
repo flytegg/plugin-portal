@@ -11,5 +11,4 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.2")
     implementation("gs.mclo:api:4.0.3")
     implementation("com.github.HangarMC:HangarJarScanner:906710dc36")
-    implementation("dev.masecla:Modrinth4J:2.0.0")
 }
