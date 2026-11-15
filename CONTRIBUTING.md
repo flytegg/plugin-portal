@@ -125,11 +125,13 @@ property is set.
 To check that an existing installation survives a JAR replacement:
 
 ```bash
-PAPER_JAVA_HOME=/path/to/jdk25 bun scripts/smoke-in-place-upgrade.ts 3.8.7 3.8.9 --server-jar /path/to/paper-26.3.jar --dev
+PAPER_JAVA_HOME=/path/to/jdk21 bun scripts/smoke-in-place-upgrade.ts 3.8.7 --server-jar /path/to/paper.jar
 ```
 
-This runs the released JAR first, installs ViaVersion, replaces only Plugin Portal,
-and checks the saved installation after restart.
+This runs the released JAR first, installs four plugins and blacklists one, replaces
+only Plugin Portal, then checks list, blacklist, update, uninstall, config and tracking
+after restart. It uses the local API by default; set `PP_SMOKE_API=production` to use
+production.
 
 The built plugin JAR is written to `out/PluginPortal-<version>.jar`.
 ProGuard removes unused library classes from it (`:distribution:shrinkJar`, run by
