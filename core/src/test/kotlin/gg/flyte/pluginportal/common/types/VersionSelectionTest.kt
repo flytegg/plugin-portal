@@ -405,7 +405,7 @@ class VersionSelectionTest {
         }
 
         assertEquals("1.0.0", (selection as ExactVersionSelection.Found).version.versionNumber)
-        assertEquals(0, selection.version.bestServerTypeRank(listOf(ServerType.PAPER, ServerType.SPIGOT, ServerType.BUKKIT)))
+        assertEquals(listOf(ServerType.PAPER), selection.version.serverTypes.toList())
     }
 
     @Test

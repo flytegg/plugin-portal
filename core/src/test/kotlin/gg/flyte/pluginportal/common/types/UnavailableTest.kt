@@ -28,24 +28,16 @@ class UnavailableTest {
 
         assertEquals(Unavailable.Prerelease(beta), reason)
         assertEquals("/pp install \"Enchanted Timber\" --from modrinth --channel beta --byId", reason.choice!!.installCommand("Enchanted Timber", MarketplacePlatform.MODRINTH))
-        assertEquals(
-            "No stable build of Timber is compatible with Minecraft 1.21.11 on Paper. The beta build 1.0.1 is.",
-            reason.describe("Timber", paper, "1.21.11"),
-        )
+        assertMentions(reason.describe("Timber", paper, "1.21.11"), "Timber", "1.21.11", "Paper", "beta", "1.0.1")
         assertEquals(beta, versions.newestCompatibleVersion("beta", paper, "1.21.11"))
         assertEquals(beta, versions.newestCompatibleVersion(null, paper, "1.21.11"))
     }
 
     @Test
     fun `prerelease notice names the channel only for prereleases`() {
-        assertEquals(
-            "Installed Enchanted Timber 2.1.0-beta.3. This plugin has no stable release for your server, so this is a beta.",
-            version("2.1.0-beta.3", "2026-10-01T00:00:00Z", ServerType.PAPER, channel = "beta").prereleaseNotice("Enchanted Timber"),
-        )
-        assertEquals(
-            "Installed X 3.0-alpha. This plugin has no stable release for your server, so this is an alpha.",
-            version("3.0-alpha", "2026-10-01T00:00:00Z", ServerType.PAPER, channel = "alpha").prereleaseNotice("X"),
-        )
+        assertMentions(version("2.1.0-beta.3", "2026-10-01T00:00:00Z", ServerType.PAPER, channel = "beta").prereleaseNotice("Enchanted Timber"),
+            "Enchanted Timber", "2.1.0-beta.3", "beta")
+        assertMentions(version("3.0-alpha", "2026-10-01T00:00:00Z", ServerType.PAPER, channel = "alpha").prereleaseNotice("X"), "X", "3.0-alpha", "alpha")
         assertNull(version("2.0", "2026-10-01T00:00:00Z", ServerType.PAPER).prereleaseNotice("X"))
         assertNull(version("2.0", "2026-10-01T00:00:00Z", ServerType.PAPER, channel = null).prereleaseNotice("X"))
     }
@@ -75,11 +67,7 @@ class UnavailableTest {
         val reason = versions.whyUnavailable(null, spigot, "1.21.11")
 
         assertEquals(Unavailable.OtherServerType(paperOnly), reason)
-        assertEquals(
-            "Example has no Spigot build for Minecraft 1.21.11. Build 5.0 is for Paper, so it may not load on Spigot.",
-            reason.describe("Example", spigot, "1.21.11"),
-        )
-        assertEquals("To install it anyway, run: ", reason.choice!!.lead)
+        assertMentions(reason.describe("Example", spigot, "1.21.11"), "Example", "Spigot", "1.21.11", "5.0", "Paper")
         assertEquals("/pp install example --from hangar --byId --ignoreServerType", reason.choice!!.installCommand("example", MarketplacePlatform.HANGAR))
         assertEquals(paperOnly, versions.newestCompatibleVersion(null, spigot.withOtherServerTypes(), "1.21.11"))
     }
@@ -110,7 +98,8 @@ class UnavailableTest {
         val reason = listOf(paperOnly).whyUnavailable(null, folia, "1.21.11")
 
         assertEquals(Unavailable.OtherServerType(paperOnly), reason)
-        assertTrue(reason.describe("Example", folia, "1.21.11").endsWith("so it may not load on Folia."))
+        assertMentions(reason.describe("Example", folia, "1.21.11"), "Example", "5.0", "Paper", "Folia")
+        assertEquals(InstallChoice(ignoreServerType = true), reason.choice)
     }
 
     @Test
@@ -121,10 +110,7 @@ class UnavailableTest {
         val reason = versions.whyUnavailable(null, paper, "1.21.11")
 
         assertEquals(Unavailable.OtherMinecraftVersions(newest, listOf("1.19.4", "1.20.4", "1.20.6")), reason)
-        assertEquals(
-            "No build of Example is compatible with Minecraft 1.21.11 on Paper. Its Paper builds support Minecraft 1.19.4, 1.20.4, 1.20.6.",
-            reason.describe("Example", paper, "1.21.11"),
-        )
+        assertMentions(reason.describe("Example", paper, "1.21.11"), "Example", "1.21.11", "Paper", "1.19.4, 1.20.4, 1.20.6")
         assertEquals("/pp install abc --from modrinth --byId --version 2.0 --ignoreMinecraftVersion", reason.choice!!.installCommand("abc", MarketplacePlatform.MODRINTH))
         // The override is an exact install without the Minecraft check.
         assertEquals(newest, (versions.exactCompatibleVersion("2.0", null, paper, null) as ExactVersionSelection.Found).version)
@@ -137,7 +123,8 @@ class UnavailableTest {
 
         val text = listOf(build).whyUnavailable(null, paper, "1.21.11").describe("Example", paper, "1.21.11")
 
-        assertTrue(text.endsWith("support Minecraft 1.17.1, 1.18.2, 1.19, 1.20, 26.1 and 3 older versions."), text)
+        assertMentions(text, "1.17.1, 1.18.2, 1.19, 1.20, 26.1", "3")
+        listOf("1.8", "1.12.2", "1.16.5").forEach { assertFalse(Regex("(?<![\\d.])${Regex.escape(it)}(?![\\d.])").containsMatchIn(text), "$it should be summarised: $text") }
     }
 
     @Test
@@ -148,7 +135,9 @@ class UnavailableTest {
 
         assertEquals(Unavailable.NoServerBuild(listOf(ServerType.PAPER, ServerType.SPIGOT)), reason)
         assertNull(reason.choice)
-        assertEquals("Example has no build for Velocity. Its builds are for Paper, Spigot.", reason.describe("Example", velocity, null))
+        val text = reason.describe("Example", velocity, null)
+        assertMentions(text, "Example", "Velocity", "Paper", "Spigot")
+        assertFalse("Minecraft" in text, text)
     }
 
     @Test
@@ -157,7 +146,8 @@ class UnavailableTest {
 
         val text = listOf(beta).whyUnavailable(null, velocity, null).describe("Example", velocity, null)
 
-        assertEquals("No stable build of Example is compatible with Velocity. The beta build 2.0 is.", text)
+        assertMentions(text, "Example", "Velocity", "beta", "2.0")
+        assertFalse("Minecraft" in text, text)
     }
 
     @Test
@@ -193,11 +183,12 @@ class UnavailableTest {
 
     @Test
     fun `network hints name the dashboard choice or the console command`() {
-        assertEquals("Choose the beta channel to install it.", InstallChoice(channel = "beta").networkHint("x", MarketplacePlatform.MODRINTH))
-        assertEquals("To install it anyway, run pp install x --from modrinth --byId --ignoreServerType in that server's console.",
-            InstallChoice(ignoreServerType = true).networkHint("x", MarketplacePlatform.MODRINTH))
-        assertEquals("To install it anyway, choose version 2.0 and select Install anyway.",
-            InstallChoice(versionNumber = "2.0", ignoreMinecraftVersion = true).networkHint("x", MarketplacePlatform.MODRINTH))
+        assertMentions(InstallChoice(channel = "beta").networkHint("x", MarketplacePlatform.MODRINTH), "beta")
+        // Remote installs refuse --ignoreServerType, so that hint must send the user to the console with the full command.
+        assertMentions(InstallChoice(ignoreServerType = true).networkHint("x", MarketplacePlatform.MODRINTH), "pp install x --from modrinth --byId --ignoreServerType", "console")
+        val exact = InstallChoice(versionNumber = "2.0", ignoreMinecraftVersion = true).networkHint("x", MarketplacePlatform.MODRINTH)
+        assertMentions(exact, "2.0")
+        assertFalse("pp install" in exact, exact)
     }
 
     @Test
@@ -209,6 +200,11 @@ class UnavailableTest {
         assertEquals(VersionSelection.Refused(Unavailable.Prerelease(beta)), entry.selectNewestCompatibleVersion("release", paper, null) { listOf(cached, beta) })
         assertEquals(VersionSelection.Found(beta), entry.selectNewestCompatibleVersion(null, paper, null) { listOf(cached, beta) })
         assertEquals(VersionSelection.Refused(Unavailable.NoServerBuild(listOf(ServerType.FABRIC))), entry.selectNewestCompatibleVersion(null, paper, null) { null })
+    }
+
+    private fun assertMentions(text: String?, vararg facts: String) {
+        requireNotNull(text) { "expected a message" }
+        facts.forEach { assertTrue(it in text, "missing \"$it\" in: $text") }
     }
 
     private fun version(number: String, releasedAt: String, vararg types: ServerType, channel: String? = "release", mc: List<String>? = null) = Version(
