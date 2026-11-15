@@ -15,8 +15,7 @@ import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.GSON
-import gg.flyte.pluginportal.common.util.SharedComponents.sendInstalled
-import gg.flyte.pluginportal.common.util.ActionResponseString
+import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.util.async
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component.newline
@@ -43,11 +42,11 @@ class ImportSubCommand {
         async {
             try {
                 if (!url.contains("mclo.gs")) {
-                    return@async audience.sendFailure("Can't import $url: use an mclo.gs link from /pp export.")
+                    return@async audience.sendFailure("Invalid URL. Please provide a valid MCLogs URL")
                 }
 
                 // Initial message
-                audience.sendInfo("Reading the plugin list from mclo.gs…")
+                audience.sendInfo("Fetching plugin list from MCLogs...")
 
                 // Get raw content from MCLogs
                 val id = url.substringAfterLast("/")
@@ -55,19 +54,36 @@ class ImportSubCommand {
                 val platformIds = GSON.fromJson<Array<PlatformId>>(content, Array<PlatformId>::class.java)
 
                 if (platformIds.isEmpty()) {
-                    return@async audience.sendFailure("Can't import: the list has no plugins.")
+                    return@async audience.sendFailure("No plugins found in the import file")
                 }
 
                 // Get plugin details from API
-                val pluginMap: Map<MarketplacePlatform, Map<String, Plugin?>> = API.getAllPluginsByPlatformIds(platformIds.toList()) ?: return@async audience.sendFailure("Can't import: the marketplace did not answer.")
+                val pluginMap: Map<MarketplacePlatform, Map<String, Plugin?>> = API.getAllPluginsByPlatformIds(platformIds.toList()) ?: return@async audience.sendFailure("Failed to fetch plugin details")
                 val plugins = platformIds.map { platformId ->
                     platformId to pluginMap[platformId.platform]?.get(platformId.platformId)
                 }
 
-                audience.sendMessage(title("Importing ${plugins.size} ${if (plugins.size == 1) "plugin" else "plugins"}"))
-                plugins.filter { it.second == null }.forEach { (platformId, _) ->
-                    audience.sendFailure("Can't import ${platformId.platformId}: ${platformId.platform.displayName} has no project with that ID.")
+                // Build initial message
+                var messageComponent: TextComponent = text("")
+                    .append(status(Status.INFO, "Found ${plugins.size} plugins to import:"))
+                    .append(newline())
+                    .append(newline())
+
+                // List all plugins to be installed
+                plugins.forEach { (platformId, plugin) ->
+                    val platform = plugin?.platform(platformId.platform)?.platform
+                    messageComponent = messageComponent
+                        .append(textSecondary(" • "))
+                        .append(textPrimary(plugin?.name ?: platformId.platformId))
+                        .append(text(" from ", NamedTextColor.DARK_GRAY))
+                        .append(text(platform?.name ?: "NOT FOUND", NamedTextColor.AQUA))
+                        .append(newline())
                 }
+
+                audience.sendMessage(messageComponent.boxed())
+
+                // Install each plugin
+                audience.sendInfo("Starting installation of ${plugins.size} plugins...")
 
                 var successCount = 0
                 var skipCount = 0
@@ -76,15 +92,25 @@ class ImportSubCommand {
                 for ((platformId, plugin) in plugins.mapNotNull { (platformId, plugin) -> plugin?.let { platformId to it } }) {
                     if (LocalPluginCache.hasPlugin(plugin)) {
                         skipCount++
-                        audience.sendMessage(body("Skipped ${plugin.name}: it is already installed."))
+                        audience.sendMessage(status(Status.WARNING, "Skipping ${plugin.name} (already installed)").append(newline()))
                         continue
                     }
 
                     try {
                         val platform = plugin.platform(platformId.platform)?.platform
 
+                        audience.sendMessage(
+                            startLine()
+                                .appendSecondary("Installing ")
+                                .appendPrimary(plugin.name)
+                                .append(text(" from ", NamedTextColor.DARK_GRAY))
+                                .append(text(platform?.name ?: "NOT FOUND", NamedTextColor.AQUA))
+                                .appendSecondary("...")
+                                .append(endLine())
+                        )
+
                         if (platform == null) {
-                            audience.sendFailure("Can't import ${plugin.name}: it is not on ${platformId.platform.displayName}.")
+                            audience.sendFailure("Could not find ${platformId.platform.name} data for ${plugin.name}")
                             failCount++
                             continue
                         }
@@ -97,10 +123,10 @@ class ImportSubCommand {
                         )
 
                         if (response.success) {
-                            audience.sendInstalled(plugin.name, response.meta?.version ?: "", platform, restart = false)
+                            audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, platform, false))
                             successCount++
                         } else {
-                            audience.sendFailure("Can't import ${plugin.name}: ${(response as? ActionResponseString<*>)?.error?.trimEnd('.') ?: "the install failed"}.")
+                            response.alertFailure(audience)
                             failCount++
                         }
 
@@ -108,19 +134,25 @@ class ImportSubCommand {
                         Thread.sleep(250)
                     } catch (e: Exception) {
                         failCount++
-                        audience.sendFailure("Can't import ${plugin.name}: ${e.message}.")
+                        audience.sendMessage(
+                            status(Status.FAILURE, "Failed to install ${plugin.name}: ${e.message}").boxed()
+                        )
                     }
                 }
 
                 // Final summary
-                audience.send(if (failCount == 0) Status.SUCCESS else Status.WARNING,
-                    body(listOfNotNull("Imported $successCount", "skipped $skipCount".takeIf { skipCount > 0 },
-                        "failed $failCount".takeIf { failCount > 0 }).joinToString(", ") + "."),
-                    *listOfNotNull(restartNote("load them").takeIf { successCount > 0 }).toTypedArray())
+                audience.sendMessage(
+                    status(
+                        if (failCount == 0) Status.SUCCESS else Status.WARNING,
+                        "Import complete: $successCount installed, $skipCount skipped, $failCount failed"
+                    ).boxed()
+                )
 
             } catch (e: Exception) {
                 val reason = e.message ?: e::class.simpleName
-                audience.sendFailure("Can't import plugins: $reason.")
+                audience.sendMessage(
+                    status(Status.FAILURE, "Failed to import plugins: $reason").boxed()
+                )
                 PortalLogger.warn("Failed to import plugins: $reason")
             }
         }

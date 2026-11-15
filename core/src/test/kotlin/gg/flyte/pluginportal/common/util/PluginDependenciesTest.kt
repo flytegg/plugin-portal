@@ -22,12 +22,13 @@ class PluginDependenciesTest {
     @Test
     fun `a Velocity id matches the marketplace project and installs it exactly`() {
         val hint = dependencyHint("luckperms", listOf(luckPerms), MarketplacePlatform.MODRINTH, "pp")
-        assertEquals(DependencyHint("LuckPerms", "/pp install Vebnzrzj --from modrinth --byId", install = true), hint)
+        assertEquals(DependencyHint("LuckPerms", "/pp install LuckPerms --from modrinth",
+            "/pp install Vebnzrzj --from modrinth --byId", install = true), hint)
     }
 
     @Test
     fun `without marketplace data the hint searches instead of guessing`() {
-        assertEquals(DependencyHint("WorldEdit", "/pp search WorldEdit", install = false),
+        assertEquals(DependencyHint("WorldEdit", "/pp search WorldEdit", "/pp search WorldEdit", install = false),
             dependencyHint("WorldEdit", emptyList(), MarketplacePlatform.MODRINTH, "pp"))
     }
 

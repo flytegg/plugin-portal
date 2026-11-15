@@ -15,7 +15,7 @@ class LampExceptionHandler: DefaultExceptionHandler<PortalCommandActor>() {
 
 
     override fun onMissingArgument(ex: MissingArgumentException, actor: PortalCommandActor, parameter: ParameterNode<PortalCommandActor, *>) {
-        actor.audience.sendFailure("Missing a value for ${parameter.name()}.")
+        actor.audience.sendFailure("No value provided for ${parameter.name()}")
     }
 
     @HandleException
@@ -25,12 +25,15 @@ class LampExceptionHandler: DefaultExceptionHandler<PortalCommandActor>() {
 
     @HandleException
     fun handleMarketplaceException(ex: InvalidMarketplaceException, actor: PortalCommandActor) {
-        actor.audience.sendFailure("Unknown marketplace \"${ex.input()}\". Use ${MarketplacePlatform.entries.joinToString { it.commandName }}.")
+        var comp = status(Status.FAILURE, "Invalid Marketplace Platform: ${ex.input()}")
+            .appendSecondary("\n\n- Acceptable values are: ${MarketplacePlatform.entries.joinToString { it.commandName }}")
+
+        actor.audience.sendMessage(comp.boxed())
     }
 
     @HandleException
     fun handleDisabledCommandException(ex: DisabledCommandException, actor: PortalCommandActor) {
-        actor.audience.sendFailure("${ex.feature} is turned off in config.yml.")
+        actor.audience.sendFailure("${ex.feature} plugins is disabled in config.")
     }
 
     class UnauthenticatedException: CommandErrorException()
@@ -41,7 +44,7 @@ class LampExceptionHandler: DefaultExceptionHandler<PortalCommandActor>() {
     }
 
     override fun onEnumNotFound(ex: EnumNotFoundException, actor: PortalCommandActor) {
-        actor.audience.sendFailure("Unknown value \"${ex.input()}\".")
+        actor.audience.sendFailure("${ex.input()} is not recognised.")
     }
 
 //    override fun invalidEnumValue(actor: CommandActor, exception: EnumNotFoundException) {

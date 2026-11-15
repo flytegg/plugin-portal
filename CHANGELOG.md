@@ -2,9 +2,6 @@
 
 ## 4.0.0-beta.2 (unreleased)
 
-- Use one quiet chat style. Messages lead with the outcome: ✔ for success, ✖ for failure, ⚠ for warnings, and no `[SUCCESS]` tags or divider lines. Only clickable text is aqua, and each click names its action. The console gets the same sentences with `Error:` or `Warning:` and full commands.
-- Let `--ignoreMinecraftVersion` work alone on install and update, locally and on remote targets. It picks the newest build for the server type. A refusal for other Minecraft versions offers **Install anyway**, and Plugin Portal warns after the install when the build lists other versions.
-- Show `/pp list` as one short row per plugin, with a clickable `→ version` when an update exists. Show `/pp view` without the pixel-art icon.
 - Install the newest compatible beta (or alpha) when a plugin has no compatible release, and say so. Releases still win when one fits; `--channel` still forces a channel. Updates follow the same rule.
 - After an install, name each required dependency that is not on the server, with the install command. Dependencies are never installed automatically.
 - Add server inventory to the account dashboard and support links to MC License purchases.

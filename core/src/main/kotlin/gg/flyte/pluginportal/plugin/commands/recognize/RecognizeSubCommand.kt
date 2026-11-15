@@ -56,14 +56,14 @@ class RecognizeSubCommand {
                 val matching = Constants.INSTALL_DIRECTORY.listFiles().filter { it.extension == "jar" && it.name.contains(pluginFileName, true) }
                 if (matching.size == 1) {
                     pluginFile = matching[0]
-                    audience.sendInfo("Using ${pluginFile.name}, the only JAR that matches \"$pluginFileName\".")
+                    audience.sendInfo("Found partial match of '${pluginFile.name}' from '$pluginFileName'")
                 } else {
-                    return@async audience.sendFailure("Can't recognize $pluginFileName: no JAR in the plugins folder matches.")
+                    return@async audience.sendFailure("Plugin file not found: $pluginFileName")
                 }
             }
 
             if (pluginFile.isPluginPortal) {
-                return@async audience.sendInfo("That JAR is Plugin Portal itself.")
+                return@async audience.sendFailure("This plugin looks familiar!") // Easter egg??
             }
 
             val sha256 = HashType.SHA256.hash(pluginFile)
@@ -71,14 +71,14 @@ class RecognizeSubCommand {
 
             // Check if already installed
             if (LocalPluginCache.hasPluginByHash(sha256)) {
-                return@async audience.sendInfo("${pluginFile.name} is already tracked.")
+                return@async audience.sendInfo("Plugin already installed")
             }
 
             if (
                 sha256.lowercase() in ExternalPluginManager.managedHashes() ||
                 pluginFile.name.lowercase() in ExternalPluginManager.managedFileNames()
             ) {
-                return@async audience.sendInfo("${pluginFile.name} is already tracked as an external plugin.")
+                return@async audience.sendInfo("Plugin is already managed as an external plugin")
             }
 
             // Check for polymart.yml file in the jar
@@ -92,7 +92,7 @@ class RecognizeSubCommand {
 
                 if (plugin == null) {
                     logger.info("Lookup failed for polymart plugin $title ($productId). Did not receive a valid response.")
-                    return@async audience.sendFailure("Can't recognize $pluginFileName: Polymart has no product $productId.")
+                    return@async audience.sendFailure("No plugin found for $pluginFileName (polymart)")
                 }
 
                 logger.info("Adding Polymart plugin to cache - ID: $productId, Title: $title, Version: $version")
@@ -100,7 +100,7 @@ class RecognizeSubCommand {
                 LocalPluginCache.add(polymartData.getNewLocalPlugin(plugin.entryId, sha256, sha512))
                 LocalPluginCache.save()
 
-                return@async audience.sendSuccess("Recognized $title $version from Polymart.")
+                return@async audience.sendSuccess("Found Polymart plugin: $title v$version")
             }
 
             val recognized = API.recognizePlugins(listOf(Hash(sha256, sha512)))?.get(sha256)
@@ -108,13 +108,13 @@ class RecognizeSubCommand {
 
             if (recognized == null || recognizedPlugin == null) {
                 logger.info("Unable to find a match for '$pluginFileName'")
-                return@async audience.sendFailure("Can't recognize $pluginFileName: no marketplace plugin matches it.")
+                return@async audience.sendFailure("No plugin found for $pluginFileName")
             }
 
-            val platformPlugin = recognizedPlugin.platforms.best ?: return@async audience.sendFailure("Can't recognize $pluginFileName: no marketplace lists ${recognizedPlugin.name}.")
+            val platformPlugin = recognizedPlugin.platforms.best ?: return@async audience.sendFailure("Could not find an available platform")
             val version = recognized.version
                 ?: platformPlugin.newestCompatibleVersion(null, gg.flyte.pluginportal.common.util.currentServerTypePreference(), gg.flyte.pluginportal.common.util.currentMinecraftVersion())?.versionNumber
-                ?: return@async audience.sendFailure("Can't recognize $pluginFileName: ${recognizedPlugin.name} has no build for this server.")
+                ?: return@async audience.sendFailure("No compatible version found for ${recognizedPlugin.name}")
 
             logger.info("Adding $platformPlugin plugin to cache ${platformPlugin.platformId} ${recognizedPlugin.name}")
 
@@ -141,7 +141,7 @@ class RecognizeSubCommand {
                 MarketplacePluginCache.getOrFetchPluginById(platformPlugin.platform, platformPlugin.platformId)
             }
 
-            audience.sendSuccess("Recognized ${recognizedPlugin.name} $version from ${platformPlugin.platform.displayName}.")
+            audience.sendSuccess("Found plugin: ${recognizedPlugin.name} from ${platformPlugin.platform}.")
         }
     }
 }

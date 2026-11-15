@@ -14,13 +14,10 @@ import gg.flyte.pluginportal.common.types.ExactVersionSelection
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.Unavailable
-import gg.flyte.pluginportal.common.types.reason
-import gg.flyte.pluginportal.common.types.choiceHover
-import gg.flyte.pluginportal.common.types.minecraftMismatchWarning
-import gg.flyte.pluginportal.common.types.whyUnavailable
+import gg.flyte.pluginportal.common.types.describe
 import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.types.exactCompatibleVersionWithFallback
-import gg.flyte.pluginportal.common.util.SharedComponents.sendUpdated
+import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.util.currentMinecraftVersion
 import gg.flyte.pluginportal.common.util.currentServerTypePreference
@@ -46,27 +43,26 @@ class UpdateSubCommand {
         @Switch("refresh") refresh: Boolean = false,
         @Optional @Flag("channel") @SuggestWith(ReleaseChannelSuggestionProvider::class) channel: String? = null,
         @Optional @Flag("version") @Named("version") versionNumber: String? = null,
-        @Optional @Switch(value = "ignoreMinecraftVersion", shorthand = 'M') ignoreMinecraftVersion: Boolean = false,
         @Optional @Flag("server") @SuggestWith(ServerTargetSuggestionProvider::class) server: String? = null,
         @Optional @Flag(value = "servers", shorthand = 'S') @SuggestWith(ServerTargetSuggestionProvider::class) servers: String? = null,
     ) {
         if (ServerTargets.requested(actor, server, servers) { selection ->
             require(!ignoreOutdated && !refresh) { "Remote updates do not support --ignoreOutdated or --refresh." }
-            ServerTargets.change(actor, selection, "update", name, byId, versionNumber, channel, ignoreMinecraftVersion)
+            ServerTargets.change(actor, selection, "update", name, byId, versionNumber, channel)
         }) return
 
         LocalPluginCache.searchPluginsWithFeedback(
             audience,
             name,
             byId,
-            ifSingle = { plugin: LocalPlugin -> handleSinglePlugin(audience, plugin, ignoreOutdated, refresh, channel, versionNumber, ignoreMinecraftVersion) }.async(),
+            ifSingle = { plugin: LocalPlugin -> handleSinglePlugin(audience, plugin, ignoreOutdated, refresh, channel, versionNumber) }.async(),
             ifMore = { plugins: List<LocalPlugin> ->
                 sendLocalPluginListMessage(
                     audience,
-                    "Choose a plugin to update",
+                    "Multiple plugins found, click one to prompt update command",
                     plugins,
                     "update",
-                    buildUpdateSuggestionSuffix(ignoreOutdated, refresh, channel, versionNumber, ignoreMinecraftVersion)
+                    buildUpdateSuggestionSuffix(ignoreOutdated, refresh, channel, versionNumber)
                 )
             },
 
@@ -80,45 +76,24 @@ class UpdateSubCommand {
         refresh: Boolean,
         channel: String?,
         versionNumber: String?,
-        ignoreMinecraftVersion: Boolean,
     ) {
         val targetChannel = channel?.takeIf { it.isNotBlank() }
         val exactVersionNumber = versionNumber?.takeIf { it.isNotBlank() }
         var marketplacePluginOverride: Plugin? = if (refresh) {
             MarketplacePluginCache.refreshPluginById(localPlugin.platform, localPlugin.platformId)
-                ?: return audience.sendFailure("Can't refresh ${localPlugin.name}: the marketplace did not answer.")
+                ?: return audience.sendFailure("Could not refresh ${localPlugin.name} from the marketplace")
         } else null
         var targetVersionOverride: Version? = null
 
-        if (exactVersionNumber != null || ignoreMinecraftVersion) {
+        if (exactVersionNumber != null) {
             val marketplacePlugin = marketplacePluginOverride
                 ?: MarketplacePluginCache.getCachedPluginById(localPlugin.platform, localPlugin.platformId)
                 ?: runCatching { MarketplacePluginCache.getOrFetchPluginById(localPlugin.platform, localPlugin.platformId) }.getOrNull()
-                ?: return audience.sendFailure("Can't update ${localPlugin.name}: ${localPlugin.platform.displayName} has no project with ID ${localPlugin.platformId}.")
+                ?: return audience.sendFailure("Could not find plugin in marketplace (${localPlugin.name} with ID ${localPlugin.platformId} on ${localPlugin.platform})")
             val platformPlugin = marketplacePlugin.platform(localPlugin.platform)
-                ?: return audience.sendFailure("Can't update ${localPlugin.name}: it is no longer on ${localPlugin.platform.displayName}.")
+                ?: return audience.sendFailure("${localPlugin.name} is not available on ${localPlugin.platform}")
             val serverTypes = currentServerTypePreference()
-            val minecraftVersion = if (ignoreMinecraftVersion) null else currentMinecraftVersion()
-
-            if (exactVersionNumber == null) {
-                // --ignoreMinecraftVersion alone: the newest build for this server type, whatever Minecraft version it lists.
-                // Same target rules as a normal update, with no Minecraft version to match.
-                if (targetChannel != null) { localPlugin.preferredChannel = targetChannel; LocalPluginCache.save() }
-                val fetch = { API.getPluginVersions(platformPlugin.platformWithId)?.toList() }
-                targetVersionOverride = localPlugin.targetUpdateVersion(platformPlugin, serverTypes, null, ignoreOutdated, fetch)
-                    ?: if (localPlugin.targetUpdateVersion(platformPlugin, serverTypes, null, true, fetch) != null) {
-                        return audience.sendInfo("${localPlugin.name} ${localPlugin.version} is already up to date.")
-                    } else return sendNoCompatibleUpdate(audience, localPlugin, marketplacePlugin.name,
-                        (fetch() ?: platformPlugin.versions).whyUnavailable(localPlugin.preferredChannel, serverTypes, null))
-            }
-            marketplacePluginOverride = marketplacePlugin
-        }
-
-        if (exactVersionNumber != null) {
-            val marketplacePlugin = marketplacePluginOverride!!
-            val platformPlugin = marketplacePlugin.platform(localPlugin.platform)!! // both checked above
-            val serverTypes = currentServerTypePreference()
-            val minecraftVersion = if (ignoreMinecraftVersion) null else currentMinecraftVersion()
+            val minecraftVersion = currentMinecraftVersion()
 
             val selection = platformPlugin.exactCompatibleVersionWithFallback(exactVersionNumber, targetChannel, serverTypes, minecraftVersion) {
                 API.getPluginVersions(platformPlugin.platformWithId)?.toList()
@@ -127,25 +102,23 @@ class UpdateSubCommand {
             targetVersionOverride = when (selection) {
                 is ExactVersionSelection.Found -> selection.version
                 is ExactVersionSelection.Ambiguous -> {
-                    audience.sendFailure("Can't update ${localPlugin.name} to $exactVersionNumber: builds with that name exist in ${selection.channels.joinToString(", ")}.",
-                        audience.nextStep("Choose one with:", "Choose a channel", "Fill in the command, then add the channel.",
-                            "/pp update \"${localPlugin.platformId}\" --byId --channel <name> --version \"$exactVersionNumber\""))
+                    audience.sendFailure("Multiple compatible versions named $exactVersionNumber exist: ${selection.channels.joinToString(", ")}. Rerun with /pp update \"${localPlugin.platformId}\" --byId --channel <name> --version \"$exactVersionNumber\".")
                     return
                 }
                 ExactVersionSelection.NotFound -> {
-                    audience.sendFailure("Can't update ${localPlugin.name}: no compatible version $exactVersionNumber${targetChannel?.let { " in the $it channel" } ?: ""}.")
+                    audience.sendFailure("No compatible version found for $exactVersionNumber${targetChannel?.let { " on channel $it" } ?: ""}")
                     return
                 }
             }
             marketplacePluginOverride = marketplacePlugin
 
-            val selectedVersion = targetVersionOverride ?: return audience.sendFailure("Can't update ${localPlugin.name}: no compatible version $exactVersionNumber.")
+            val selectedVersion = targetVersionOverride ?: return audience.sendFailure("No compatible version found for $exactVersionNumber")
             val alreadyOnExactVersion = localPlugin.matchesVersion(selectedVersion)
             if (alreadyOnExactVersion && !ignoreOutdated) {
                 localPlugin.preferredChannel = selectedVersion.releaseChannel
                 localPlugin.excludedFromUpdates = true
                 LocalPluginCache.save()
-                audience.sendSuccess("${localPlugin.name} is already on $exactVersionNumber. updateAll now skips it.")
+                audience.sendSuccess("${localPlugin.name} is already on $exactVersionNumber and is excluded from updateAll.")
                 return
             }
         } else if (targetChannel != null) {
@@ -155,11 +128,11 @@ class UpdateSubCommand {
 
         val updateTarget = marketplacePluginOverride?.let { localPlugin.targetUpdateVersion(it) }
         val isUpToDate = marketplacePluginOverride?.let { updateTarget == null } ?: localPlugin.isUpToDate
-        if (exactVersionNumber == null && targetVersionOverride == null && isUpToDate) {
+        if (exactVersionNumber == null && isUpToDate) {
             val plugin = marketplacePluginOverride ?: runCatching { localPlugin.marketplacePlugin }.getOrNull()
             val reason = plugin?.let { localPlugin.whyNoCompatibleUpdate(it) }
             if (reason != null) return sendNoCompatibleUpdate(audience, localPlugin, plugin.name, reason)
-            if (!ignoreOutdated) return audience.sendInfo("${localPlugin.name} ${localPlugin.version} is already up to date.")
+            if (!ignoreOutdated) return audience.sendSuccess("Plugin is already up to date")
         }
 
         audience.sendMessage(progress("Updating", localPlugin.name))
@@ -174,40 +147,40 @@ class UpdateSubCommand {
             ignoreOutdated,
             marketplacePluginOverride,
             targetVersionOverride,
-            preferredChannelOverride = if (exactVersionNumber != null) targetVersionOverride?.releaseChannel else null,
+            preferredChannelOverride = targetVersionOverride?.releaseChannel,
             excludedFromUpdatesOverride = if (exactVersionNumber != null) true else localPlugin.excludedFromUpdates,
         )
 
         if (response.success) {
             val installedVersion = response.meta?.version ?: targetVersionOverride?.versionNumber ?: updateTarget?.versionNumber ?: "unknown"
-            audience.sendUpdated(localPlugin.name, localPlugin.version, installedVersion, targetPlatform)
-            if (ignoreMinecraftVersion) targetVersionOverride?.minecraftMismatchWarning(localPlugin.name, currentMinecraftVersion())?.let { audience.sendWarning(it) }
-            if (exactVersionNumber != null) audience.sendInfo("updateAll skips ${localPlugin.name} because you chose a specific version.")
+            audience.sendMessage(
+                SharedComponents.successfullyUpdatedPlugin(
+                    localPlugin.name,
+                    localPlugin.version,
+                    installedVersion,
+                    targetPlatform,
+                )
+            )
+            if (exactVersionNumber != null) audience.sendInfo("${localPlugin.name} is excluded from updateAll because you installed a specific version.")
         } else {
-            response.alertFailure(audience, "update ${localPlugin.name}")
+            response.alertFailure(audience)
         }
     }
 
-    /** The installed build stays. Offers the prerelease channel, or skipping the Minecraft check, when either would fit. */
+    /** The installed build stays; only a channel switch is offered, since update has no compatibility overrides. */
     private fun sendNoCompatibleUpdate(audience: Audience, localPlugin: LocalPlugin, pluginName: String, reason: Unavailable) {
-        val minecraft = currentMinecraftVersion()
-        val message = "Can't update $pluginName: ${reason.reason(currentServerTypePreference(), minecraft)}. ${localPlugin.version} stays installed."
-        if (reason is Unavailable.OtherMinecraftVersions) return audience.sendFailure(message, audience.nextStep("To update anyway, run:",
-            "Update anyway", reason.choiceHover(minecraft) ?: "", "/pp update ${localPlugin.platformId.quotedArgument()} --byId --ignoreMinecraftVersion"))
+        val message = reason.describe(pluginName, currentServerTypePreference(), currentMinecraftVersion()) + " The installed version stays."
         val channel = (reason as? Unavailable.Prerelease)?.version?.releaseChannel
             ?: return audience.sendFailure(message)
-        audience.sendFailure(message, audience.nextStep("To switch to that channel, run:", "Switch to $channel",
-            "Follow the $channel channel and update ${localPlugin.name} to its newest build.",
-            "/pp update ${localPlugin.platformId.quotedArgument()} --byId --channel ${channel.quotedArgument()}"))
+        audience.sendFailure(message, "To switch to that channel, run: ", "/pp update ${localPlugin.platformId.quotedArgument()} --byId --channel ${channel.quotedArgument()}")
     }
 
-    private fun buildUpdateSuggestionSuffix(ignoreOutdated: Boolean, refresh: Boolean, channel: String?, versionNumber: String?, ignoreMinecraftVersion: Boolean): String {
+    private fun buildUpdateSuggestionSuffix(ignoreOutdated: Boolean, refresh: Boolean, channel: String?, versionNumber: String?): String {
         val parts = mutableListOf<String>()
         if (ignoreOutdated) parts += "--ignoreOutdated"
         if (refresh) parts += "--refresh"
         channel?.takeIf { it.isNotBlank() }?.let { parts += "--channel \"$it\"" }
         versionNumber?.takeIf { it.isNotBlank() }?.let { parts += "--version \"$it\"" }
-        if (ignoreMinecraftVersion) parts += "--ignoreMinecraftVersion"
         return if (parts.isEmpty()) "" else " ${parts.joinToString(" ")}"
     }
 }

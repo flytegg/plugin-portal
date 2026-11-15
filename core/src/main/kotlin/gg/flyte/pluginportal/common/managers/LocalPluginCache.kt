@@ -170,13 +170,13 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             ?: return run { // They possibly manually changed ID or our database down?
                 ServerTelemetryManager.recordManagedPluginUpdateFailed()
                 PortalLogger.log(initiator, PortalLogger.Action.FAILED_UPDATE, target)
-                ActionResponseString(false, "the marketplace has no data for it")
+                ActionResponseString(false, "Could not find plugin in marketplace ($target)")
             }
 
         val targetVersion = targetVersionOverride ?: targetUpdateVersion(marketplacePlugin, includeCurrent = ignoreOutdated)
-            ?: return ActionResponseString(false, "no compatible version${preferredChannel?.let { " in the $it channel" } ?: ""}")
+            ?: return ActionResponseString(false, "No compatible version found for ${preferredChannel ?: "the default channel"}")
 
-        if (!ignoreOutdated && matchesVersion(targetVersion)) return ActionResponseString(false, "it is already up to date")
+        if (!ignoreOutdated && matchesVersion(targetVersion)) return ActionResponseString(false, "Plugin is already up to date")
 
         // The reason goes back in the response, which every caller shows once.
         var failure: String? = null
@@ -205,7 +205,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         } else {
             ServerTelemetryManager.recordManagedPluginUpdateFailed()
             PortalLogger.log(initiator, PortalLogger.Action.FAILED_UPDATE, target)
-            return ActionResponseString<LocalPlugin>(false, failure ?: "the download failed", null)
+            return ActionResponseString<LocalPlugin>(false, failure?.let { "Plugin failed to update: $it" } ?: "Plugin failed to update", null)
         }
 
     }
@@ -257,7 +257,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             ?: listOf()
         else LocalPluginCache.filter { plugin -> plugin.name.startsWith(prefix ?: "", ignoreCase = true) }
 
-        plugins.ifEmpty { return audience.sendFailure(if (nameIsId) "No tracked plugin has ID $name." else "No tracked plugin matches \"$name\".") }
+        plugins.ifEmpty { return audience.sendFailure("No plugins found") }
 
         if (plugins.size == 1) ifSingle.invoke(plugins.first())
         else ifMore.invoke(plugins)

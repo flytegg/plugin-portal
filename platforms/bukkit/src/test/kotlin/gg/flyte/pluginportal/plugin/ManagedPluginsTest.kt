@@ -125,28 +125,10 @@ class ManagedPluginsTest {
             assertTrue(records(name).isEmpty(), "$name installed without the opt-in")
             // The console prints the command as text; that is what an admin copies.
             val offered = Regex("/pp install [^\\n]+").findAll(text(refusal)).single().value.trim()
-            val installed = text(console(offered.removePrefix("/")))
+            console(offered.removePrefix("/"))
             assertEquals(1, records(name).size, "$offered did not install $name: ${text(refusal)}")
-            // Skipping the Minecraft check installs the newest build and says which versions it lists.
-            if (name == "OldMinecraft") assertTrue("--version" !in offered && "Warning:" in installed && "1.8.8" in installed, "$offered\n$installed")
             assertEquals(1, jars(name).size, offered)
         }
-    }
-
-    @Test
-    fun `update skips the Minecraft check only when asked`() {
-        publish("Legacy", "1.0")
-        console("pp install Legacy")
-        TestServer.fixtures.removeIf { it.name == "Legacy" }
-        catalog("Legacy", version("Legacy", "2.0", minecraft = listOf("1.8.8"), released = 2_000_000_000_000), version("Legacy", "1.0", released = 1))
-
-        // A plain update keeps the check: 2.0 lists only 1.8.8, so 1.0 stays.
-        val plain = text(console("pp update Legacy"))
-        assertEquals("1.0", records("Legacy").single().version, plain)
-
-        val updated = text(console("pp update Legacy --ignoreMinecraftVersion"))
-        assertEquals("2.0", records("Legacy").single().version, updated)
-        assertTrue("Warning:" in updated && "1.8.8" in updated, updated)
     }
 
     @Test

@@ -255,7 +255,6 @@ class ChatGalleryCapture {
         add("install-already", "Install a plugin that is already installed", "/pp install LuckPerms")
         add("install-wrong-platform", "Install refused: no build for this server type", "/pp install Velocitab")
         add("install-wrong-version", "Install refused: no build for this Minecraft version", "/pp install LegacyKits")
-        add("install-anyway", "Install anyway: skip the Minecraft check", "/pp install legacykits --from modrinth --byId --ignoreMinecraftVersion")
         add("install-not-found", "Install a plugin that does not exist", "/pp install Zyxwvut")
         add("install-ambiguous", "Install an ambiguous name", "/pp install Chunky")
 

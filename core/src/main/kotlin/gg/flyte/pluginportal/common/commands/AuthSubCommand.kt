@@ -8,9 +8,6 @@ import gg.flyte.pluginportal.common.util.delay
 import gg.flyte.pluginportal.common.util.HttpInfo
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.event.ClickEvent
-import net.kyori.adventure.text.event.HoverEvent
-import net.kyori.adventure.text.format.NamedTextColor
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.Named
 import revxrsal.commands.annotation.Optional
@@ -33,59 +30,98 @@ class AuthSubCommand {
         when (action?.lowercase()) {
             "set" -> {
                 if (key == null || key.trim().isEmpty()) {
-                    audience.sendFailure("Can't save an empty key.", line(body("Usage: "),
-                        audience.action("/pp key set <key>", "Fill in the command, then paste your key.", "/pp key set ")))
+                    val message = status(Status.FAILURE, "Please provide a valid API key")
+                        .append(Component.newline())
+                        .appendSecondary("Usage: /pp key set <key>")
+                    audience.sendMessage(message.boxed())
                     return
                 }
-
+                
                 val trimmedKey = key.trim()
-
+                
                 // Validate key using the API endpoint
                 delay(2, true) {
                     val validationResult = validateKey(trimmedKey)
-
-                    if (!validationResult.isValid) return@delay audience.sendFailure("That key is not valid. Check it on the dashboard and try again.")
-                    if (!Config.setApiKey(trimmedKey)) return@delay audience.sendFailure("Can't save the key: config.yml could not be written.")
-                    // Use the saved key for authenticated API requests in this session.
-                    runCatching {
-                        API.enableAuthenticatedClient(trimmedKey)
-                        PluginPortalBase.info.refreshPremiumEntitlement()
+                    
+                    if (validationResult.isValid) {
+                        // Key is valid, save it
+                        val success = Config.setApiKey(trimmedKey)
+                        if (!success) {
+                            audience.sendMessage(status(Status.FAILURE, "Failed to save API key to config").boxed())
+                            return@delay
+                        }
+                        
+                        // Use the saved key for authenticated API requests in this session.
+                        try {
+                            API.enableAuthenticatedClient(trimmedKey)
+                            PluginPortalBase.info.refreshPremiumEntitlement()
+                            audience.sendMessage(status(Status.SUCCESS, "API key validated and saved!").boxed())
+                        } catch (e: Exception) {
+                            audience.sendMessage(status(Status.SUCCESS, "API key validated and saved!").boxed())
+                        }
+                    } else {
+                        audience.sendMessage(status(Status.FAILURE, "Invalid API key").boxed())
                     }
-                    audience.sendSuccess("Saved and checked your key.")
                 }
             }
-
+            
             "get" -> {
-                val apiKey = Config.getApiKey() ?: return audience.sendInfo("No key is saved.",
-                    line(body("Add one with "), audience.action("/pp key set <key>", "Fill in the command, then paste your key.", "/pp key set "), body(".")))
-                var message = line(body("Saved key "), value(maskKey(apiKey)))
-                if (!audience.isConsole()) message = line(message, Component.text("  "), Component.text("Copy", NamedTextColor.AQUA)
-                    .clickEvent(ClickEvent.copyToClipboard(apiKey))
-                    .hoverEvent(HoverEvent.showText(body("Copy the full key to your clipboard."))))
-                audience.sendMessage(message)
+                val apiKey = Config.getApiKey()
+                
+                if (apiKey != null) {
+                    // Create clickable component to copy the key
+                    val keyComponent = Component.text("${maskKey(apiKey)} (click to copy)")
+                        .color(net.kyori.adventure.text.format.NamedTextColor.AQUA)
+                        .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                            Component.text("Click to copy to clipboard")
+                                .color(net.kyori.adventure.text.format.NamedTextColor.YELLOW)
+                        ))
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.copyToClipboard(apiKey))
+                    
+                    audience.sendMessage(keyComponent.boxed())
+                } else {
+                    audience.sendMessage(status(Status.FAILURE, "No API key configured").boxed())
+                }
             }
-
+            
             "clear" -> {
                 Config.clearAuthenticationKey()
                 API.enableAuthenticatedClient(null)
                 PluginPortalBase.info.refreshPremiumEntitlement()
-                audience.sendSuccess("Removed the saved key.")
+                audience.sendMessage(status(Status.SUCCESS, "API key cleared").boxed())
             }
-
+            
             else -> {
-                fun row(command: String, text: String, does: String, fill: String = command) =
-                    line(audience.action(command, does, fill), body("  $text"))
-                audience.sendMessage(lines(
-                    title("Plugin Portal key"),
-                    row("/pp key set <key>", "Save and check a key", "Fill in the command, then paste your key.", "/pp key set "),
-                    row("/pp key get", "Show the saved key", "Show the saved key."),
-                    row("/pp key clear", "Remove the saved key", "Remove the saved key."),
-                    line(body("Get a key from the "), link("dashboard", "Open the Plugin Portal dashboard.", "https://pluginportal.link/dashboard"), body(".")),
-                ))
+                // Default help menu when no action is specified or action is invalid
+                val dashboardLink = Component.text("Plugin Portal Dashboard")
+                    .hyperlink(net.kyori.adventure.text.format.NamedTextColor.AQUA)
+                    .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                        Component.text("Click to open dashboard")
+                            .color(net.kyori.adventure.text.format.NamedTextColor.YELLOW)
+                    ))
+                    .clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl("https://pluginportal.link/dashboard"))
+                
+                val message = status(Status.INFO, "API Key Management")
+                    .append(Component.newline())
+                    .append(Component.newline())
+                    .appendSecondary("Available commands:")
+                    .append(Component.newline())
+                    // Looks off, it's not really off.
+                    .appendSecondary("  /pp key set <key>  - Set and validate API key")
+                    .append(Component.newline())
+                    .appendSecondary("  /pp key get          - Show current API key status")
+                    .append(Component.newline())
+                    .appendSecondary("  /pp key clear       - Remove API key")
+                    .append(Component.newline())
+                    .append(Component.newline())
+                    .appendSecondary("Get your API key from the ")
+                    .append(dashboardLink)
+                
+                audience.sendMessage(message.boxed())
             }
         }
     }
-
+    
     private fun validateKey(key: String): ValidationResult {
         return try {
             val url = "${HttpInfo.getApiBaseUrl()}/premium/validate"
@@ -119,6 +155,6 @@ class AuthSubCommand {
     private fun maskKey(key: String): String {
         val trimmed = key.trim()
         if (trimmed.length <= 8) return "****"
-        return "${trimmed.take(4)}…${trimmed.takeLast(4)}"
+        return "${trimmed.take(4)}...${trimmed.takeLast(4)}"
     }
 }

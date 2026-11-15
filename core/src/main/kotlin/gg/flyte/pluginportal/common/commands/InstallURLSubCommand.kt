@@ -28,7 +28,12 @@ class InstallURLSubCommand {
         if (!sender.isConsole) return audience.sendFailure("Run this command from the server console.")
 
         async {
-            audience.sendMessage(progress("Downloading", url))
+            audience.sendMessage(
+                startLine()
+                    .appendSecondary("Downloading plugin from URL: ")
+                    .appendPrimary(url)
+                    .append(Component.newline())
+            )
             
             val request = DownloadRequest(
                 url = url,
@@ -39,9 +44,13 @@ class InstallURLSubCommand {
             val result = DownloadManager.download(request)
             
             if (result.success) {
-                audience.send(Status.SUCCESS, line(body("Downloaded "), value(result.file?.name ?: url), body(".")), restartNote("load it"))
+                audience.sendMessage(
+                    status(Status.SUCCESS, "Successfully downloaded ${result.file?.name}")
+                        .appendSecondary(" - Please restart your server to enable this plugin")
+                        .append(endLine())
+                )
             } else {
-                audience.sendFailure("Can't download $url: ${result.error?.trimEnd('.') ?: "the download failed"}.")
+                audience.sendFailure(result.error ?: "Download failed")
             }
         }
     }

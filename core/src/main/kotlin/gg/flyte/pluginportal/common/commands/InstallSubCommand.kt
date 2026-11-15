@@ -25,14 +25,12 @@ import gg.flyte.pluginportal.common.types.VersionSelection
 import gg.flyte.pluginportal.common.types.choice
 import gg.flyte.pluginportal.common.types.describe
 import gg.flyte.pluginportal.common.types.prereleaseNotice
-import gg.flyte.pluginportal.common.types.choiceHover
-import gg.flyte.pluginportal.common.types.minecraftMismatchWarning
 import gg.flyte.pluginportal.common.types.exactCompatibleVersionWithFallback
 import gg.flyte.pluginportal.common.types.selectNewestCompatibleVersion
 import gg.flyte.pluginportal.common.types.whyUnavailable
 import gg.flyte.pluginportal.common.types.withOtherServerTypes
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
-import gg.flyte.pluginportal.common.util.SharedComponents.sendInstalled
+import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.util.currentMinecraftVersion
 import gg.flyte.pluginportal.common.util.currentServerTypePreference
@@ -74,6 +72,10 @@ class InstallSubCommand {
     ) {
         val platform = MarketplaceArguments.marketplace(positionalPlatform, from)
         val channel = MarketplaceArguments.channel(positionalChannel, channelFlag)
+        if (ignoreMinecraftVersion && versionNumber.isNullOrBlank()) {
+            audience.sendFailure("Add --version <version> to choose the build that --ignoreMinecraftVersion installs.")
+            return
+        }
         if (ServerTargets.requested(actor, server, servers) { selection ->
             require(!ignoreServerType) { "Remote installs do not support --ignoreServerType. Run the install in that server's console." }
             ServerTargets.install(actor, selection, name, platform, byId, exact, versionNumber, channel, ignoreMinecraftVersion)
@@ -102,14 +104,14 @@ class InstallSubCommand {
 //                    )
 
                     if (platform != null && !Config.isDownloadPlatformEnabled(platform)) {
-                        audience.sendFailure("Can't install ${plugin.name}: downloads from ${platform.displayName} are off in config.yml.")
+                        audience.sendFailure("Downloading from ${platform.name} is disabled in config.yml")
                         return@async
                     }
 
                     val targetChannel = channel?.takeIf { it.isNotBlank() }
                     val targetPlatform = platform?.let { plugin.platform(it) } ?: plugin.platforms.bestDownloadable
                     if (targetPlatform == null) {
-                        audience.sendFailure("Can't install ${plugin.name}: no enabled marketplace offers it. Check DownloadPlatforms.Disabled in config.yml.")
+                        audience.sendFailure("No enabled marketplace offers ${plugin.name}. Check DownloadPlatforms.Disabled in config.yml.")
                         return@async
                     }
 
@@ -124,8 +126,7 @@ class InstallSubCommand {
                         val message = reason.describe(plugin.name, runtimeTypes, minecraftVersion)
                         val offer = reason.choice
                         if (offer == null) audience.sendFailure(message)
-                        else audience.sendFailure(message, audience.nextStep(offer.lead, offer.label, reason.choiceHover(minecraftVersion) ?: offer.does,
-                            (requested + offer).installCommand(targetPlatform.platformId, targetPlatform.platform)))
+                        else audience.sendFailure(message, offer.lead, (requested + offer).installCommand(targetPlatform.platformId, targetPlatform.platform))
                     }
                     val targetVersion = if (exactVersionNumber != null) {
                         val selection = targetPlatform.exactCompatibleVersionWithFallback(exactVersionNumber, targetChannel, serverTypes, minecraftVersion, fetchVersions)
@@ -133,9 +134,7 @@ class InstallSubCommand {
                         when (selection) {
                             is ExactVersionSelection.Found -> selection.version
                             is ExactVersionSelection.Ambiguous -> {
-                                audience.sendFailure("Can't install ${plugin.name} $exactVersionNumber: builds with that name exist in ${selection.channels.joinToString(", ")}.",
-                                    audience.nextStep("Choose one with:", "Choose a channel", "Fill in the command, then add the channel.",
-                                        "/pp install ${name.quotedArgument()}${targetPlatform.platform.fromArgument()} --channel <channel> --exact --version ${exactVersionNumber.quotedArgument()}"))
+                                audience.sendFailure("Multiple compatible versions named $exactVersionNumber exist: ${selection.channels.joinToString(", ")}. Rerun with /pp install ${name.quotedArgument()}${targetPlatform.platform.fromArgument()} --channel <channel> --exact --version ${exactVersionNumber.quotedArgument()}.")
                                 return@async
                             }
                             ExactVersionSelection.NotFound -> {
@@ -167,12 +166,11 @@ class InstallSubCommand {
 //                    val result = DownloadManager.download(request)
                     
                     if (newPlugin != null) {
-                        audience.sendInstalled(plugin.name, newPlugin.version, newPlugin.platform)
-                        if (ignoreMinecraftVersion) targetVersion.minecraftMismatchWarning(plugin.name, currentMinecraftVersion())?.let { audience.sendWarning(it) }
+                        audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.platform))
                         if (targetChannel == null && exactVersionNumber == null) targetVersion.prereleaseNotice(plugin.name)?.let(audience::sendInfo)
                         newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)
                             ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, targetVersion.dependencies.orEmpty(), targetPlatform.platform) }
-                        if (exactVersionNumber != null) audience.sendInfo("updateAll skips ${plugin.name} because you chose a specific version.")
+                        if (exactVersionNumber != null) audience.sendInfo("${plugin.name} is excluded from updateAll because you installed a specific version.")
                     }
                 }
             },

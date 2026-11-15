@@ -54,17 +54,18 @@ class MarketplacePluginCacheTest {
 
     @Test
     fun `premium notice points at updateAll with the invoked root`() {
-        val notice = MarketplacePluginCache.pluginUpdateNotice(1, "/ppv", premium = true)!!
-        assertEquals("1 tracked plugin has an update. Run /ppv updateAll to install it.", notice.text)
-        assertEquals("/ppv updateAll", notice.command)
-        assertEquals("/pp updateAll", MarketplacePluginCache.pluginUpdateNotice(3, "/pp", premium = true)?.command)
+        assertEquals(
+            "1 tracked plugin has an update. Run /ppv updateAll to install it." to "/ppv updateAll",
+            MarketplacePluginCache.pluginUpdateNotice(1, "/ppv", premium = true),
+        )
+        assertEquals("/pp updateAll", MarketplacePluginCache.pluginUpdateNotice(3, "/pp", premium = true)?.second)
     }
 
     @Test
     fun `free notice points at commands the free plan can run`() {
-        val notice = MarketplacePluginCache.pluginUpdateNotice(2, "/pp", premium = false)!!
-        assertEquals("2 tracked plugins have updates. Run /pp list --outdated to see them, then /pp update <name>.", notice.text)
-        assertEquals("/pp list --outdated", notice.command)
+        val (text, command) = MarketplacePluginCache.pluginUpdateNotice(2, "/pp", premium = false)!!
+        assertEquals("2 tracked plugins have updates. Run /pp list --outdated to see them, then /pp update <name>.", text)
+        assertEquals("/pp list --outdated", command)
     }
 
     private fun plugin(name: String, downloads: Int = 0) = Plugin(

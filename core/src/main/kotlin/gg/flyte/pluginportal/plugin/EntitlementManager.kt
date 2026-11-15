@@ -80,9 +80,9 @@ class EntitlementManager(private val plugin: PortalRuntime) {
     }
 
     fun lockedMessage(): String = when (val current = state) {
-        EntitlementState.MissingKey -> "This needs a Plugin Portal key. Run /pp key set <key> to add one."
+        EntitlementState.MissingKey -> "Premium features require a Plugin Portal key. Run /pp key set <key> to configure one."
         is EntitlementState.Invalid -> current.message ?: "The configured Plugin Portal key is not valid for premium features."
-        is EntitlementState.ApiUnavailable -> "Plugin Portal can't check premium access right now. Try again when the API is reachable."
+        is EntitlementState.ApiUnavailable -> "Plugin Portal could not verify premium access right now. Try again once the API is reachable."
         EntitlementState.Valid -> "Premium access is active."
     }
 

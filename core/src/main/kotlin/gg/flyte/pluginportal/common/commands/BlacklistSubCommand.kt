@@ -34,7 +34,7 @@ class BlacklistSubCommand {
     ) {
         if (name.isNullOrBlank()) {
             async {
-                if (full && page != null) return@async audience.sendFailure("Use --full or --page, not both.")
+                if (full && page != null) return@async audience.sendFailure("Use either --full or --page, not both")
                 val configured = Config.getUpdateAllExclusions()
                 val blacklisted = LocalPluginCache
                     .filter { Config.updateAllExclusion(it, configured) != null && it.name != PluginPortalBase.plugin.description.name }
@@ -43,8 +43,9 @@ class BlacklistSubCommand {
                 if (blacklisted.isEmpty()) return@async audience.sendInfo("No plugins are blacklisted from updateAll.")
 
                 val rows = blacklisted.map { plugin ->
-                    "Skipped by updateAll" to {
-                        line(value(plugin.name), meta("  ${plugin.platform.displayName}" + if (plugin.excludedFromUpdates) "" else "  in config.yml"))
+                    "Plugins blacklisted from updateAll" to {
+                        textDark(" - ").appendPrimary(plugin.name)
+                            .appendDark(" (${plugin.platform.name})" + if (plugin.excludedFromUpdates) "" else " config.yml")
                     }
                 }
                 sendPagedRows(audience, rows, page, full, "/pp blacklist")
@@ -59,16 +60,17 @@ class BlacklistSubCommand {
             ifSingle = { plugin: LocalPlugin ->
                 plugin.excludedFromUpdates = !plugin.excludedFromUpdates
                 LocalPluginCache.save()
-                audience.sendSuccess(if (plugin.excludedFromUpdates) "updateAll now skips ${plugin.name}." else "updateAll now includes ${plugin.name}.")
+                val state = if (plugin.excludedFromUpdates) "blacklisted from" else "removed from the blacklist for"
+                audience.sendSuccess("${plugin.name} is now $state updateAll.")
                 val configReason = Config.updateAllExclusion(plugin)
                 if (!plugin.excludedFromUpdates && configReason != null) {
-                    audience.sendInfo("updateAll still skips ${plugin.name}: it is $configReason.")
+                    audience.sendInfo("${plugin.name} is still $configReason in config.yml, so updateAll skips it.")
                 }
             }.async(),
             ifMore = { plugins: List<LocalPlugin> ->
                 sendLocalPluginListMessage(
                     audience,
-                    "Choose a plugin to blacklist",
+                    "Multiple plugins found, click one to toggle update blacklist",
                     plugins,
                     "blacklist"
                 )

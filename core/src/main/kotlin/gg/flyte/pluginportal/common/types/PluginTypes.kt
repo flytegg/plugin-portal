@@ -292,7 +292,7 @@ val Version.isStable: Boolean get() = releaseChannel.isNullOrBlank() || isStable
 
 private fun isStableChannel(channel: String) = channel.equals("release", ignoreCase = true) || channel.equals("stable", ignoreCase = true)
 
-internal val minecraftVersionOrder = Comparator<String> { left, right ->
+private val minecraftVersionOrder = Comparator<String> { left, right ->
     val leftParts = left.split(".").map { it.toIntOrNull() ?: 0 }
     val rightParts = right.split(".").map { it.toIntOrNull() ?: 0 }
     (0 until maxOf(leftParts.size, rightParts.size))

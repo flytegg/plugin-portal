@@ -2,7 +2,9 @@ package gg.flyte.pluginportal.plugin.commands
 
 import gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth
 
-import gg.flyte.pluginportal.common.chat.*
+import gg.flyte.pluginportal.common.chat.sendFailure
+import gg.flyte.pluginportal.common.chat.sendInfo
+import gg.flyte.pluginportal.common.chat.sendSuccess
 import gg.flyte.pluginportal.common.commands.lamp.ExternalPluginSuggestionProvider
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.ExternalPluginResult
@@ -101,14 +103,14 @@ class ExternalSubCommand {
     fun updateAll(audience: Audience) {
         executeAsync(audience) {
             val results = ExternalPluginManager.updateAll(includeManual = true)
-            if (results.isEmpty()) return@executeAsync audience.sendInfo("No installed external plugins can update.")
+            if (results.isEmpty()) return@executeAsync audience.sendInfo("No installed external plugins are eligible for updates")
 
             results.forEach { result ->
                 if (result.success) audience.sendSuccess(result.message) else audience.sendFailure(result.message)
             }
             val changed = results.count { it.changed }
             val failed = results.count { !it.success }
-            audience.send(if (failed == 0) Status.SUCCESS else Status.WARNING, body("Updated $changed${if (failed > 0) ", failed $failed" else ""}."))
+            audience.sendInfo("External update complete: $changed updated, $failed failed")
         }
     }
 
@@ -118,9 +120,9 @@ class ExternalSubCommand {
         executeAsync(audience) {
             val errors = ExternalPluginManager.reload()
             if (errors.isEmpty()) {
-                audience.sendSuccess("Reloaded external-plugins.yml.")
+                audience.sendSuccess("Reloaded external-plugins.yml")
             } else {
-                audience.sendWarning("Reloaded external-plugins.yml with errors: ${errors.joinToString("; ")}.")
+                audience.sendFailure("Reloaded external-plugins.yml with errors: ${errors.joinToString("; ")}")
             }
         }
     }
@@ -139,7 +141,7 @@ class ExternalSubCommand {
         ExternalPluginManager.executeAsync {
             runCatching(operation).onFailure { throwable ->
                 val message = throwable.message ?: throwable::class.simpleName ?: "Unknown error"
-                audience.sendFailure("Can't finish the external plugin change: $message.")
+                audience.sendFailure("External plugin operation failed: $message")
             }
         }
     }

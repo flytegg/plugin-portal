@@ -113,7 +113,7 @@ While the current JVM has removed managed plugins loaded, they remain in the inv
 `restartRequired` also covers staged files with no identified plugin.
 Inventories retain the 500-entry limit. Restart detection checks all entries and staged files.
 
-Local `/pp list` marks staged changes with `restart pending`.
+Local `/pp list` marks staged changes with `Restart to apply`.
 `/pp info` and `/pp link` show the number of changes that require a restart.
 
 ## Architecture and authorization

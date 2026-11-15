@@ -130,7 +130,7 @@ object ServerTargets {
 
     fun requested(actor: PortalCommandActor, server: String?, servers: String?, task: (String) -> Unit): Boolean {
         if (server == null && servers == null) return false
-        if (!actor.hasPermission("pluginportal.network")) actor.audience.sendFailure("You don't have permission to target other servers.")
+        if (!actor.hasPermission("pluginportal.network")) actor.audience.sendFailure("You do not have permission to target other servers.")
         else if (server != null && servers != null) actor.audience.sendFailure("Use --server or --servers, not both.")
         else work(actor) { task(server ?: servers!!) }
         return true
@@ -187,10 +187,10 @@ object ServerTargets {
                     if (ignoreMinecraftVersion) addProperty("ignoreMinecraftVersion", true)
                 })
             } },
-            ifMore = { actor.audience.sendFailure("Can't choose: several plugins match \"$name\". Use its exact name, or its marketplace ID with --byId.") }, exact = exact)
+            ifMore = { actor.audience.sendFailure("More than one plugin matches '$name'. Use its exact name or marketplace project ID with --byId.") }, exact = exact)
     }
 
-    fun change(actor: PortalCommandActor, selection: String, kind: String, name: String, byId: Boolean, version: String? = null, channel: String? = null, ignoreMinecraftVersion: Boolean = false) {
+    fun change(actor: PortalCommandActor, selection: String, kind: String, name: String, byId: Boolean, version: String? = null, channel: String? = null) {
         val targets = resolve(selection)
         val identities = targets.map { node ->
             val plugins = node.getAsJsonObject("inventory")?.getAsJsonArray("plugins")?.map { it.asJsonObject }
@@ -201,9 +201,7 @@ object ServerTargets {
             matches.single().let { it.get("platform").asString to it.get("id").asString }
         }.distinct()
         require(identities.size == 1) { "The plugin uses different marketplace listings on these servers. Select servers with the same listing together." }
-        submit(actor, targets, action(kind, identities.single().first, identities.single().second, version, channel).apply {
-            if (ignoreMinecraftVersion) addProperty("ignoreMinecraftVersion", true)
-        })
+        submit(actor, targets, action(kind, identities.single().first, identities.single().second, version, channel))
     }
 
     fun list(actor: PortalCommandActor, selection: String, page: Int?, full: Boolean, untracked: Boolean) {
@@ -214,11 +212,11 @@ object ServerTargets {
             val plugins = node.getAsJsonObject("inventory")?.getAsJsonArray("plugins")?.map { it.asJsonObject }
                 ?: error("No inventory is available for ${node.get("name").asString}.")
             plugins.filter { !untracked || it.get("id") == null }.map { plugin -> node.get("name").asString to {
-                line(value(plugin.get("name").asString), body("  ${plugin.get("version").asString}"),
-                    meta(plugin.get("id")?.asString?.let { "  ${marketplaceName(plugin.get("platform").asString)} $it" } ?: "  untracked"))
+                textPrimary(plugin.get("name").asString).append(textSecondary("  ${plugin.get("version").asString}"))
+                    .append(textDark(plugin.get("id")?.asString?.let { "  ${plugin.get("platform").asString} $it" } ?: "  Unmanaged"))
             } }
         }
-        if (rows.isEmpty()) actor.audience.sendInfo("No matching plugins on those servers.")
+        if (rows.isEmpty()) actor.audience.sendInfo("No matching plugins on the selected servers.")
         else sendPagedRows(actor.audience, rows, page, full, "/pp list --servers ${nodes.joinToString(",") { it.get("id").asString }}" + if (untracked) " --untracked" else "")
     }
 
@@ -227,16 +225,16 @@ object ServerTargets {
     }
     private fun submit(actor: PortalCommandActor, nodes: List<JsonObject>, action: JsonObject) {
         val operation = PortalApplication.network.submit(nodes.map { it.get("id").asString }, action)
-        val kind = action.get("kind").asString
-        val id = operation.get("id").asString
-        actor.audience.send(Status.SUCCESS, line(body("Sent "), value(kind), body(" to ${nodes.joinToString(", ") { it.get("name").asString }}. "),
-            actor.audience.action("Results", "Show the result on each server.", "/pp history $id", run = true)),
-            body(if (kind == "inventory") "Offline servers skip it." else "Offline servers skip it. Restart servers to apply JAR changes."))
+        actor.audience.sendMessage(Component.empty().append(textPrimary("Operation submitted").bold())
+            .append(Component.newline()).append(textSecondary(nodes.joinToString(", ") { it.get("name").asString }))
+            .append(Component.newline()).append(textPrimary("[Results]").clickEvent(ClickEvent.runCommand("/pp history ${operation.get("id").asString}")))
+            .append(Component.newline()).append(textDark(if (action.get("kind").asString == "inventory") "Offline servers are skipped."
+                else "Offline servers are skipped. Restart to apply JAR changes.")).boxed())
     }
     private fun work(actor: PortalCommandActor, task: () -> Unit) {
         PortalApplication.runtime.executor.execute {
             try { task() }
-            catch (failure: Exception) { actor.audience.sendFailure(failure.message ?: "The server request failed.") }
+            catch (failure: Exception) { actor.audience.sendFailure(failure.message ?: "Server request failed") }
         }
     }
 }
@@ -245,6 +243,3 @@ class ServerTargetSuggestionProvider : SuggestionProvider<PortalCommandActor> {
     override fun getSuggestions(context: ExecutionContext<PortalCommandActor>): Collection<String> =
         if (!context.actor().hasPermission("pluginportal.network")) emptyList() else ServerTargets.suggestions(context.input().source())
 }
-
-/** Inventory JSON stores the enum name; chat shows the marketplace's own spelling. */
-private fun marketplaceName(platform: String) = MarketplacePlatform.of(platform)?.displayName ?: platform

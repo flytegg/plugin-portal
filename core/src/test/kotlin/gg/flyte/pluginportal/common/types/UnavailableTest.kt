@@ -103,7 +103,7 @@ class UnavailableTest {
     }
 
     @Test
-    fun `only other minecraft versions lists supported versions and offers to skip the check`() {
+    fun `only other minecraft versions lists supported versions and offers an exact override`() {
         val newest = version("2.0", "2026-06-02T00:00:00Z", ServerType.PAPER, mc = listOf("1.20.6", "1.20.4"))
         val versions = listOf(newest, version("1.0", "2026-06-01T00:00:00Z", ServerType.PAPER, mc = listOf("1.19.4")))
 
@@ -111,12 +111,9 @@ class UnavailableTest {
 
         assertEquals(Unavailable.OtherMinecraftVersions(newest, listOf("1.19.4", "1.20.4", "1.20.6")), reason)
         assertMentions(reason.describe("Example", paper, "1.21.11"), "Example", "1.21.11", "Paper", "1.19.4, 1.20.4, 1.20.6")
-        // No --version: skipping the check picks the newest build for this server type.
-        assertEquals("/pp install abc --from modrinth --byId --ignoreMinecraftVersion", reason.choice!!.installCommand("abc", MarketplacePlatform.MODRINTH))
-        assertEquals(newest, versions.newestCompatibleVersion(null, paper, null))
-        assertMentions(reason.choiceHover("1.21.11")!!, "1.19.4, 1.20.4, 1.20.6", "1.21.11")
-        assertMentions(newest.minecraftMismatchWarning("Example", "1.21.11")!!, "Example", "2.0", "1.20.4, 1.20.6", "1.21.11")
-        assertNull(version("3.0", "2026-06-03T00:00:00Z", ServerType.PAPER, mc = listOf("1.21.11")).minecraftMismatchWarning("Example", "1.21.11"))
+        assertEquals("/pp install abc --from modrinth --byId --version 2.0 --ignoreMinecraftVersion", reason.choice!!.installCommand("abc", MarketplacePlatform.MODRINTH))
+        // The override is an exact install without the Minecraft check.
+        assertEquals(newest, (versions.exactCompatibleVersion("2.0", null, paper, null) as ExactVersionSelection.Found).version)
     }
 
     @Test

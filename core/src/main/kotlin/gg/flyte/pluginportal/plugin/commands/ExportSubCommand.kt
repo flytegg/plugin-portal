@@ -3,7 +3,10 @@ package gg.flyte.pluginportal.plugin.commands
 import gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth
 
 import gg.flyte.pluginportal.common.PlatformId
-import gg.flyte.pluginportal.common.chat.*
+import gg.flyte.pluginportal.common.chat.Status
+import gg.flyte.pluginportal.common.chat.boxed
+import gg.flyte.pluginportal.common.chat.status
+import gg.flyte.pluginportal.common.chat.textSecondary
 import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.logging.Paste
@@ -31,9 +34,11 @@ class ExportSubCommand {
 
         // Upload to MCLogs
         Paste.upload(exportJson).let { url ->
-            audience.send(Status.SUCCESS, line(body("Exported ${platformIds.size} ${if (platformIds.size == 1) "plugin" else "plugins"} to "),
-                link(url, "Open the export in your browser.", url), body(".")),
-                body("Import it on another server with /pp import $url"))
+            audience.sendMessage(
+                status(Status.SUCCESS, "Exported ${platformIds.size} plugins to")
+                    .append(textSecondary(" $url").clickEvent(ClickEvent.openUrl(url)))
+                    .boxed()
+            )
         }
     }
 }

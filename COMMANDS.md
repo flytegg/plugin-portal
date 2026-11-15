@@ -79,7 +79,7 @@ On Modrinth, use the project ID, such as `P1OZGk5p`, instead of the URL slug.
 | Command | Permission | Purpose |
 | --- | --- | --- |
 | `/pp install <name> [--from <marketplace>] [--channel <channel>] [--byId] [--exact] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion] [--page <number>]` | `pluginportal.manage.install` | Downloads a compatible plugin JAR. |
-| `/pp update <name> [--byId] [--ignoreOutdated] [--refresh] [--channel <channel>] [--version <version>] [--ignoreMinecraftVersion]` | `pluginportal.maintain.update` | Updates one tracked plugin. |
+| `/pp update <name> [--byId] [--ignoreOutdated] [--refresh] [--channel <channel>] [--version <version>]` | `pluginportal.maintain.update` | Updates one tracked plugin. |
 | `/pp updateAll [--ignoreOutdated]` | `pluginportal.maintain.update` | Updates tracked marketplace plugins. Premium. |
 | `/pp blacklist [name] [--byId] [--page <number>] [--full]` | `pluginportal.maintain.update` | Changes the exclusion from `updateAll`. If you omit the name, lists exclusions. |
 | `/pp platform <name> --from <marketplace> [--byId]` | `pluginportal.maintain.update` | Downloads a compatible version from another linked marketplace. |
@@ -91,7 +91,7 @@ After an install, update, uninstall, platform change, or self-upgrade, restart t
 Plugin Portal stages Paper updates in its update folder, normally `plugins/update/`.
 It stages Velocity updates in `plugins/pluginportal/pending-updates/`.
 
-`/pp list` marks installs, updates, and removals that require a restart with `restart pending`. Hover it to see the staged version.
+`/pp list` marks installs, updates, and removals that require a restart with `Restart to apply`.
 For updates, it also shows the staged version.
 While the server or proxy still has a removed plugin loaded, the plugin stays in the list.
 `/pp info` reports how many changes apply after a restart.
@@ -116,14 +116,13 @@ Click the command to fill it in. The console shows it as text.
 | --- | --- |
 | `--channel release` was given, but only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> --from modrinth --channel beta --byId`. |
 | Only a build for another server type is compatible, such as a Paper-only build on Spigot. | Add `--ignoreServerType`. The build may not load. |
-| The builds support only other Minecraft versions. The message lists them. | Click **Install anyway**, or add `--ignoreMinecraftVersion`. Plugin Portal installs the newest build for this server type and warns if it lists other Minecraft versions. |
+| The builds support only other Minecraft versions. The message lists them. | Add `--version <version> --ignoreMinecraftVersion` to install that exact version. |
 
 `--ignoreServerType` accepts builds for other Bukkit-family servers: Paper, Purpur, Pufferfish, Folia, Spigot, and Bukkit.
 It never accepts proxy or modded builds, and does nothing on Velocity.
 On Folia, Plugin Portal still refuses a JAR that is not marked as supporting Folia.
-`--ignoreMinecraftVersion` skips only the Minecraft version check. Add `--version <version>` to pick an exact build.
-Marketplaces often list fewer Minecraft versions than a plugin supports, so the build may still work.
-Plugin Portal does not save these options. `/pp update <name> --ignoreMinecraftVersion` skips the check for one update. `updateAll` keeps the check.
+`--ignoreMinecraftVersion` requires `--version`. It skips only the Minecraft version check.
+Plugin Portal does not save these options. Updates still use the normal checks.
 
 Use `release`, `beta`, or `alpha` for `--channel`. Case does not matter.
 Tab completion offers only the channels that have a build for this server's software and Minecraft version.
@@ -148,7 +147,7 @@ To permit bulk updates again, use `/pp blacklist <name>` to remove that exclusio
 To skip a plugin in every bulk update, add its name to `UpdateAll.Exclude` in `config.yml`.
 `/pp blacklist` lists both kinds of exclusion. Config entries show `config.yml`.
 
-The dashboard's **Install anyway** option bypasses Minecraft-version metadata, like `--ignoreMinecraftVersion`.
+The dashboard's **Install anyway** option bypasses Minecraft-version metadata for an exact release, like `--ignoreMinecraftVersion`.
 It still requires a JAR for the correct server platform.
 The review step records this choice. The choice does not change future compatibility checks.
 
@@ -377,7 +376,7 @@ If this proxy is not linked, tab completion shows `(link this proxy first: /ppv 
 On Velocity, use `/ppv`. The server's `/pp` command remains available.
 Remote `list` supports `--page`, `--full`, `--untracked`, `--all`, and `--detailed`.
 Remote commands do not support `--outdated`, `--external`, `install --ignoreServerType`, `update --refresh`, or `update --ignoreOutdated`.
-Remote installs and updates support `--ignoreMinecraftVersion`, with or without `--version`.
+Remote installs support `--ignoreMinecraftVersion` with `--version`.
 Remote results give the same reasons. For a build for another server type, run the install in that server's console.
 Exact versions and release channels use the same install/update arguments as local commands.
 

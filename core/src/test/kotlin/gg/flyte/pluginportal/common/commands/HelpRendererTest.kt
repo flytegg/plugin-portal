@@ -84,7 +84,7 @@ class HelpRendererTest {
             assertTrue(optionLines.size <= 5, text)
             topic.advanced.forEach { assertFalse(text.contains("  ${it.usage}  "), "${it.usage} should be collapsed:\n$text") }
             if (topic.advanced.isNotEmpty()) assertTrue(text.contains("+ ${topic.advanced.size} advanced option"), text)
-            if (topic.notes.isNotEmpty()) assertTrue(text.contains("Notes"), text)
+            if (topic.notes.isNotEmpty()) assertTrue(text.contains("ⓘ Notes"), text)
             val hoverText = hovers(message).map { it.replace(Regex("\\s*\n[•\\s]*"), " ") }
             (topic.notes + topic.options.mapNotNull { it.note }).forEach { note -> assertTrue(hoverText.any { note in it }, note) }
             hovers(message).flatMap { it.lines() }.forEach { assertTrue(it.length <= 52, "hover line too wide: $it") }
@@ -105,8 +105,8 @@ class HelpRendererTest {
         assertTrue(text.startsWith("/pp install <plugin>\n${install.summary}\n"), text)
         assertTrue(text.contains("\nAdvanced options\n"), text)
         install.options.forEach { option -> assertTrue(text.contains("\n  ${option.usage} "), option.usage) }
-        assertTrue(text.contains("Add --version to pick one."), text)
-        install.notes.forEach { assertTrue(text.contains("\n  $it"), it) }
+        assertTrue(text.contains("Requires --version."), text)
+        install.notes.forEach { assertTrue(text.contains("\n  - $it"), it) }
         assertTrue(text.endsWith("Example: /pp install LuckPerms --from modrinth"), text)
         assertFalse(text.contains("advanced option"), text)
     }
@@ -116,7 +116,7 @@ class HelpRendererTest {
         val first = overview(1, root = "ppv")
         assertTrue(first.startsWith("Plugin Portal · Plugins  1/3\n"), first)
         assertTrue(first.contains("\n/ppv install <plugin>  Install a plugin\n"), first)
-        assertTrue(first.endsWith("‹ Previous    Next ›    Docs"), first)
+        assertTrue(first.endsWith("‹ Prev    Next ›    Docs"), first)
         assertFalse(first.contains("Hover"), first)
         val sent = Sent("ppv", false)
         HelpSubCommand().helpCommand(sent.actor, "2")
@@ -140,7 +140,7 @@ class HelpRendererTest {
         val sent = Sent("ppv", false)
         sent.actor.audience.sendMessage(HelpRenderer.usage(helpTopic("platform")!!))
         val message = sent.messages.single()
-        assertEquals("Usage /ppv platform <plugin> --from <marketplace>\nRun /ppv help platform for options.", plain.serialize(message))
+        assertEquals("/ppv platform <plugin> --from <marketplace>\nRun /ppv help platform for options.", plain.serialize(message))
         assertTrue(clicks(message).containsAll(listOf("/ppv platform ", "/ppv help platform")), clicks(message).toString())
     }
 }

@@ -41,7 +41,7 @@ class SocketActions {
             ?: return@SocketAction PluginActionResponse(false, "Plugin not found on $marketplacePlatform")
         val serverTypes = currentServerTypePreference()
         val actualMinecraftVersion = currentMinecraftVersion()
-        val minecraftVersion = if (data.get("ignoreMinecraftVersion")?.asBoolean == true) null else actualMinecraftVersion
+        val minecraftVersion = if (data.get("ignoreMinecraftVersion")?.asBoolean == true && versionNumber != null) null else actualMinecraftVersion
         val version = if (versionNumber != null) {
             var fetched: List<Version>? = null
             val selection = platformPlugin.exactCompatibleVersionWithFallback(versionNumber, channel, serverTypes, minecraftVersion) {
@@ -121,8 +121,7 @@ class SocketActions {
         val channel = data.get("channel")?.asString?.takeIf { it.isNotBlank() } ?: localPlugin.preferredChannel
         val types = currentServerTypePreference()
         val actualMinecraft = currentMinecraftVersion()
-        val ignoreMinecraft = data.get("ignoreMinecraftVersion")?.asBoolean == true
-        val minecraft = if (ignoreMinecraft) null else actualMinecraft
+        val minecraft = if (data.get("ignoreMinecraftVersion")?.asBoolean == true && versionNumber != null) null else actualMinecraft
         val selected = if (versionNumber != null) {
             var fetched: List<Version>? = null
             when (val selection = platformPlugin.exactCompatibleVersionWithFallback(versionNumber, channel, types, minecraft) { API.getPluginVersions(platformPlugin.platformWithId)?.toList().also { fetched = it } }) {
@@ -130,7 +129,7 @@ class SocketActions {
                 is ExactVersionSelection.Ambiguous -> return@SocketAction PluginActionResponse(false, "Version is ambiguous; select a channel")
                 ExactVersionSelection.NotFound -> return@SocketAction PluginActionResponse(false, (fetched ?: platformPlugin.versions).exactVersionFailure(versionNumber, channel, types, actualMinecraft))
             }
-        } else if (data.has("channel") || ignoreMinecraft) {
+        } else if (data.has("channel")) {
             when (val selection = platformPlugin.selectNewestCompatibleVersion(channel, types, minecraft) { API.getPluginVersions(platformPlugin.platformWithId)?.toList() }) {
                 is VersionSelection.Found -> selection.version
                 is VersionSelection.Refused -> return@SocketAction refusal(remote.name, platformPlugin, selection.reason, types, minecraft)
