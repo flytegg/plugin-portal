@@ -86,4 +86,17 @@ val verifyUniversalJar by tasks.registering {
         }
     }
 }
-tasks.check { dependsOn(verifyUniversalJar) }
+// Paper, Folia and Velocity give the plugin their own Adventure, so the JAR must link
+// against every version they ship: 4.11.0 (Paper 1.18.2) through the newest 5.x.
+val adventureVersions = listOf("4.11.0", "4.26.1", "5.1.1", "5.2.0")
+val verifyAdventureAbi by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Fails if the JAR uses Adventure members missing from a supported server's Adventure."
+    dependsOn(tasks.shadowJar)
+    val artifact = tasks.shadowJar.flatMap { it.archiveFile }
+    inputs.file(artifact)
+    workingDir(rootProject.projectDir)
+    doFirst { commandLine(listOf("python3", "scripts/check-adventure-abi.py", artifact.get().asFile.path) + adventureVersions) }
+}
+
+tasks.check { dependsOn(verifyUniversalJar, verifyAdventureAbi) }
