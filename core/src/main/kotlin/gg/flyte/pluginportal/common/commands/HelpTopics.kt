@@ -46,9 +46,9 @@ private val exact = HelpOption("--exact", text = "Match the full name", note = "
 private fun page(advanced: Boolean = false) = HelpOption("--page", "<number>", "Show another page", "Chat shows eight entries per page.", advanced)
 private fun full(advanced: Boolean = false) = HelpOption("--full", text = "Show every entry", note = "Use --full or --page, not both. Console shows every entry.", advanced = advanced)
 private fun server(action: String, note: String? = null) =
-    HelpOption("--server", "<name>", "$action a remote server", note ?: "Name or UUID. Requires network access.", advanced = true)
+    HelpOption("--server", "<name>", "$action a remote server", note ?: "Name or UUID. On a proxy, velocity.toml names work too.", advanced = true)
 private fun servers(action: String) =
-    HelpOption("--servers", "<names>", "$action several servers", "Comma-separated names or UUIDs.", advanced = true)
+    HelpOption("--servers", "<names>", "$action several servers", "Comma-separated names or UUIDs. On a proxy, velocity.toml names work too.", advanced = true)
 private val channel = HelpOption("--channel", "<channel>", "Allow beta or alpha builds", "Channels: release, beta or alpha. Without --channel only release builds install.")
 private val savedChannel = HelpOption("--channel", "<channel>", "Save a channel for updates", "Channels: release, beta or alpha.")
 
@@ -204,7 +204,7 @@ val helpTopics: List<CommandHelp> = listOf(
     CommandHelp(
         "servers", "Connected servers", "List the servers on your network.",
         options = listOf(page(), full()),
-        notes = listOf("Controller access is required.", "Target servers by name or UUID with --server or --servers."),
+        notes = listOf("Controller access is required.", "Target servers by name or UUID with --server or --servers.", "Each server must link in its own console before you can target it."),
         permission = "pluginportal.network",
     ),
     CommandHelp(
