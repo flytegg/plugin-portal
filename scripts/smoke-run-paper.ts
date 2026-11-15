@@ -105,7 +105,7 @@ try {
 
     await runCommand("pp update ViaVersion --ignoreOutdated --refresh", /Updated ViaVersion:|Successfully updated ViaVersion|Downloaded ViaVersion from (?:MODRINTH|HANGAR)/i, "explicit reinstall", 75_000);
     await runCommand("pp update ViaVersion --refresh --ignoreOutdated", /Updated ViaVersion:/i, "reordered update switches", 75_000);
-    await runCommand("pp list --page 1 --detailed", /Marketplace/, "reordered list options");
+    await runCommand("pp list --page 1 --detailed", /Installed plugins[\s\S]*id=P1OZGk5p/, "reordered list options");
     await runCommand("pp blacklist ViaVersion", /blacklisted from/, "exclude a plugin from bulk updates");
     await runCommand("pp blacklist", /ViaVersion/, "persisted exclusion list");
     await runCommand("pp blacklist --page 1", /ViaVersion/, "paged exclusion list");
