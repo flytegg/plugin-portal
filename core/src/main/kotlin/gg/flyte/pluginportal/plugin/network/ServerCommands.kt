@@ -38,7 +38,7 @@ class ServerCommands {
                 @Optional @Flag("server") @SuggestWith(ServerTargetSuggestionProvider::class) server: String? = null,
                 @Optional @Flag(value = "servers", shorthand = 'S') @SuggestWith(ServerTargetSuggestionProvider::class) servers: String? = null) {
         if (!ServerTargets.requested(actor, server, servers) { ServerTargets.refresh(actor, it) }) {
-            actor.audience.sendFailure("Choose explicit targets: /pp refresh --servers <name,name>. Use /pp servers to list them.")
+            actor.audience.sendFailure("Choose targets: /pp refresh --servers <name,name>, or --servers all. Use /pp servers to list them.")
         }
     }
 

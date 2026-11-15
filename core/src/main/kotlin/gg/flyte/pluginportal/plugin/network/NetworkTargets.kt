@@ -16,6 +16,8 @@ interface TargetSource {
     /** Recent network state, or null; never waits. */
     fun cachedState(): JsonObject?
     val backends: List<ProxyBackend>
+    /** Sends [action] to [targets] and returns the new operation; waits for the API. */
+    fun submit(targets: List<String>, action: JsonObject): JsonObject
 }
 
 object LiveTargetSource : TargetSource {
@@ -25,6 +27,7 @@ object LiveTargetSource : TargetSource {
     override fun state() = PortalApplication.network.state()
     override fun cachedState() = PortalApplication.network.cachedState()
     override val backends get() = PortalApplication.runtime.backends
+    override fun submit(targets: List<String>, action: JsonObject) = PortalApplication.network.submit(targets, action)
 }
 
 /**

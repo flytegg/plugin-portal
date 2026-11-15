@@ -81,7 +81,7 @@ internal class NetworkMessages {
 
     fun showServers(actor: PortalCommandActor, page: Int?, full: Boolean, commandPath: String) = work(actor) {
         if (!validPage(actor, page, full)) return@work
-        val nodes = client.state().getAsJsonArray("nodes").map { it.asJsonObject }
+        val nodes = ServerTargets.targets.state().getAsJsonArray("nodes").map { it.asJsonObject }
         if (nodes.isEmpty()) return@work actor.audience.sendInfo("No linked servers.")
         val rows = nodes.map { node -> "Network nodes" to {
             val id = node.get("id").asString
@@ -101,7 +101,7 @@ internal class NetworkMessages {
 
     fun showOperations(actor: PortalCommandActor, page: Int?, full: Boolean, commandPath: String) = work(actor) {
         if (!validPage(actor, page, full)) return@work
-        val operations = client.state().getAsJsonArray("operations").map { it.asJsonObject }
+        val operations = ServerTargets.targets.state().getAsJsonArray("operations").map { it.asJsonObject }
         if (operations.isEmpty()) return@work actor.audience.sendInfo("No recent operations.")
         val rows = operations.map { operation -> "Recent operations" to {
             val id = operation.get("id").asString
@@ -116,10 +116,16 @@ internal class NetworkMessages {
 
     fun showOperation(actor: PortalCommandActor, operationId: String, page: Int?, full: Boolean, commandPath: String) = work(actor) {
         if (!validPage(actor, page, full)) return@work
-        val state = client.state()
+        val state = ServerTargets.targets.state()
         val operation = state.getAsJsonArray("operations").map { it.asJsonObject }
             .find { it.get("id").asString == operationId }
             ?: return@work actor.audience.sendFailure("Operation not found in recent history.")
+        sendOperation(actor, state, operation, page, full, commandPath)
+    }
+
+    /** Each target's outcome; [state] supplies the server names. */
+    fun sendOperation(actor: PortalCommandActor, state: JsonObject, operation: JsonObject, page: Int?, full: Boolean, commandPath: String) {
+        val operationId = operation.get("id").asString
         val names = state.getAsJsonArray("nodes").associate { it.asJsonObject.let { node -> node.get("id").asString to node.get("name").asString } }
         val rows = operation.getAsJsonObject("results").entrySet().map { (id, value) ->
             "Operation ${operationId.take(8)}" to {

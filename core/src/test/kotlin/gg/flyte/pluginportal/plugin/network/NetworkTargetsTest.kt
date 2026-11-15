@@ -37,6 +37,7 @@ class NetworkTargetsTest {
     ) : TargetSource {
         override fun state() = state ?: error("not linked")
         override fun cachedState() = state
+        override fun submit(targets: List<String>, action: JsonObject) = error("not sent in these tests")
     }
     private fun proxy(state: JsonObject = network, backends: List<ProxyBackend> = velocityToml) = FakeSource(state = state, backends = backends)
 
@@ -63,7 +64,7 @@ class NetworkTargetsTest {
 
     @Test fun `completion lists linked servers then unlinked velocity entries`() {
         val output = ServerTargets.suggestions("pp install LuckPerms --servers ", proxy())
-        assertEquals(listOf("proxy", proxyId, "lobby", lobbyId, "Survival World", smpId, "minigames"), output)
+        assertEquals(listOf("all", "proxy", proxyId, "lobby", lobbyId, "Survival World", smpId, "minigames"), output)
         // Same list for --server; the velocity name of a linked node is not repeated.
         assertEquals(output, ServerTargets.suggestions("pp list --server ", proxy()))
         assertFalse(output.contains("survival"))
@@ -77,7 +78,7 @@ class NetworkTargetsTest {
 
     @Test fun `a server without velocity entries completes linked servers only`() {
         val output = ServerTargets.suggestions("pp list --server ", proxy(backends = emptyList()))
-        assertEquals(listOf("proxy", proxyId, "lobby", lobbyId, "Survival World", smpId), output)
+        assertEquals(listOf("all", "proxy", proxyId, "lobby", lobbyId, "Survival World", smpId), output)
     }
 
     @Test fun `unlinked or non-controller nodes complete a hint and refuse targets`() {
@@ -108,10 +109,21 @@ class NetworkTargetsTest {
             assertFailsWith<IllegalArgumentException> { ServerTargets.resolve("nowhere", proxy()) }.message)
     }
 
+    @Test fun `all is typed on its own and selects every linked node that is not revoked`() {
+        val state = state(node(proxyId, "proxy"), node(lobbyId, "lobby"), node(smpId, "survival", revoked = true))
+        assertEquals(listOf(proxyId, lobbyId), ServerTargets.resolve("all", proxy(state)).map { it.get("id").asString })
+        assertEquals(listOf(proxyId, lobbyId), ServerTargets.resolve(" ALL ", proxy(state)).map { it.get("id").asString })
+        assertEquals("Use all on its own: --servers all.",
+            assertFailsWith<IllegalArgumentException> { ServerTargets.resolve("lobby,all", proxy(state)) }.message)
+        assertFailsWith<IllegalArgumentException> { ServerTargets.resolve("all", proxy(state(node(proxyId, "proxy", revoked = true)))) }
+        // all completes only as the first value, never after a comma.
+        assertTrue(ServerTargets.suggestions("pp install X --servers lobby,", proxy(state)).none { it.endsWith(",all") })
+    }
+
     @Test fun `a revoked node is unlinked again`() {
         val state = state(node(proxyId, "proxy"), node(lobbyId, "lobby", """{"port":25566}""", revoked = true))
         val source = proxy(state, listOf(ProxyBackend("lobby", "127.0.0.1:25566")))
-        assertEquals(listOf("proxy", proxyId, "lobby"), ServerTargets.suggestions("pp list --server ", source))
+        assertEquals(listOf("all", "proxy", proxyId, "lobby"), ServerTargets.suggestions("pp list --server ", source))
         assertFailsWith<UnlinkedBackendException> { ServerTargets.resolve("lobby", source) }
     }
 }

@@ -259,6 +259,7 @@ class PluginPortalTest {
             override val commandName = "ppv"
             override fun state() = state
             override fun cachedState() = state
+            override fun submit(targets: List<String>, action: com.google.gson.JsonObject) = error("not sent in this test")
             override val backends = listOf(
                 gg.flyte.pluginportal.common.runtime.ProxyBackend("lobby", "127.0.0.1:25566"),
                 gg.flyte.pluginportal.common.runtime.ProxyBackend("survival", "127.0.0.1:25567"),
@@ -266,6 +267,8 @@ class PluginPortalTest {
             )
         }
         assertEquals(listOf("lobby"), complete("pp install LuckPerms --servers lo"))
+        assertEquals(listOf("all"), complete("pp list --servers a"))
+        assertEquals("all", complete("pp update LuckPerms --servers ").first())
         assertEquals(listOf("\"lobby\""), complete("pp install LuckPerms --servers \"lo"))
         assertEquals(listOf("\"Survival World\""), complete("pp list --server Surv"))
         assertEquals(listOf("\"Survival World\""), complete("pp list --server \"Surv"))
@@ -294,7 +297,8 @@ class PluginPortalTest {
     fun `install offers flags once the plugin name is given`() {
         val afterName = complete("pp install LuckPerms ")
         assertTrue(afterName.containsAll(listOf("--from", "--channel", "--servers", "--version")), afterName.toString())
-        assertEquals(listOf("--server", "--servers"), complete("pp install LuckPerms --ser").sorted())
+        // --server still parses but is no longer offered.
+        assertEquals(listOf("--servers"), complete("pp install LuckPerms --ser"))
         assertFalse(complete("pp install LuckPerms --servers lobby ").contains("--servers"))
         assertTrue(complete("pp install LuckPerms --version 1.0 ").contains("--servers"))
         assertFalse(complete("pp install ").any { it.startsWith("--") }, "the name is still required")

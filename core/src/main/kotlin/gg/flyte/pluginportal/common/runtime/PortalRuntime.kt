@@ -39,7 +39,11 @@ abstract class PortalRuntime : AutoCloseable {
 
     val executor = ScheduledThreadPoolExecutor(4) { work ->
         Thread(work, "PluginPortal-worker").apply { isDaemon = true }
-    }.apply { removeOnCancelPolicy = true }
+    }.apply {
+        removeOnCancelPolicy = true
+        // Delayed chat follow-ups, such as remote results, must not hold up a shutdown.
+        executeExistingDelayedTasksAfterShutdownPolicy = false
+    }
 
     val config: YamlConfiguration by lazy { YamlConfiguration.loadConfiguration(File(dataFolder, "config.yml")) }
     fun saveDefaultConfig() { saveResource("config.yml", false) }

@@ -40,7 +40,8 @@ object ServerTargets {
         val own = typed?.let { argumentSuggestions(actor, input, it) }.orEmpty()
         val lamp = PluginPortalBase.lamp.autoCompleter().complete(actor, input).filter { !openQuote || it.startsWith('"') }
         val names = (own + lamp).map { quote(it, openQuote) }
-        return (names + typed?.let(::flagSuggestions).orEmpty()).distinct()
+        // --server still works but is no longer offered; --servers takes one name or many.
+        return (names + typed?.let(::flagSuggestions).orEmpty()).distinct().filter { it != "--server" }
     }
 
     private fun quote(value: String, openQuote: Boolean) = when {
@@ -136,15 +137,25 @@ object ServerTargets {
         return true
     }
 
+    /** The typed keyword for every linked, non-revoked node. There is no implicit all. */
+    const val ALL = "all"
+
+    fun isAll(selection: String) = selection.trim().equals(ALL, ignoreCase = true)
+
     /**
-     * Linked nodes named by [selection]: names, UUIDs, or this proxy's velocity.toml names for linked nodes.
+     * Linked nodes named by [selection]: `all`, or names, UUIDs, or this proxy's velocity.toml names for linked nodes.
      * A velocity.toml entry that never linked itself is refused; the proxy cannot link it.
      */
     fun resolve(selection: String, source: TargetSource = targets): List<JsonObject> {
         notController(source)?.let { throw IllegalStateException(it) }
         val names = selection.split(',').map(String::trim)
+        val network = NetworkTargets(source.state(), source.nodeId, source.backends)
+        if (names.any { it.equals(ALL, true) }) {
+            require(names.size == 1) { "Use all on its own: --servers all." }
+            return network.nodes.take(100).ifEmpty { throw IllegalArgumentException("No servers are linked. Use /pp servers.") }
+        }
         require(names.isNotEmpty() && names.size <= 100 && names.all { it.isNotEmpty() }) { "Select 1 to 100 server names or UUIDs, separated by commas." }
-        return NetworkTargets(source.state(), source.nodeId, source.backends).select(names)
+        return network.select(names)
     }
 
     /** Why this node cannot target other servers, or null when it can. */
@@ -168,9 +179,11 @@ object ServerTargets {
         val argument = completingTarget(input)?.trim('"') ?: ""
         val prefix = if (',' in argument) argument.substringBeforeLast(',') + "," else ""
         val chosen = prefix.split(',').map { it.lowercase() }
-        return NetworkTargets(state, source.nodeId, source.backends).completionNames()
-            .filter { ',' !in it && '"' !in it && it.lowercase() !in chosen }
+        val names = NetworkTargets(state, source.nodeId, source.backends).completionNames()
+            .filter { ',' !in it && '"' !in it && it.lowercase() !in chosen && !it.equals(ALL, true) }
             .map { prefix + it }
+        // `all` stands alone, so it is offered only as the first value.
+        return if (prefix.isEmpty()) listOf(ALL) + names else names
     }
 
     fun refresh(actor: PortalCommandActor, selection: String) {
@@ -178,32 +191,50 @@ object ServerTargets {
     }
 
     fun install(actor: PortalCommandActor, selection: String, name: String, platform: MarketplacePlatform?, byId: Boolean, exact: Boolean, version: String?, channel: String?, ignoreMinecraftVersion: Boolean = false) {
-        val targets = resolve(selection)
+        val (targets, changesOff) = writable(selection, resolve(selection))
         MarketplacePluginCache.handlePluginSearchFeedback(actor.audience, name, platform, byId,
             ifSingle = { plugin -> work(actor) {
                 val source = platform?.let { plugin.platform(it) } ?: plugin.platforms.bestDownloadable
                     ?: error("No enabled marketplace offers ${plugin.name}. Check DownloadPlatforms.Disabled in config.yml.")
                 submit(actor, targets, action("install", source.platform.name, source.platformId, version, channel).apply {
                     if (ignoreMinecraftVersion) addProperty("ignoreMinecraftVersion", true)
-                })
+                }, changesOff)
             } },
             ifMore = { actor.audience.sendFailure("More than one plugin matches '$name'. Use its exact name or marketplace project ID with --byId.") }, exact = exact)
     }
 
-    fun change(actor: PortalCommandActor, selection: String, kind: String, name: String, byId: Boolean, version: String? = null, channel: String? = null, ignoreMinecraftVersion: Boolean = false) {
-        val targets = resolve(selection)
-        val identities = targets.map { node ->
+    fun change(actor: PortalCommandActor, selection: String, kind: String, name: String, byId: Boolean, version: String? = null, channel: String? = null,
+               ignoreMinecraftVersion: Boolean = false, ignoreServerType: Boolean = false) {
+        val all = isAll(selection)
+        val matched = resolve(selection).mapNotNull { node ->
             val plugins = node.getAsJsonObject("inventory")?.getAsJsonArray("plugins")?.map { it.asJsonObject }
-                ?: error("No inventory is available for ${node.get("name").asString}. Wait for it to connect.")
+                ?: if (all) return@mapNotNull null else error("No inventory is available for ${node.get("name").asString}. Wait for it to connect.")
             val matches = plugins.filter { plugin -> plugin.get("id") != null &&
                 (if (byId) plugin.get("id").asString == name else plugin.get("name").asString.equals(name, true)) }
-            require(matches.size == 1) { "Select one tracked plugin on ${node.get("name").asString}. Use /pp list --server <name> to check its name or ID." }
-            matches.single().let { it.get("platform").asString to it.get("id").asString }
-        }.distinct()
+            // With all, servers without the plugin are left out; named servers must have it.
+            if (all && matches.isEmpty()) return@mapNotNull null
+            require(matches.size == 1) { "Select one tracked plugin on ${node.get("name").asString}. Use /pp list --servers <name> to check its name or ID." }
+            node to matches.single().let { it.get("platform").asString to it.get("id").asString }
+        }
+        require(matched.isNotEmpty()) { "No linked server has a tracked plugin named $name. Use /pp list --servers all to check." }
+        val identities = matched.map { it.second }.distinct()
         require(identities.size == 1) { "The plugin uses different marketplace listings on these servers. Select servers with the same listing together." }
+        val (targets, changesOff) = writable(selection, matched.map { it.first })
         submit(actor, targets, action(kind, identities.single().first, identities.single().second, version, channel).apply {
             if (ignoreMinecraftVersion) addProperty("ignoreMinecraftVersion", true)
-        })
+            if (ignoreServerType) addProperty("ignoreServerType", true)
+        }, changesOff)
+    }
+
+    /**
+     * With all, a plugin change goes only to servers whose console allowed plugin changes; the API refuses the
+     * whole operation if any target has not. Returns those targets and the names left out.
+     */
+    private fun writable(selection: String, nodes: List<JsonObject>): Pair<List<JsonObject>, List<String>> {
+        if (!isAll(selection)) return nodes to emptyList()
+        val (allowed, off) = nodes.partition { it.getAsJsonObject("inventory")?.get("remoteControl")?.asBoolean == true }
+        require(allowed.isNotEmpty()) { "Plugin changes are off on every selected server. Run /pp control enable in each server's console." }
+        return allowed to off.map { it.get("name").asString }
     }
 
     fun list(actor: PortalCommandActor, selection: String, page: Int?, full: Boolean, untracked: Boolean) {
@@ -225,13 +256,18 @@ object ServerTargets {
     private fun action(kind: String, platform: String, id: String, version: String?, channel: String?) = NetworkClient.jsonObject("kind" to kind, "platform" to platform, "id" to id).apply {
         version?.let { addProperty("version", it) }; channel?.let { addProperty("channel", it) }
     }
-    private fun submit(actor: PortalCommandActor, nodes: List<JsonObject>, action: JsonObject) {
-        val operation = PortalApplication.network.submit(nodes.map { it.get("id").asString }, action)
-        actor.audience.sendMessage(Component.empty().append(textPrimary("Operation submitted").bold())
+    private fun submit(actor: PortalCommandActor, nodes: List<JsonObject>, action: JsonObject, changesOff: List<String> = emptyList()) {
+        val operation = targets.submit(nodes.map { it.get("id").asString }, action)
+        val id = operation.get("id").asString
+        var message: Component = Component.empty().append(textPrimary("Operation submitted").bold())
             .append(Component.newline()).append(textSecondary(nodes.joinToString(", ") { it.get("name").asString }))
-            .append(Component.newline()).append(textPrimary("[Results]").clickEvent(ClickEvent.runCommand("/pp history ${operation.get("id").asString}")))
-            .append(Component.newline()).append(textDark(if (action.get("kind").asString == "inventory") "Offline servers are skipped."
-                else "Offline servers are skipped. Restart to apply JAR changes.")).boxed())
+        if (changesOff.isNotEmpty()) message = message.append(Component.newline())
+            .append(textSecondary("Skipped (plugin changes off): ${changesOff.joinToString(", ")}"))
+        actor.audience.sendMessage(message
+            .append(Component.newline()).append(textPrimary("[Results]").clickEvent(ClickEvent.runCommand("/pp history $id")))
+            .append(Component.newline()).append(textSecondary("Results follow here. Offline servers are skipped."))
+            .boxed())
+        ResultWatch(actor, id, targets).start()
     }
     private fun work(actor: PortalCommandActor, task: () -> Unit) {
         PortalApplication.runtime.executor.execute {

@@ -45,10 +45,9 @@ private val byId = HelpOption("--byId", text = "Treat <plugin> as an ID", note =
 private val exact = HelpOption("--exact", text = "Match the full name", note = "Short form -e. Case does not matter.")
 private fun page(advanced: Boolean = false) = HelpOption("--page", "<number>", "Show another page", "Chat shows eight entries per page.", advanced)
 private fun full(advanced: Boolean = false) = HelpOption("--full", text = "Show every entry", note = "Use --full or --page, not both. Console shows every entry.", advanced = advanced)
-private fun server(action: String, note: String? = null) =
-    HelpOption("--server", "<name>", "$action a remote server", note ?: "Name or UUID. On a proxy, velocity.toml names work too.", advanced = true)
-private fun servers(action: String) =
-    HelpOption("--servers", "<names>", "$action several servers", "Short form -S. Comma-separated names or UUIDs. On a proxy, velocity.toml names work too.", advanced = true)
+/** `--server` still works but is left out of help and completion: `--servers` takes one name or many. */
+private fun servers(action: String, note: String? = null) =
+    HelpOption("--servers", "<names|all>", "$action other servers", listOfNotNull("Short form -S. One name or UUID, several with commas, or all. On a proxy, velocity.toml names work too.", note).joinToString(" "), advanced = true)
 private val channel = HelpOption("--channel", "<channel>", "Allow beta or alpha builds", "Channels: release, beta or alpha. Without --channel the newest release installs, or a beta if no release fits.")
 private val savedChannel = HelpOption("--channel", "<channel>", "Save a channel for updates", "Channels: release, beta or alpha.")
 
@@ -63,7 +62,7 @@ val helpTopics: List<CommandHelp> = listOf(
             HelpOption("--external", text = "Only external plugins"),
             HelpOption("--detailed", text = "Versions, IDs and sources", note = "Console output includes these details by default."),
             page(advanced = true), full(advanced = true),
-            server("View", "Remote lists do not support --outdated or --external."), servers("View"),
+            servers("View", "Several servers show one row per plugin. Remote lists do not support --outdated or --external."),
         ),
         notes = listOf("Pending changes show Restart to apply, with the staged version for updates."),
         example = "list --outdated",
@@ -85,10 +84,10 @@ val helpTopics: List<CommandHelp> = listOf(
             from, channel,
             HelpOption("--version", "<version>", "Install an exact version", "An exact version is excluded from updateAll."),
             byId, exact,
-            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts builds for other Bukkit-family servers. They may not load. Local installs only.", advanced = true),
+            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts builds for other Bukkit-family servers. They may not load. Not with --servers.", advanced = true),
             HelpOption("--ignoreMinecraftVersion", text = "Skip the version check", note = "Short form -M. Installs the newest build for this server type, whatever Minecraft version it lists. Add --version to pick one.", advanced = true),
             page(advanced = true).copy(text = "Show more matches"),
-            server("Install on"), servers("Install on"),
+            servers("Install on"),
         ),
         notes = listOf(
             "Restart the server to load the plugin.",
@@ -105,9 +104,9 @@ val helpTopics: List<CommandHelp> = listOf(
             HelpOption("--version", "<version>", "Pick an exact version", "An exact version is excluded from updateAll."),
             HelpOption("--ignoreOutdated", text = "Reinstall this version", note = "Reinstalls the selected compatible version. Local only."),
             byId,
-            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts builds for other Bukkit-family servers. They may not load. Local updates only.", advanced = true),
+            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts builds for other Bukkit-family servers. They may not load.", advanced = true),
             HelpOption("--ignoreMinecraftVersion", text = "Skip the version check", note = "Short form -M. Updates to the newest build for this server type, whatever Minecraft version it lists. updateAll keeps the check.", advanced = true),
-            server("Update on"), servers("Update on"),
+            servers("Update on"),
         ),
         notes = listOf("Restart the server to apply the update."),
         example = "update LuckPerms --refresh",
@@ -123,7 +122,7 @@ val helpTopics: List<CommandHelp> = listOf(
     ),
     CommandHelp(
         "uninstall", "Remove a plugin", "Delete a tracked plugin JAR.", "<plugin>",
-        options = listOf(byId, server("Remove from"), servers("Remove from")),
+        options = listOf(byId, servers("Remove from")),
         notes = listOf("The plugin data folder stays.", "Restart the server to unload the plugin.", "Alias: /pp delete."),
         example = "uninstall LuckPerms",
         aliases = listOf("delete"),
@@ -206,7 +205,7 @@ val helpTopics: List<CommandHelp> = listOf(
     CommandHelp(
         "servers", "Connected servers", "List the servers on your network.",
         options = listOf(page(), full()),
-        notes = listOf("Controller access is required.", "Target servers by name or UUID with --server or --servers.", "Each server must link in its own console before you can target it."),
+        notes = listOf("Controller access is required.", "Target servers by name or UUID with --servers, or all of them with --servers all.", "Restart needed marks servers with changes waiting for a restart.", "Each server must link in its own console before you can target it."),
         permission = "pluginportal.network",
     ),
     CommandHelp(
@@ -230,9 +229,8 @@ val helpTopics: List<CommandHelp> = listOf(
         permission = "pluginportal.network",
     ),
     CommandHelp(
-        "refresh", "Refresh inventories", "Refresh plugin inventories on chosen servers.", "--servers <names>",
-        options = listOf(HelpOption("--server", "<name>", "Refresh one server", "Name or UUID.")),
-        notes = listOf("Controller only.", "Offline servers are skipped.", "There is no implicit all-server target."),
+        "refresh", "Refresh inventories", "Refresh plugin inventories on chosen servers.", "--servers <names|all>",
+        notes = listOf("Controller only.", "Offline servers are skipped.", "Type all to refresh every server; there is no implicit all."),
         example = "refresh --servers lobby,survival",
         permission = "pluginportal.network",
     ),
