@@ -110,7 +110,7 @@ async function runRuntime(runtime: Runtime) {
         row(scenario, "SKIP", "-", "-", "already installed by an earlier case");
         continue;
       }
-      const result = await server.command(`${cmd} install ${plugin.id} ${plugin.market}${plugin.channel ? ` ${plugin.channel}` : ""} --byId`, INSTALL_DONE, 150_000);
+      const result = await server.command(`${cmd} install ${plugin.id} --from ${plugin.market.toLowerCase()}${plugin.channel ? ` --channel ${plugin.channel}` : ""} --byId`, INSTALL_DONE, 150_000);
       const tracked = await trackedPlugin(dataDir, plugin);
       if (!tracked) {
         const refusal = lastLine(result, INSTALL_DONE);
@@ -137,6 +137,7 @@ async function runRuntime(runtime: Runtime) {
     if (!newest || !older) {
       row("update LuckPerms", "SKIP", "-", "-", "fewer than two compatible releases");
     } else {
+      // The 3.x positional marketplace still works.
       await server.command(`${cmd} install ${UPDATE_CASE.id} ${UPDATE_CASE.market} --byId --version ${older.versionNumber}`, INSTALL_DONE, 150_000);
       const before = await trackedPlugin(dataDir, UPDATE_CASE);
       const exactProblems = before ? await fileProblems(dir, runtime, before, false) : ["exact install did not track the plugin"];
