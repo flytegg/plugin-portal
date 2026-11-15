@@ -4,23 +4,26 @@ import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
+import gg.flyte.pluginportal.common.commands.lamp.completionHint
 import gg.flyte.pluginportal.common.commands.lamp.isCompletionHint
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.plugin.PortalApplication
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
-import revxrsal.commands.autocomplete.AsyncSuggestionProvider
+import revxrsal.commands.autocomplete.SuggestionProvider
 import revxrsal.commands.command.ExecutableCommand
 import revxrsal.commands.stream.StringStream
 import revxrsal.commands.node.ExecutionContext
 import revxrsal.commands.node.ParameterNode
-import java.util.concurrent.CompletableFuture
 
 object ServerTargets {
     private val targetArgument = Regex("""(?:^|\s)(?:--servers?|-s|-S)\s+("[^"]*"?|[^\s"]*)$""")
 
     fun completingTarget(input: String): String? = targetArgument.find(input)?.groupValues?.get(1)
+
+    /** Where targets come from; tests swap in a fake network. */
+    @Volatile var targets: TargetSource = LiveTargetSource
 
     /**
      * Completes any argument. Providers return plain names; here a name is quoted when it has a space,
@@ -133,22 +136,44 @@ object ServerTargets {
         return true
     }
 
-    fun resolve(selection: String): List<JsonObject> {
+    /**
+     * Linked nodes named by [selection]: names, UUIDs, or this proxy's velocity.toml names for linked nodes.
+     * A velocity.toml entry that never linked itself is refused; the proxy cannot enroll it.
+     */
+    fun resolve(selection: String, source: TargetSource = targets): List<JsonObject> {
+        notController(source)?.let { throw IllegalStateException(it) }
         val names = selection.split(',').map(String::trim)
         require(names.isNotEmpty() && names.size <= 100 && names.all { it.isNotEmpty() }) { "Select 1 to 100 server names or UUIDs, separated by commas." }
-        val nodes = PortalApplication.network.state().getAsJsonArray("nodes").map { it.asJsonObject }.filter { !it.get("revoked").asBoolean }
-        val selected = names.map { name ->
-            val matches = nodes.filter { it.get("id").asString.equals(name, true) || it.get("name").asString.equals(name, true) }
-            require(matches.isNotEmpty()) { "Server '$name' was not found. Use /pp servers." }
-            require(matches.size == 1) { "More than one server is named '$name'. Use its UUID from /pp servers." }
-            matches.single()
+        return NetworkTargets(source.state(), source.nodeId, source.backends).select(names)
+    }
+
+    /** Why this node cannot target other servers, or null when it can. */
+    private fun notController(source: TargetSource): String? {
+        val self = if (source.commandName == "ppv") "proxy" else "server"
+        return when {
+            source.nodeId == null -> "This $self isn't linked. In the dashboard, choose Add server to get a code, then run /${source.commandName} link <code> in this console."
+            source.role != "controller" -> "This $self is linked as a server, not a controller. Run targeted commands on a linked proxy."
+            else -> null
         }
-        require(selected.map { it.get("id").asString }.distinct().size == selected.size) { "A server was selected more than once." }
-        return selected
+    }
+
+    /**
+     * `--server` and `--servers` values: linked servers, then velocity.toml entries that are not linked.
+     * After `a,` the remaining names follow the comma. Reads only cached state, so it never waits.
+     */
+    fun suggestions(input: String, source: TargetSource = targets): List<String> {
+        if (source.nodeId == null) return listOf(completionHint("link this ${if (source.commandName == "ppv") "proxy" else "server"} first: /${source.commandName} link"))
+        if (source.role != "controller") return listOf(completionHint("only a linked proxy can target servers"))
+        val state = source.cachedState() ?: return emptyList()
+        val argument = completingTarget(input)?.trim('"') ?: ""
+        val prefix = if (',' in argument) argument.substringBeforeLast(',') + "," else ""
+        val chosen = prefix.split(',').map { it.lowercase() }
+        return NetworkTargets(state, source.nodeId, source.backends).completionNames()
+            .filter { ',' !in it && '"' !in it && it.lowercase() !in chosen }
+            .map { prefix + it }
     }
 
     fun refresh(actor: PortalCommandActor, selection: String) {
-        check(PortalApplication.network.role == "controller") { "This node is not a controller" }
         submit(actor, resolve(selection), NetworkClient.jsonObject("kind" to "inventory"))
     }
 
@@ -207,18 +232,22 @@ object ServerTargets {
                 else "Offline servers are skipped. Restart to apply JAR changes.")).boxed())
     }
     private fun work(actor: PortalCommandActor, task: () -> Unit) {
-        PortalApplication.runtime.executor.execute { try { task() } catch (failure: Exception) { actor.audience.sendFailure(failure.message ?: "Server request failed") } }
+        PortalApplication.runtime.executor.execute {
+            try { task() }
+            catch (failure: UnlinkedBackendException) { actor.audience.sendMessage(unlinkedMessage(failure)) }
+            catch (failure: Exception) { actor.audience.sendFailure(failure.message ?: "Server request failed") }
+        }
     }
+
+    internal fun unlinkedMessage(failure: UnlinkedBackendException): Component = status(Status.FAILURE, failure.message!!)
+        .append(Component.newline()).append(textSecondary("Dashboard  "))
+        .append(textPrimary(DASHBOARD_URL).hyperlink().clickEvent(ClickEvent.openUrl(DASHBOARD_URL)).showOnHover("Open the dashboard"))
+        .boxed()
+
+    private const val DASHBOARD_URL = "https://pluginportal.link/dashboard"
 }
 
-class ServerTargetSuggestionProvider : AsyncSuggestionProvider<PortalCommandActor> {
-    override fun getSuggestionsAsync(context: ExecutionContext<PortalCommandActor>): CompletableFuture<Collection<String>> {
-        if (!context.actor().hasPermission("pluginportal.network")) return CompletableFuture.completedFuture(emptyList())
-        val argument = ServerTargets.completingTarget(context.input().source())?.trim('"') ?: ""
-        val prefix = if (',' in argument) argument.substringBeforeLast(',') + "," else ""
-        val names = PortalApplication.network.serverNameSuggestions()
-            .filter { ',' !in it && '"' !in it && it !in prefix.split(',') }
-            .flatMap { name -> (prefix + name).let { if (' ' in it) listOf(it, "\"$it\"") else listOf(it) } }
-        return CompletableFuture.completedFuture(names)
-    }
+class ServerTargetSuggestionProvider : SuggestionProvider<PortalCommandActor> {
+    override fun getSuggestions(context: ExecutionContext<PortalCommandActor>): Collection<String> =
+        if (!context.actor().hasPermission("pluginportal.network")) emptyList() else ServerTargets.suggestions(context.input().source())
 }

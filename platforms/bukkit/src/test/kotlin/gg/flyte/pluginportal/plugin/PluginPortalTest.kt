@@ -254,9 +254,57 @@ class PluginPortalTest {
     }
 
     @Test
+    fun `--servers completes linked and velocity names, quoted after an opened quote`() {
+        val state = com.google.gson.JsonParser.parseString("""{"nodes":[
+            {"id":"00000000-0000-4000-8000-000000000001","name":"proxy","revoked":false},
+            {"id":"00000000-0000-4000-8000-000000000002","name":"lobby","revoked":false,"inventory":{"listen":{"port":25566}}},
+            {"id":"00000000-0000-4000-8000-000000000003","name":"Survival World","revoked":false,"inventory":{"listen":{"port":25567}}}],
+            "enrollments":[]}""").asJsonObject
+        val targets = gg.flyte.pluginportal.plugin.network.ServerTargets
+        val live = targets.targets
+        targets.targets = object : gg.flyte.pluginportal.plugin.network.TargetSource {
+            override val nodeId = "00000000-0000-4000-8000-000000000001"
+            override val role = "controller"
+            override val commandName = "ppv"
+            override fun state() = state
+            override fun cachedState() = state
+            override val backends = listOf(
+                gg.flyte.pluginportal.common.runtime.ProxyBackend("lobby", "127.0.0.1:25566"),
+                gg.flyte.pluginportal.common.runtime.ProxyBackend("survival", "127.0.0.1:25567"),
+                gg.flyte.pluginportal.common.runtime.ProxyBackend("minigames", "127.0.0.1:25568"),
+            )
+        }
+        val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
+        fun complete(input: String) = targets.complete(actor, input)
+        try {
+            assertEquals(listOf("lobby"), complete("pp install LuckPerms --servers lo"))
+            assertEquals(listOf("\"lobby\""), complete("pp install LuckPerms --servers \"lo"))
+            assertEquals(listOf("\"Survival World\""), complete("pp list --server Surv"))
+            assertEquals(listOf("\"Survival World\""), complete("pp list --server \"Surv"))
+            assertEquals(listOf("minigames"), complete("pp update LuckPerms --server mini"))
+            assertEquals(listOf("lobby,minigames"), complete("pp install LuckPerms --servers lobby,m"))
+            assertEquals(listOf("\"lobby,minigames\""), complete("pp install LuckPerms --servers \"lobby,m"))
+            assertEquals(listOf("\"lobby,Survival World\""), complete("pp install LuckPerms --servers lobby,S"))
+
+            assertTrue(server.dispatchCommand(server.consoleSender, "pp list --server lobby,minigames"))
+            var message: Component? = null
+            repeat(50) { if (message == null) message = server.consoleSender.nextComponentMessage() ?: run { Thread.sleep(100); null } }
+            val reply = PlainTextComponentSerializer.plainText().serialize(requireNotNull(message))
+            assertTrue(reply.contains("minigames is in your Velocity config but isn't linked. Add it in the dashboard, then run the link command in that server's console."), reply)
+            assertTrue(reply.contains("Dashboard  https://pluginportal.link/dashboard"), reply)
+        } finally {
+            targets.targets = live
+        }
+    }
+
+    @Test
     fun `completion hints are shown as written`() {
         val actor = PortalCommandActor(net.kyori.adventure.audience.Audience.empty(), "CONSOLE", java.util.UUID(0, 0), true) { true }
         fun complete(input: String) = gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor, input)
+        // This test server is not linked.
+        assertEquals(listOf("(link this server first: /pp link)"), complete("pp install LuckPerms --servers "))
+        assertEquals(listOf("(link this server first: /pp link)"), complete("pp list --server "))
+
         // An uncached search answers at once; point it at a closed local port so the background search never leaves the machine.
         val dev = System.setProperty("pluginportal.dev", "true")
         val apiUrl = System.setProperty("pluginportal.apiUrl", "http://127.0.0.1:9")
