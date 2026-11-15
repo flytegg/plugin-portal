@@ -34,6 +34,32 @@ tasks.named<Test>("test") {
             languageVersion.set(JavaLanguageVersion.of(mockBukkitJavaVersion))
         }
     )
+    useJUnitPlatform { excludeTags("chat-gallery") }
+}
+
+// Captures chat components from real commands, then renders them as Minecraft-style PNGs.
+val chatGalleryDir = layout.buildDirectory.dir("chat-gallery")
+val chatGalleryCapture = tasks.register<Test>("chatGalleryCapture") {
+    group = "verification"
+    description = "Runs gallery scenarios under MockBukkit and writes chat components to build/chat-gallery."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(mockBukkitJavaVersion)) })
+    useJUnitPlatform { includeTags("chat-gallery") }
+    val workDir = layout.buildDirectory.dir("chat-gallery-work").get().asFile
+    workingDir = workDir
+    doFirst { workDir.mkdirs() }
+    systemProperty("chatGallery.out", chatGalleryDir.get().asFile.absolutePath)
+    testLogging { showStandardStreams = true }
+    outputs.upToDateWhen { false }
+}
+
+tasks.register<Exec>("chatGallery") {
+    group = "verification"
+    description = "Captures the chat gallery and renders build/chat-gallery/png."
+    dependsOn(chatGalleryCapture)
+    workingDir(rootProject.projectDir)
+    commandLine("python3", "scripts/render-chat.py", chatGalleryDir.get().asFile.absolutePath)
 }
 
 tasks.register<Exec>("paperSmoke") {
