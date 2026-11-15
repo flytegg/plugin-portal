@@ -15,15 +15,13 @@ import revxrsal.commands.annotation.Subcommand
 import revxrsal.commands.annotation.SuggestWith
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 import gg.flyte.pluginportal.common.commands.lamp.KeyActionSuggestionProvider
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import gg.flyte.pluginportal.common.util.PortalHttp
+import java.net.http.HttpRequest
 import com.google.gson.Gson
 
 @Command("pp", "pluginportal", "ppm")
 class AuthSubCommand {
 
-    private val client = OkHttpClient()
     private val gson = Gson()
 
     @Subcommand("key")
@@ -127,24 +125,17 @@ class AuthSubCommand {
     private fun validateKey(key: String): ValidationResult {
         return try {
             val url = "${HttpInfo.getApiBaseUrl()}/premium/validate"
-            val request = Request.Builder()
-                .url(url)
-                .post("".toRequestBody())
+            val request = PortalHttp.request(url)
+                .POST(HttpRequest.BodyPublishers.noBody())
                 .header("x-api-key", key)
                 .build()
             
-            client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    val responseBody = response.body?.string()
-                    if (responseBody != null) {
-                        val validationResponse = gson.fromJson(responseBody, ValidationResponse::class.java)
-                        ValidationResult(validationResponse.valid, validationResponse.message)
-                    } else {
-                        ValidationResult(false, "Empty response from validation endpoint")
-                    }
-                } else {
-                    ValidationResult(false, "Validation endpoint returned error: ${response.code}")
-                }
+            val response = PortalHttp.send(request)
+            if (response.isSuccessful) {
+                val validationResponse = gson.fromJson(response.body, ValidationResponse::class.java)
+                ValidationResult(validationResponse.valid, validationResponse.message)
+            } else {
+                ValidationResult(false, "Validation endpoint returned error: ${response.code}")
             }
         } catch (e: Exception) {
             ValidationResult(false, "Could not connect to validation endpoint: ${e.message}")

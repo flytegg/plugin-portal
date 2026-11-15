@@ -1,8 +1,8 @@
 package gg.flyte.pluginportal.common.adapters
 
+import gg.flyte.pluginportal.common.util.PortalHttp
 import gg.flyte.pluginportal.common.util.download
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import java.net.http.HttpRequest
 import java.io.File
 import java.net.URL
 import java.nio.file.Path
@@ -23,26 +23,20 @@ class CustomURLAdapter : DownloadAdapter {
         }
         
         try {
-            val client = OkHttpClient.Builder()
-                .followRedirects(true)
-                .build()
-            
-            val httpRequest = Request.Builder()
-                .url(url)
-                .header("User-Agent", "PluginPortal/1.0")
-                .build()
-            
             // Make a HEAD request first to get headers without downloading the whole file
-            val headResponse = client.newCall(httpRequest.newBuilder().head().build()).execute()
+            val headResponse = PortalHttp.send(
+                PortalHttp.request(url)
+                    .header("User-Agent", "PluginPortal/1.0")
+                    .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                    .build()
+            )
             if (!headResponse.isSuccessful) {
-                headResponse.close()
                 return DownloadResult(false, error = "Download URL did not return a successful response")
             }
             
-            val finalUrl = headResponse.request.url.toString()
+            val finalUrl = headResponse.uri.toString()
             val contentDisposition = headResponse.header("Content-Disposition")
-            if (headResponse.request.url.scheme != "https") {
-                headResponse.close()
+            if (headResponse.uri.scheme != "https") {
                 return DownloadResult(false, error = "Redirected download URL must use HTTPS")
             }
             
@@ -52,11 +46,8 @@ class CustomURLAdapter : DownloadAdapter {
                 ?: "custom-plugin-${System.currentTimeMillis()}.jar"
             val safeFileName = sanitizeFileName(fileName)
             if (safeFileName == null) {
-                headResponse.close()
                 return DownloadResult(false, error = "Unsafe download filename")
             }
-            
-            headResponse.close()
             
             val targetFile = File(request.targetDirectory, safeFileName)
             val targetRoot = request.targetDirectory.canonicalFile.toPath()

@@ -3,10 +3,8 @@ package gg.flyte.pluginportal.common.support
 import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.util.GSON
 import gg.flyte.pluginportal.common.util.HttpInfo
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import gg.flyte.pluginportal.common.util.PortalHttp
+import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.zip.GZIPOutputStream
@@ -19,8 +17,6 @@ data class SupportUploadResult(
 )
 
 object SupportDiagnosticsUploader {
-    private val client = OkHttpClient()
-
     fun upload(code: String, payload: SupportDiagnosticsPayload): SupportUploadResult {
         val payloadJson = GSON.toJson(payload)
         val compressedPayload = gzipBase64(payloadJson)
@@ -32,27 +28,24 @@ object SupportDiagnosticsUploader {
             )
         )
 
-        val request = Request.Builder()
-            .url("${HttpInfo.getApiBaseUrl()}/support/diagnostics/upload")
-            .post(body.toRequestBody("application/json".toMediaType()))
+        val request = PortalHttp.request("${HttpInfo.getApiBaseUrl()}/support/diagnostics/upload")
+            .postJson(body)
             .build()
 
-        return client.newCall(request).execute().use { response ->
-            val responseBody = response.body?.string().orEmpty()
-            val json = runCatching { GSON.fromJson(responseBody, JsonObject::class.java) }.getOrNull()
+        val response = PortalHttp.send(request)
+        val json = runCatching { GSON.fromJson(response.body, JsonObject::class.java) }.getOrNull()
 
-            if (response.isSuccessful && json?.get("success")?.asBoolean == true) {
-                SupportUploadResult(
-                    success = true,
-                    bundleId = json.get("bundleId")?.asString,
-                    expiresAt = json.get("expiresAt")?.asString
-                )
-            } else {
-                SupportUploadResult(
-                    success = false,
-                    message = json?.get("message")?.asString ?: "Support upload failed with HTTP ${response.code}"
-                )
-            }
+        return if (response.isSuccessful && json?.get("success")?.asBoolean == true) {
+            SupportUploadResult(
+                success = true,
+                bundleId = json.get("bundleId")?.asString,
+                expiresAt = json.get("expiresAt")?.asString
+            )
+        } else {
+            SupportUploadResult(
+                success = false,
+                message = json?.get("message")?.asString ?: "Support upload failed with HTTP ${response.code}"
+            )
         }
     }
 

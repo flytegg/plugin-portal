@@ -2,9 +2,8 @@ package gg.flyte.pluginportal.common.adapters.external
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
+import gg.flyte.pluginportal.common.util.PortalHttp
+import java.time.Duration
 
 interface ExternalPluginProvider {
     val id: String
@@ -16,26 +15,21 @@ internal fun interface ExternalJsonClient {
 }
 
 internal object HttpExternalJsonClient : ExternalJsonClient {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val client = PortalHttp.newClient(connectTimeout = Duration.ofSeconds(15))
 
     override fun get(url: String): JsonElement {
-        val request = Request.Builder()
-            .url(url)
+        // 15 s connect plus 30 s read, the former OkHttp limits.
+        val request = PortalHttp.request(url, Duration.ofSeconds(45))
             .header("Accept", "application/json")
             .header("User-Agent", "PluginPortal/1.0")
             .build()
 
-        return client.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw ExternalPluginException("Provider request failed with HTTP ${response.code}")
-            }
-            runCatching { JsonParser.parseString(body) }
-                .getOrElse { throw ExternalPluginException("Provider returned invalid JSON") }
+        val response = PortalHttp.send(request, client)
+        if (!response.isSuccessful) {
+            throw ExternalPluginException("Provider request failed with HTTP ${response.code}")
         }
+        return runCatching { JsonParser.parseString(response.body) }
+            .getOrElse { throw ExternalPluginException("Provider returned invalid JSON") }
     }
 }
 

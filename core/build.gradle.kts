@@ -7,7 +7,6 @@ dependencies {
     api(libs.adventure.api)
     api(libs.adventure.minimessage)
     api(libs.adventure.plain)
-    api("com.squareup.okhttp3:okhttp:4.12.0")
     api("com.google.code.gson:gson:2.11.0")
     implementation("org.yaml:snakeyaml:2.2")
     implementation("gs.mclo:api:4.0.3")

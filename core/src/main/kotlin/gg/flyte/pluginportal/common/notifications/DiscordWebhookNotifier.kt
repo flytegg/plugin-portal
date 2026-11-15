@@ -8,14 +8,10 @@ import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.util.GSON
 import gg.flyte.pluginportal.common.util.async
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import gg.flyte.pluginportal.common.util.PortalHttp
+import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 
 object DiscordWebhookNotifier {
-    private val client = OkHttpClient()
-    private val jsonMediaType = "application/json".toMediaType()
     private const val USERNAME = "Plugin Portal"
     private const val AVATAR_URL = "https://api.cdn.wip.group/K-duNyUe.png"
     private const val INSTALL_COLOR = 0x22C55E
@@ -127,12 +123,6 @@ object DiscordWebhookNotifier {
         )
     }
 
-    fun close() {
-        client.dispatcher.executorService.shutdown()
-        client.connectionPool.evictAll()
-        client.cache?.close()
-    }
-
     private fun send(title: String, description: String, color: Int, fields: List<Pair<String, String>>) {
         val webhookUrl = Config.getDiscordWebhookUrl() ?: return
         if (!webhookUrl.startsWith("https://discord.com/api/webhooks/") && !webhookUrl.startsWith("https://discordapp.com/api/webhooks/")) {
@@ -163,16 +153,14 @@ object DiscordWebhookNotifier {
                     )
                 )
 
-                val request = Request.Builder()
-                    .url(webhookUrl)
-                    .post(body.toRequestBody(jsonMediaType))
+                val request = PortalHttp.request(webhookUrl)
+                    .postJson(body)
                     .header("User-Agent", "PluginPortal/1.0")
                     .build()
 
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        PluginPortalBase.plugin.logger.warning("Discord webhook notification failed with HTTP ${response.code}.")
-                    }
+                val response = PortalHttp.send(request)
+                if (!response.isSuccessful) {
+                    PluginPortalBase.plugin.logger.warning("Discord webhook notification failed with HTTP ${response.code}.")
                 }
             }.onFailure {
                 PluginPortalBase.plugin.logger.warning("Discord webhook notification failed: ${it.message ?: it::class.simpleName}.")

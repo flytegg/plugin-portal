@@ -7,10 +7,10 @@ import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.util.GSON
 import gg.flyte.pluginportal.common.util.HttpInfo
-import okhttp3.*
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
+import gg.flyte.pluginportal.common.util.PortalHttp
+import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 import java.net.URI
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -19,9 +19,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** The API owns authorization. This client only receives operations for its own node. */
 class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
-    private val transport = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS)
-        .connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(false).followSslRedirects(false).build()
+    private val transport = PortalHttp.newClient(Duration.ofSeconds(10), followRedirects = false)
     private val scheduler = ScheduledThreadPoolExecutor(1) { Thread(it, "PluginPortal-network-link").apply { isDaemon = true } }
         .apply { removeOnCancelPolicy = true }
     private val operations = java.util.concurrent.ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
@@ -33,7 +31,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
     private val executor = NetworkOperationExecutor(runtime, store, { nodeId }, { closed.get() },
         { inventory() }, { id, result -> sendResult(id, result) }, { publishInventory() })
     @Volatile private var identity: JsonObject? = null
-    @Volatile private var socket: WebSocket? = null
+    @Volatile private var socket: PortalHttp.TextSocket? = null
     @Volatile var status: String = "Not enrolled"
         private set
     @Volatile var lastError: String? = null
@@ -148,21 +146,19 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
 
     private fun request(route: String, data: JsonObject? = null, authenticated: Boolean = true): JsonObject {
         val base = HttpInfo.getApiBaseUrl().trimEnd('/')
-        val builder = Request.Builder().url("$base/network/node/$route")
+        val builder = PortalHttp.request("$base/network/node/$route", Duration.ofSeconds(30))
         if (authenticated) builder.header("Authorization", "Bearer ${identity?.get("credential")?.asString ?: error("Enroll this node first")}")
-        if (data != null || route == "connect") builder.post((data?.toString() ?: "{}").toRequestBody("application/json".toMediaType()))
-        transport.newCall(builder.build()).execute().use { response ->
-            if (!response.isSuccessful) throw NetworkRequestException(when (response.code) {
-                401 -> "Node credential or enrollment code is invalid, expired, or revoked"
-                403 -> "This action requires current account access, a controller role, and console write approval on each target"
-                400 -> "Review the enrollment again, or check the plugin and target servers"
-                429 -> "Network service rate or capacity limit reached"
-                else -> "Network service request failed (${response.code}); try again later"
-            })
-            val source = response.body?.source() ?: error("Empty network response")
-            if (source.request(2 * 1024 * 1024L + 1)) error("Network response too large")
-            return JsonParser.parseString(source.readUtf8()).asJsonObject
-        }
+        if (data != null || route == "connect") builder.postJson(data?.toString() ?: "{}")
+        val response = try { PortalHttp.send(builder.build(), transport, maxBodyBytes = 2 * 1024 * 1024L) }
+            catch (_: PortalHttp.ResponseTooLargeException) { error("Network response too large") }
+        if (!response.isSuccessful) throw NetworkRequestException(when (response.code) {
+            401 -> "Node credential or enrollment code is invalid, expired, or revoked"
+            403 -> "This action requires current account access, a controller role, and console write approval on each target"
+            400 -> "Review the enrollment again, or check the plugin and target servers"
+            429 -> "Network service rate or capacity limit reached"
+            else -> "Network service request failed (${response.code}); try again later"
+        })
+        return JsonParser.parseString(response.body).asJsonObject
     }
 
     private fun connect() {
@@ -174,20 +170,19 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
             if (closed.get() || current != generation.get() || identity == null) return
             check(session.get("nodeId").asString == nodeId && session.get("networkId").asString == identity?.get("networkId")?.asString)
             val url = session.get("websocketUrl").asString
-            val uri = URI(url)
-            require(uri.userInfo == null && uri.query == null && uri.fragment == null && (uri.scheme == "wss" || (System.getProperty("pluginportal.dev", "false").toBoolean() && uri.scheme == "ws" && uri.host in setOf("localhost", "127.0.0.1", "host.docker.internal")))) { "Unsafe relay URL" }
+            require(isSafeRelayUrl(url)) { "Unsafe relay URL" }
             val expiresAt = session.get("expiresAt").asLong
             require(expiresAt > System.currentTimeMillis() && expiresAt <= System.currentTimeMillis() + 310_000)
             socket?.close(1000, "Session renewed")
-            socket = transport.newWebSocket(Request.Builder().url(url).header("Authorization", "Bearer ${session.get("ticket").asString}").build(), object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
+            socket = PortalHttp.openWebSocket(url, mapOf("Authorization" to "Bearer ${session.get("ticket").asString}"), object : PortalHttp.TextListener {
+                override fun onOpen(webSocket: PortalHttp.TextSocket) {
                     if (closed.get() || current != generation.get()) { webSocket.close(1000, "Superseded"); return }
                     retrySeconds = 2
                     lastError = null
                     status = "Connected"
                     publishInventory(webSocket)
                 }
-                override fun onMessage(webSocket: WebSocket, text: String) {
+                override fun onMessage(webSocket: PortalHttp.TextSocket, text: String) {
                     if (current != generation.get() || closed.get()) return
                     if (text == "pong") return
                     if (text.toByteArray().size > 256 * 1024) { webSocket.close(1008, "Message too large"); return }
@@ -208,10 +203,9 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
                         }
                     } catch (_: Exception) { webSocket.close(1008, "Invalid relay message") }
                 }
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = reconnect(current, "Connection closed; retrying")
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = reconnect(current, "Relay connection failed; retrying")
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, reason) }
-            })
+                override fun onClosed(webSocket: PortalHttp.TextSocket, code: Int, reason: String) = reconnect(current, "Connection closed; retrying")
+                override fun onFailure(webSocket: PortalHttp.TextSocket, error: Throwable) = reconnect(current, "Relay connection failed; retrying")
+            }, transport)
             scheduler.schedule({ if (current == generation.get()) connect() }, maxOf(1, expiresAt - System.currentTimeMillis() - 60_000), TimeUnit.MILLISECONDS)
             scheduler.schedule({ if (current == generation.get()) heartbeat(current) }, 30, TimeUnit.SECONDS)
         } catch (failure: Exception) {
@@ -245,7 +239,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         addProperty("restartRequired", snapshot.restartRequired)
         add("plugins", GSON.toJsonTree(snapshot.plugins.take(500).map { it.json() }))
     }
-    private fun publishInventory(target: WebSocket? = socket) { target?.send(JsonObject().apply { addProperty("v", 1); addProperty("type", "inventory"); add("inventory", inventory()) }.toString()) }
+    private fun publishInventory(target: PortalHttp.TextSocket? = socket) { target?.send(JsonObject().apply { addProperty("v", 1); addProperty("type", "inventory"); add("inventory", inventory()) }.toString()) }
     fun refreshInventory() = publishInventory()
     private fun sendResult(id: String, result: JsonObject) { socket?.send(JsonObject().apply { addProperty("v", 1); addProperty("type", "result"); addProperty("id", id); add("result", result) }.toString()) }
     private fun result(status: String, message: String? = null) = JsonObject().apply { addProperty("status", status); message?.let { addProperty("message", it.take(500)) } }
@@ -259,10 +253,15 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         scheduler.shutdownNow()
         operations.shutdown()
         if (!operations.awaitTermination(15, TimeUnit.SECONDS)) operations.shutdownNow()
-        transport.dispatcher.executorService.shutdown()
-        transport.connectionPool.evictAll()
     }
     companion object {
         fun jsonObject(vararg values: Pair<String, String>) = JsonObject().apply { values.forEach { (key, value) -> addProperty(key, value) } }
+
+        /** Relays must use wss; plain ws is allowed only for local development hosts. */
+        internal fun isSafeRelayUrl(url: String, development: Boolean = System.getProperty("pluginportal.dev", "false").toBoolean()): Boolean {
+            val uri = runCatching { URI(url) }.getOrNull() ?: return false
+            return uri.userInfo == null && uri.query == null && uri.fragment == null &&
+                (uri.scheme == "wss" || (development && uri.scheme == "ws" && uri.host in setOf("localhost", "127.0.0.1", "host.docker.internal")))
+        }
     }
 }

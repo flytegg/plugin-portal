@@ -10,14 +10,12 @@ import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.util.GSON
 import gg.flyte.pluginportal.common.util.download
 import gg.flyte.pluginportal.common.util.HttpInfo
-import okhttp3.HttpUrl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import gg.flyte.pluginportal.common.util.PortalHttp
+import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 import java.io.File
 import java.net.URL
 import java.net.URI
+import java.net.URLEncoder
 
 data class AuthCreds(
     val mclKey: String, val serverIp: String
@@ -59,19 +57,23 @@ internal fun collectPlatformVersionPages(fetchPage: (Int) -> ORPCPlatformVersion
     return null
 }
 
+/** Keeps only the scheme, host and port of [baseUrl], like the former OkHttp URL builder. */
+internal fun orpcUrl(baseUrl: String, endpoint: String, params: Map<String, String>): String {
+    val base = URI(baseUrl)
+    val path = "/" + endpoint.removePrefix("/")
+    val query = params.entries.joinToString("&") { (key, value) -> "${encodeQueryComponent(key)}=${encodeQueryComponent(value)}" }
+    val url = URI(base.scheme, null, base.host, base.port, path, null, null).toASCIIString()
+    return if (query.isEmpty()) url else "$url?$query"
+}
+
+private fun encodeQueryComponent(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+
 object API {
-    private val client = OkHttpClient().newBuilder().build()
     private var authKey: String? = null
     private data class ApiResponse(val body: String, val code: Int)
 
     fun enableAuthenticatedClient(mclKey: String? = null) {
         authKey = mclKey?.trim()?.takeIf { it.isNotEmpty() }
-    }
-
-    fun closeClient() {
-        client.dispatcher.executorService.shutdown()
-        client.connectionPool.evictAll()
-        client.cache?.close()
     }
 
     private fun orpcCall(
@@ -80,33 +82,19 @@ object API {
         body: String? = null,
         overrideAuth: String? = null
     ): ApiResponse {
-        val baseUrl = URI(HttpInfo.getApiBaseUrl()).toURL()
-        val url = HttpUrl.Builder()
-            .scheme(baseUrl.protocol)
-            .host(baseUrl.host)
-            .apply {
-                if (baseUrl.port != -1) port(baseUrl.port)
-            }
-            .addPathSegments(endpoint.let { if (it.startsWith("/")) it.substring(1) else it })
-            .apply {
-                params.forEach { (key, value) ->
-                    addQueryParameter(key, value)
-                }
-            }
-            .build()
+        val url = orpcUrl(HttpInfo.getApiBaseUrl(), endpoint, params)
 
         return try {
-            val requestBuilder = Request.Builder().url(url).apply {
-                body?.let { post(it.toRequestBody("application/json".toMediaType())) }
+            val request = PortalHttp.request(url).apply {
+                body?.let { postJson(it) }
                 (overrideAuth ?: authKey)?.let {
                     header("Authorization", "Bearer $it")
                     if (overrideAuth == null) header("x-api-key", it)
                 }
             }
 
-            client.newCall(requestBuilder.build()).execute().use { response ->
-                ApiResponse(response.body?.string() ?: "", response.code)
-            }
+            val response = PortalHttp.send(request.build())
+            ApiResponse(response.body, response.code)
         } catch (e: Exception) {
             PluginPortalBase.plugin.logger.warning("Plugin Portal API may be down. Request failed for $url: ${e.message ?: e::class.simpleName}")
             ApiResponse("", 500)
@@ -434,15 +422,9 @@ object API {
         val body = GSON.toJson(mapOf("client_id" to "plugin-portal-server", "scope" to "server"))
 
         return try {
-            val request = Request.Builder()
-                .url(url)
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                GSON.fromJson(response.body?.string() ?: "", DeviceCodeResponse::class.java)
-            }
+            val response = PortalHttp.send(PortalHttp.request(url).postJson(body).build())
+            if (!response.isSuccessful) return null
+            GSON.fromJson(response.body, DeviceCodeResponse::class.java)
         } catch (e: Exception) {
             logParseFailure("Device code creation", e)
             null
@@ -458,16 +440,9 @@ object API {
         ))
 
         return try {
-            val request = Request.Builder()
-                .url(url)
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                val responseBody = response.body?.string() ?: ""
-                if (!response.isSuccessful) return null
-                GSON.fromJson(responseBody, DeviceTokenResponse::class.java)
-            }
+            val response = PortalHttp.send(PortalHttp.request(url).postJson(body).build())
+            if (!response.isSuccessful) return null
+            GSON.fromJson(response.body, DeviceTokenResponse::class.java)
         } catch (e: Exception) {
             null
         }

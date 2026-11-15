@@ -4,10 +4,8 @@ import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.util.GSON
 import gg.flyte.pluginportal.common.util.HttpInfo
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import gg.flyte.pluginportal.common.util.PortalHttp
+import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 
 class EntitlementManager(private val plugin: PortalRuntime) {
@@ -91,25 +89,22 @@ class EntitlementManager(private val plugin: PortalRuntime) {
     private fun validate(apiKey: String): EntitlementState {
         val url = "${HttpInfo.getApiBaseUrl()}/premium/validate"
         return try {
-            val request = Request.Builder()
-                .url(url)
-                .post("{}".toRequestBody("application/json".toMediaType()))
+            val request = PortalHttp.request(url)
+                .postJson("{}")
                 .header("x-api-key", apiKey)
                 .build()
 
-            OkHttpClient().newCall(request).execute().use { response ->
-                val body = response.body?.string() ?: ""
-                val parsed = runCatching {
-                    GSON.fromJson(body, PremiumValidationResponse::class.java)
-                }.getOrNull()
+            val response = PortalHttp.send(request)
+            val parsed = runCatching {
+                GSON.fromJson(response.body, PremiumValidationResponse::class.java)
+            }.getOrNull()
 
-                if (response.code in 200..299 && parsed?.valid == true) {
-                    plugin.logger.info("Premium entitlement verified.")
-                    EntitlementState.Valid
-                } else {
-                    plugin.logger.warning("Premium entitlement check failed (HTTP ${response.code}). Premium actions will stay locked.")
-                    EntitlementState.Invalid(parsed?.message)
-                }
+            if (response.code in 200..299 && parsed?.valid == true) {
+                plugin.logger.info("Premium entitlement verified.")
+                EntitlementState.Valid
+            } else {
+                plugin.logger.warning("Premium entitlement check failed (HTTP ${response.code}). Premium actions will stay locked.")
+                EntitlementState.Invalid(parsed?.message)
             }
         } catch (e: Exception) {
             plugin.logger.warning("Premium entitlement check failed: ${e.message ?: e::class.simpleName}")

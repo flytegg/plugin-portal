@@ -172,8 +172,6 @@ object PluginPortalBase {
     fun onDisable() {
         ExternalPluginManager.close()
         MarketplacePluginCache.stopCacheLoader()
-        DiscordWebhookNotifier.close()
-        API.closeClient()
     }
 
 }
