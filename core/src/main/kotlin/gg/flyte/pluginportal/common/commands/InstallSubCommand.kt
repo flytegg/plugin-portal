@@ -25,6 +25,7 @@ import gg.flyte.pluginportal.common.types.VersionSelection
 import gg.flyte.pluginportal.common.types.choice
 import gg.flyte.pluginportal.common.types.describe
 import gg.flyte.pluginportal.common.types.prereleaseNotice
+import gg.flyte.pluginportal.common.types.minecraftMismatchWarning
 import gg.flyte.pluginportal.common.types.exactCompatibleVersionWithFallback
 import gg.flyte.pluginportal.common.types.selectNewestCompatibleVersion
 import gg.flyte.pluginportal.common.types.whyUnavailable
@@ -72,10 +73,6 @@ class InstallSubCommand {
     ) {
         val platform = MarketplaceArguments.marketplace(positionalPlatform, from)
         val channel = MarketplaceArguments.channel(positionalChannel, channelFlag)
-        if (ignoreMinecraftVersion && versionNumber.isNullOrBlank()) {
-            audience.sendFailure("Add --version <version> to choose the build that --ignoreMinecraftVersion installs.")
-            return
-        }
         if (ServerTargets.requested(actor, server, servers) { selection ->
             require(!ignoreServerType) { "Remote installs do not support --ignoreServerType. Run the install in that server's console." }
             ServerTargets.install(actor, selection, name, platform, byId, exact, versionNumber, channel, ignoreMinecraftVersion)
@@ -167,6 +164,7 @@ class InstallSubCommand {
                     
                     if (newPlugin != null) {
                         audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.platform))
+                        if (ignoreMinecraftVersion) targetVersion.minecraftMismatchWarning(plugin.name, currentMinecraftVersion())?.let(audience::sendWarning)
                         if (targetChannel == null && exactVersionNumber == null) targetVersion.prereleaseNotice(plugin.name)?.let(audience::sendInfo)
                         newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)
                             ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, targetVersion.dependencies.orEmpty(), targetPlatform.platform) }

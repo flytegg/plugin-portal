@@ -33,7 +33,7 @@ data class InstallChoice(
     /** Network and editor installs return text only; they name the dashboard choice or the console command. */
     fun networkHint(platformId: String, marketplace: MarketplacePlatform): String = when {
         ignoreServerType -> "To install it anyway, run ${installCommand(platformId, marketplace).removePrefix("/")} in that server's console."
-        ignoreMinecraftVersion -> "To install it anyway, choose version $versionNumber and select Install anyway."
+        ignoreMinecraftVersion -> "To install it anyway, ${versionNumber?.let { "choose version $it and " } ?: ""}select Install anyway."
         else -> "Choose the $channel channel to install it."
     }
 
@@ -47,9 +47,19 @@ val Unavailable.choice: InstallChoice?
     get() = when (this) {
         is Unavailable.Prerelease -> InstallChoice(channel = version.releaseChannel)
         is Unavailable.OtherServerType -> InstallChoice(ignoreServerType = true)
-        is Unavailable.OtherMinecraftVersions -> InstallChoice(versionNumber = version.versionNumber, ignoreMinecraftVersion = true)
+        is Unavailable.OtherMinecraftVersions -> InstallChoice(ignoreMinecraftVersion = true)
         else -> null
     }
+
+/**
+ * Said after an install or update that skipped the Minecraft check, when the build does not list this
+ * server's version. Null when it does or when the build lists no Minecraft versions.
+ */
+fun Version.minecraftMismatchWarning(pluginName: String, minecraftVersion: String?): String? {
+    val listed = supportedMinecraftVersions.takeIf { it.isNotEmpty() } ?: return null
+    if (minecraftVersion == null || explicitlySupportsMinecraftVersion(minecraftVersion)) return null
+    return "$pluginName $versionNumber lists Minecraft ${listed.sortedWith(minecraftVersionOrder).summary()}, not $minecraftVersion. It may not load; check the console after a restart."
+}
 
 /** Said after an install or update without a channel picks a prerelease because no stable build fits. */
 fun Version.prereleaseNotice(pluginName: String): String? {

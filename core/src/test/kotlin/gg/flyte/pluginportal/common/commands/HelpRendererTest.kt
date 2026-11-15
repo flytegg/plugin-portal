@@ -105,7 +105,7 @@ class HelpRendererTest {
         assertTrue(text.startsWith("/pp install <plugin>\n${install.summary}\n"), text)
         assertTrue(text.contains("\nAdvanced options\n"), text)
         install.options.forEach { option -> assertTrue(text.contains("\n  ${option.usage} "), option.usage) }
-        assertTrue(text.contains("Requires --version."), text)
+        assertTrue(text.contains("Add --version to pick one."), text)
         install.notes.forEach { assertTrue(text.contains("\n  - $it"), it) }
         assertTrue(text.endsWith("Example: /pp install LuckPerms --from modrinth"), text)
         assertFalse(text.contains("advanced option"), text)

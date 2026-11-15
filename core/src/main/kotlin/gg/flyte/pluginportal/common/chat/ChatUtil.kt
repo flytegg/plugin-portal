@@ -77,6 +77,7 @@ enum class Status(val color: NamedTextColor) {
 fun Audience.sendFailure(msg: String) = send(Status.FAILURE, msg)
 fun Audience.sendInfo(msg: String) = send(Status.INFO, msg)
 fun Audience.sendSuccess(msg: String) = send(Status.SUCCESS, msg)
+fun Audience.sendWarning(msg: String) = send(Status.WARNING, msg)
 
 fun progress(action: String, target: String): Component =
     textSecondary("$action ").appendPrimary(target).appendSecondary("...")
