@@ -7,7 +7,7 @@ enum class MarketplacePlatform(
     MODRINTH("Modrinth"),
     HANGAR("Hangar"),
     SPIGOTMC("SpigotMC"),
-    POLYMART("Polymart"),
+    POLYMART("Voxel Shop"),
     ;
 
     /** The lowercase value commands take, as in `--from modrinth`. */
