@@ -59,6 +59,10 @@ object PluginPortalBase {
             plugin.logger.warning("Failed to enable authenticated API requests: ${e.message}")
         }
         
+        Config.recordRunVersion(plugin.description.version)?.let { previous ->
+            WhatsNew.lines(previous, plugin.description.version, "/${plugin.commandName}").forEach(plugin.logger::info)
+        }
+
         LocalPluginCache.load()
         ExternalPluginManager.load().forEach { plugin.logger.warning("Invalid external plugin config: $it") }
         async { MarketplacePluginCache.startCacheLoader() }

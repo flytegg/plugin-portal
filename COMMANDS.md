@@ -270,6 +270,7 @@ It does not schedule updates for all installed marketplace plugins.
 
 - `DownloadPlatforms.Disabled` lists marketplace names to exclude from downloads.
 - `UpdateAll.Exclude` lists plugin names that `updateAll` skips. Names ignore case. The default is empty.
+- `LastRunVersion` records the last Plugin Portal version that started. Plugin Portal writes it. After an upgrade, the console shows a short summary of changes once.
 - `Telemetry.Enabled` controls telemetry.
 - `DiscordWebhook.Url` sets the notification destination. Keep it private.
 - `Authentication.ApiKey` stores the configured key.

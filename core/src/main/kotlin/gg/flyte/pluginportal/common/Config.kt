@@ -4,6 +4,7 @@ import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
+import java.io.File
 import java.util.*
 
 object Config {
@@ -13,10 +14,14 @@ object Config {
     private const val TELEMETRY_ENABLED_PATH = "Telemetry.Enabled"
     private const val REMOTE_CONTROL_PATH = "RemoteControl.AllowWrites"
     private const val UPDATE_ALL_EXCLUDE_PATH = "UpdateAll.Exclude"
+    private const val LAST_RUN_VERSION_PATH = "LastRunVersion"
     private val initialized get() = ::plugin.isInitialized
     
+    private var hadConfigBeforeStart = false
+
     fun init(plugin: PortalRuntime) {
         this.plugin = plugin
+        hadConfigBeforeStart = File(plugin.dataFolder, "config.yml").exists()
         plugin.saveDefaultConfig()
         initDiscordWebhook(plugin)
         initPrivacyDefaults(plugin)
@@ -232,6 +237,26 @@ object Config {
     fun updateAllExclusion(plugin: LocalPlugin, configured: List<String> = getUpdateAllExclusions()): String? = when {
         plugin.excludedFromUpdates -> "excluded with /pp blacklist"
         configured.any { it.trim().equals(plugin.name, ignoreCase = true) } -> "listed in $UPDATE_ALL_EXCLUDE_PATH"
+        else -> null
+    }
+
+    /**
+     * Saves [current] as the last version that ran. Returns the version it replaced when this start is an
+     * upgrade, or null for a fresh install or an unchanged version.
+     */
+    fun recordRunVersion(current: String): String? {
+        val stored = plugin.config.getString(LAST_RUN_VERSION_PATH)
+        if (stored == current) return null
+        plugin.config.set(LAST_RUN_VERSION_PATH, current)
+        plugin.saveConfig()
+        return previousRunVersion(stored, current, hadConfigBeforeStart)
+    }
+
+    /** 3.x and early 4.0 betas did not store a version, so an existing config without one is an upgrade. */
+    internal fun previousRunVersion(stored: String?, current: String, hadConfig: Boolean): String? = when {
+        stored == current -> null
+        stored != null -> stored
+        hadConfig -> "an earlier version"
         else -> null
     }
 

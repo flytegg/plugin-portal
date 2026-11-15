@@ -19,6 +19,7 @@
 - Tell the console once per startup, and Bukkit operators on join, how many tracked plugins have updates.
 - Add `UpdateAll.Exclude` to `config.yml`. `updateAll` skips listed plugin names and says why.
 - Page the plugin choices from `view` and `install`, and the `blacklist` list, eight per chat page. The console still shows every entry.
+- Show a short summary of 4.0 changes in the console once after an upgrade, with a link to the upgrade notes.
 
 ## Unreleased
 
