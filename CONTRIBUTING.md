@@ -136,7 +136,7 @@ cd ../plugin-portal-api
 bun run smoke:network
 ```
 
-The smoke runner starts isolated MongoDB, Redis, Paper, Velocity, the API, and a local Durable Object relay. It uses disposable credentials and real catalog downloads. It checks enrollment, permissions, one-use tickets, offline handling, inventory, artifact hashes, deduplication, blacklist enforcement, updates, restarts, and removal. It cleans up only its own containers. Failure logs are retained in the printed temporary folder.
+The smoke runner starts isolated MongoDB, Redis, Paper, Velocity, the API, and a local Durable Object relay. It uses disposable credentials and real catalog downloads. It checks linking, permissions, one-use tickets, offline handling, inventory, artifact hashes, deduplication, blacklist enforcement, updates, restarts, and removal. It cleans up only its own containers. Failure logs are retained in the printed temporary folder.
 
 To use another local API in a container, pass both `-Dpluginportal.dev=true` and `-Dpluginportal.apiUrl=http://host.docker.internal:<port>`. Production builds ignore the override. Never use production credentials for smoke runs.
 

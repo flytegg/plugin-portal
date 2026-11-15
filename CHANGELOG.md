@@ -3,11 +3,11 @@
 ## 4.0.0-beta.2 (unreleased)
 
 - Add server inventory to the account dashboard and support links to MC License purchases.
-- Require a console review with explicit confirm/cancel. Do not import embedded keys.
+- Link a server by running `pp link` (or `ppv link`) in its console and approving the printed code on the website. Do not import embedded keys.
 - Use read-only remote control by default. Console approval on each target permits plugin changes from the dashboard and proxy.
 - Add install/update/uninstall from the inventory with catalog search, review of fixed targets, and explicit retries.
 - Preserve stable downloads and offer an explicit v4 beta download.
-- Separate enrollment, transport, durable execution, and storage into network files.
+- Separate linking, transport, durable execution, and storage into network files.
 - Add link, unlink, servers, history, and control commands. Retain the dashboard alias.
 - Support explicit names or UUIDs for targets on install, update, uninstall, and list.
 - Complete quoted server names and targets with commas. Do not block Bukkit while network requests execute.

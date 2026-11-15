@@ -22,7 +22,7 @@ Use numbered prereleases (4.0.0-beta.N) until the universal release is promoted.
 Gradle defaults prereleases to Modrinth beta/alpha and Hangar Snapshot. Never send
 them to the stable admin upload route or a stable marketplace channel.
 
-Local tools are free. The hosted API enforces paid ownership, enrollment, and
+Local tools are free. The hosted API enforces paid ownership, linking, and
 revocation. Never embed account keys, service secrets, or local premium gates.
 Keep production URLs as defaults and local overrides behind pluginportal.dev.
 
@@ -62,7 +62,7 @@ targets using actual completion packets, with time between proxy requests.
 
 Remote writes default off. Only the server console/configuration can approve
 RemoteControl.AllowWrites for both dashboard and controller sources. Enforce source and approval before mutations in the JAR,
-including queued operations; remote editors cannot grant approval. Review account/network/role before explicit link confirmation. Unlinking and
-re-enrollment clear it. Controller commands retain separate permission checks.
+including queued operations; remote editors cannot grant approval. Linking starts in the console (`pp link`) and is approved on the website;
+the server only ever receives its node credential. Unlinking and a new link clear it. Controller commands retain separate permission checks.
 Lamp derives shorthand flags automatically; assign distinct shorthand letters
 when adding flags with the same first letter. Verify registration on real servers.

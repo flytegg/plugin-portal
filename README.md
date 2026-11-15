@@ -58,13 +58,13 @@ The dashboard lists your proxy and servers across networks.
 
 1. Open [the dashboard](https://pluginportal.link/dashboard) with your account.
 2. Link a purchase.
-3. Choose Add server.
-4. Run its single-use `/pp link` command in the console.
-5. Review the account and network.
-6. Run `/pp link confirm`.
+3. Run `/pp link` in the server console. Add `--name <name>` to choose the name.
+4. Open the link that the console prints. It has a one-use code, such as `KX7P-42MD`, that expires in 10 minutes.
+5. Check the server details on the page, pick the network, and approve.
+6. The console prints `Linked to <network> as <name>.`
 
 Use `/ppv` on Velocity.
-Enroll each server separately. A proxy never enrolls servers automatically.
+Link each server separately. A proxy never links servers automatically.
 The platform determines the role. A Velocity proxy can send plugin changes to servers that allow them.
 A Paper server reports its plugins.
 

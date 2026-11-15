@@ -9,12 +9,11 @@ The key unlocks Premium commands only. `/premium/validate` decides access.
 To enable hosted networks, link a purchase to an account in the dashboard.
 
 Plugin Portal still supports `Authentication.ApiKey`, `pluginportal.txt`, and `mclicense.txt` on disk.
-These credentials never enroll or control a server.
-For each installation, run the console `link` command.
-Review the link details. Run `link confirm` to confirm them.
+These credentials never link or control a server.
+For each installation, run the console `link` command. Open the link it prints and approve the server.
 
 Use trusted artifacts. A malicious JAR can execute code with the server process's privileges.
-Enrollment prevents accidental account links from credentials in redistributed official JARs.
+Console-started linking prevents accidental account links from credentials in redistributed official JARs.
 It cannot make untrusted executable code safe.
 
 Before Plugin Portal checks premium entitlement, it imports delivery credentials.

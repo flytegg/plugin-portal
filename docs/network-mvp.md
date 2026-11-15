@@ -4,32 +4,29 @@ Plugin Portal 4.0.0-beta.2 builds one JAR for Bukkit-family servers and Velocity
 Free and Premium local commands use the same JAR. A key unlocks Premium commands. An active owner purchase enables hosted network management.
 This release does not support BungeeCord. This candidate is not a published release.
 
-## Enroll a network
+## Link a network
 
 1. Open the dashboard with your account.
 2. Link your MC License key under Purchases, or use your verified purchase.
-3. Choose Add server.
-4. Enter a name.
-5. Choose Paper / Bukkit or Velocity.
-6. Install the same JAR on every server and proxy.
-7. Run its link command in the console.
-8. Review the account, network, and role.
-9. Run `pp link confirm` to approve the link, or `pp link cancel` to cancel it.
-10. View the status and inventory for all networks in Your servers.
-11. On each server, run `pp control enable` in the console to approve plugin changes from the dashboard and proxy.
-12. On each proxy, use `ppv control enable` in the console.
-13. From the proxy, use `/ppv servers`, `/ppv list --server lobby`, or `/ppv install LuckPerms --from modrinth --servers lobby,proxy`.
-14. Inspect `/ppv history`.
-15. Restart affected servers and proxies to apply JAR changes.
+3. Install the same JAR on every server and proxy.
+4. In each console, run `pp link` (or `ppv link`). Add `--name <name>` to choose the name.
+5. Open the link that the console prints.
+6. Check the name, platform, versions, IP address, and time. Pick the network.
+7. Approve or deny. The console prints the result.
+8. View the status and inventory for all networks in Your servers.
+9. On each server, run `pp control enable` in the console to approve plugin changes from the dashboard and proxy.
+10. On each proxy, use `ppv control enable` in the console.
+11. From the proxy, use `/ppv servers`, `/ppv list --server lobby`, or `/ppv install LuckPerms --from modrinth --servers lobby,proxy`.
+12. Inspect `/ppv history`.
+13. Restart affected servers and proxies to apply JAR changes.
 
 Use `/pp` on servers and `/ppv` on Velocity.
 Both use the same commands. The proxy leaves the server's `/pp` available.
 The platform determines the role. A Velocity proxy can send plugin changes to servers that allow them.
 A Paper server reports its plugins.
 
-Run `/pp link` without arguments to see the saved link status.
+On a linked server, run `/pp link` to see the saved link status.
 This status includes the account, network, node ID, role, connection, approval for plugin changes, and restart count.
-If a server has no link, the command directs you to Add server in the dashboard.
 
 From a proxy, use `/ppv refresh --servers lobby,proxy` to refresh explicit inventories.
 `--server` is an alias. Without targets, the command never selects every server.
@@ -40,7 +37,7 @@ Each server reports its own bind address as `listen`. A proxy also reports the s
 On the proxy, a `velocity.toml` name selects the linked server at the same address.
 Ports must be equal. Hosts must be equal, or one host must be loopback, wildcard, or empty. More than one match means no match.
 Tab completion lists linked servers, then `velocity.toml` servers that are not linked.
-A target that is in `velocity.toml` but not linked fails. The message points to Add server in the dashboard.
+A target that is in `velocity.toml` but not linked fails. The message says to run `/pp link` in that server's console.
 The report never links a server and never approves plugin changes. Each server links and approves in its own console.
 
 Each target requires local approval for plugin changes from the dashboard and proxy.
@@ -58,16 +55,18 @@ A proxy credential permits inventory access in its network.
 It permits requests for plugin changes only on approved nodes in that network.
 Limit proxy control access to machines that you trust.
 
-Enrollment codes expire after 15 minutes. Each code permits one enrollment.
+Link codes expire after 10 minutes. Each code permits one approval.
+The plugin polls with a high-entropy poll secret that only it knows. After approval, the next poll returns the node credential.
+The server never receives a user session or API key.
 A node stores its individual credential in `network-node.json` with owner-only filesystem permissions.
 The dashboard never receives that credential.
 
 To remove hosted access, revoke the node in the dashboard.
 To delete its local credential, run `/pp unlink`.
-Unlink alone does not revoke a copied credential. Re-enrollment creates a new node.
+Unlink alone does not revoke a copied credential. A new link creates a new node.
 
-Plugin Portal keeps an unconfirmed review in memory only.
-Confirmation requires the account, network, node, role, platform, and expiry from the local review.
+Plugin Portal keeps a waiting link request in memory only.
+The plugin accepts the credential only if its role matches the platform: Velocity is the controller, Paper is a node.
 Changes to that identity require a new review.
 Exclude node identity files from server templates. They are credentials.
 Migration from the old `Dashboard` option leaves plugin changes disabled.
@@ -119,7 +118,7 @@ Local `/pp list` marks staged changes with `Restart to apply`.
 
 ## Architecture and authorization
 
-The API controls account sessions, current entitlement, network membership, enrollment, and revocation.
+The API controls account sessions, current entitlement, network membership, linking, and revocation.
 Every node opens an outbound WebSocket to a Cloudflare Worker.
 The Worker routes each network UUID to one SQLite Durable Object.
 The proxy submits operations through the API. It does not forward server traffic.
@@ -132,13 +131,13 @@ It limits socket sessions to five minutes and their authorized scope.
 Tickets use Authorization headers, never URL query parameters.
 Nodes renew through the API. They reconnect with bounded backoff.
 
-The API stores credentials and enrollment codes as hashes.
+The API stores credentials, link codes, and poll secrets as hashes.
 The API-to-relay secret is private configuration. The JAR never contains it.
 
 Every control request checks the current owner account.
 Public account updates cannot change manual entitlements or purchase credentials.
 The API's trusted admin and verified marketplace procedures control these changes.
-Unlink prevents queued work for the old node identity from execution after re-enrollment.
+Unlink prevents queued work for the old node identity from execution after a new link.
 
 Manual entitlement removal immediately prevents new operations and renewals.
 Active sessions expire within five minutes.
@@ -179,9 +178,9 @@ Neither procedure overwrites a normal build that a server uses.
 ## Bounds, costs, and outages
 
 The MVP limits each account to 20 networks and each network to 100 nodes.
-It limits unconfirmed enrollments to 100.
+It limits open link requests to 20 for each IP address.
 Relay bodies and frames have a 256 KiB limit. Inventories contain at most 500 plugins.
-Socket message rates, enrollment rates, and five-minute operation deadlines limit abuse.
+Socket message rates, link and code-lookup rates, and five-minute operation deadlines limit abuse.
 The 1,000-operation retention limit and bounded node work queue also limit abuse.
 
 The relay uses WebSocket hibernation, socket attachments, and automatic ping/pong.
@@ -198,7 +197,7 @@ If an outage occurs, do not bypass entitlement checks.
 Before a retry, inspect the result of the plugin changes.
 Protect node directories and backups. They contain credentials.
 
-Before you use forwarded IPs for public enrollment rate limits, configure a trusted reverse proxy.
+Before you use forwarded IPs for public link rate limits, configure a trusted reverse proxy.
 
 ## Build, deployment, and evidence
 
@@ -211,7 +210,7 @@ From the companion API repository, run `bun run smoke:network`.
 This creates disposable MongoDB, Redis, Paper 1.21.11, and Velocity 3.4.0 containers through OrbStack/Docker.
 It also creates a real local Durable Object runtime.
 
-The test verifies ownership, free/paid access, enrollment, tickets, inventory, and platform artifact hashes.
+The test verifies ownership, free/paid access, linking, tickets, inventory, and platform artifact hashes.
 It also checks installs, updates, blacklists, node/relay restart, deduplication, uninstall with staged updates, and revocation.
 It uses no production credentials or databases.
 It reads public catalog metadata and downloads public server/plugin artifacts.

@@ -229,7 +229,7 @@ Key commands require `pluginportal.manage`.
 
 At startup, Plugin Portal checks `Authentication.ApiKey` in `config.yml`, then `pluginportal.txt`, then `mclicense.txt` on disk, then the key in a marketplace JAR.
 These files are in `plugins/PluginPortal/`.
-Keys never enroll a server or grant remote control.
+Keys never link a server or grant remote control.
 See [marketplace license import](docs/marketplace-license-import.md).
 
 Do not post a key, editor link, or token in a public issue.
@@ -314,7 +314,7 @@ Restart the server to apply JAR changes.
 | A new upstream release is absent | Try `/pp update <name> --refresh`. If the release is still absent, report the marketplace URL and version. API catalog scans can have delays. |
 | No compatible version is available | Read the reason in the message. Use the suggested command only if you accept the risk. Do not put a client mod or datapack in the plugin folder. |
 | The download succeeded but the old code still runs | Restart the server to apply the staged update. |
-| The API denies network access | Check the account purchase, node role, and enrollment. Do not share the node credential or enrollment code. |
+| The API denies network access | Check the account purchase, node role, and link. Do not share the node credential or link code. |
 | The editor session is absent | Run `/pp editor` again. |
 | The external asset is ambiguous | Change the asset selector to match one JAR. |
 | A command is disabled | Check `EnabledFeatures`. Run `/pp reload`. |
@@ -323,23 +323,24 @@ Restart the server to apply JAR changes.
 
 1. Open the dashboard with your account.
 2. Link your MC License key under Purchases, or use your verified purchase.
-3. Choose **Add server**.
-4. Enter its name and platform.
-5. Run the generated `/pp link <code>` command in its console.
-6. Review the account, network, and role.
-7. Run `/pp link confirm` to approve the link, or `/pp link cancel` to cancel it.
+3. Run `/pp link` in the server console. Add `--name <name>` to choose the name. The default is the server folder name.
+4. The console prints `Open <url> and approve this server. Code: KX7P-42MD. Expires in 10 minutes.`
+5. Open the link. Check the name, platform, versions, IP address, and time. Pick the network, then approve or deny.
+6. The console prints `Linked to <network> as <name>. Remote plugin changes are off; run pp control enable to allow them.`
 
-Networks are optional. The dashboard creates the first network automatically.
-API keys do not enroll servers.
+You can also enter the code in the dashboard under **Add server**.
+Run `/pp link` again while the request waits to see the same code. Run `/pp link cancel` to stop it.
+Networks are optional. The website creates the first network when you approve the first server.
+API keys do not link servers.
 The platform determines the role. A Velocity proxy uses `controller` and can send plugin changes to servers that allow them.
 A Paper server uses `node` and reports its plugins.
 
-Enrollment and unlink require the console.
+Link and unlink require the console.
 Network commands require `pluginportal.network` or the platform admin permission.
 The proxy requires a current paid owner entitlement to list the network and send plugin changes.
 
 Commands without a target flag remain local.
-Remote commands require the action permission, `pluginportal.network`, and a proxy enrolled in the same network.
+Remote commands require the action permission, `pluginportal.network`, and a proxy linked in the same network.
 Use exact server names or UUIDs.
 If names are duplicates, use UUIDs. Always specify the targets.
 
@@ -347,18 +348,17 @@ On a proxy, a server can also use its name from `velocity.toml`.
 The proxy compares addresses: the ports must be equal, and the hosts must be equal or local (`127.0.0.1`, `localhost`, `0.0.0.0`, or empty).
 If more than one server matches, the name does not apply.
 Tab completion for `--server` and `--servers` lists the linked servers, then the `velocity.toml` servers that are not linked.
-A server that is not linked cannot be a target. Add it in the dashboard, then run its link command in that server's console.
+A server that is not linked cannot be a target. Run `/pp link` in that server's console.
 The proxy never links a server or approves plugin changes on it.
 If this proxy is not linked, tab completion shows `(link this proxy first: /ppv link)`.
 
 | Command | Purpose |
 | --- | --- |
-| `/pp link` | Shows the account, network, node ID, role, connection, last error, approval for plugin changes, and restart count. |
-| `/pp link <code>` | Shows the account, network, and role for review in this console. |
-| `/pp link confirm` | Uses the reviewed code and saves the node credential. |
-| `/pp link cancel` | Cancels the link review without enrollment. |
+| `/pp link [--name <name>]` | Prints a website link and a one-use code to approve this server. Requires the console. |
+| `/pp link` | On a linked server, shows the account, network, node ID, role, connection, last error, approval for plugin changes, and restart count. |
+| `/pp link cancel` | Stops the waiting link request. |
 | `/pp unlink` | Removes the local credential and clears approval for plugin changes. Requires the console. |
-| `/pp servers [--page <number>] [--full]` | Lists enrolled servers and proxies with their connection status. Run it on the proxy. |
+| `/pp servers [--page <number>] [--full]` | Lists linked servers and proxies with their connection status. Run it on the proxy. |
 | `/pp refresh --servers lobby,proxy` | Refreshes inventories on explicit targets. Run it on the proxy. Accepts `--server` as an alias. |
 | `/pp history [operationId] [--page <number>] [--full]` | Shows operations and results for each target. Run it on the proxy. |
 | `/pp list --server lobby` | Shows a remote inventory. |
@@ -385,11 +385,11 @@ The API and JAR both enforce it. Use `disable` to remove approval.
 Proxy command permissions still apply.
 
 The old `dashboard` command is a compatibility alias for `control`.
-Normal restarts retain approval. Unlink and re-enrollment clear approval.
+Normal restarts retain approval. Unlink and a new link clear approval.
 Plugin Portal removes the old `Dashboard` section and clears its approval.
 
 Exclude `network-node.json` from server templates and shared backups. It is a credential, not configuration.
-Plugin Portal keeps unconfirmed enrollment reviews in memory only.
+Plugin Portal keeps a waiting link request in memory only. The server receives only its own node credential, never a user session or API key.
 
 Network lists show eight entries per chat page.
 Hover for full IDs and result messages.
@@ -407,11 +407,10 @@ ppv install Vebnzrzj --from modrinth --byId --servers lobby,proxy
 ppv history
 ```
 
-Run `pp link` or `ppv link` to check the local link status without an API request.
+On a linked server, run `pp link` or `ppv link` to check the local link status without an API request.
 If an older identity has no saved network name, the command shows the network UUID.
-If no link exists, the command directs you to Add server in the dashboard for a code.
 
-The dashboard also supports release channels, enrollment, node revocation, inventory, operation history, and review of retry targets.
+The dashboard also supports release channels, node revocation, inventory, operation history, and review of retry targets.
 Each retry creates a new operation. Before a retry, inspect unknown results on disk.
 The network skips offline nodes. It never queues work for a future connection or automatically retries plugin changes.
 
