@@ -1,10 +1,13 @@
 package gg.flyte.pluginportal.common.types.enums
 
-enum class MarketplacePlatform {
-    MODRINTH,
-    HANGAR,
-    SPIGOTMC,
-    POLYMART,
+enum class MarketplacePlatform(
+    /** The name as people write it, for hover text. */
+    val displayName: String,
+) {
+    MODRINTH("Modrinth"),
+    HANGAR("Hangar"),
+    SPIGOTMC("SpigotMC"),
+    POLYMART("Polymart"),
     ;
 
     /** The lowercase value commands take, as in `--from modrinth`. */

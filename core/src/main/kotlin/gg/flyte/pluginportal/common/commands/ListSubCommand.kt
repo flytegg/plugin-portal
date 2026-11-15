@@ -42,8 +42,6 @@ import gg.flyte.pluginportal.plugin.network.ServerTargetSuggestionProvider
 @Command("pp", "pluginportal", "ppm")
 class ListSubCommand {
 
-    private val BUTTON_PIXEL_LENGTH = "[Update] [Uninstall]".pixelLength()
-    private val UPTODATE_BUTTON_PIXEL_LENGTH = "[Up to date] [Uninstall]".pixelLength()
 
     @EnabledCommand(Features.LIST)
     @Subcommand("list")
@@ -144,9 +142,12 @@ class ListSubCommand {
             val showDetails = detailed || console
             val rows = mutableListOf<Pair<String, () -> Component>>()
             if (outdated) marketplaceUpdates.forEach { update ->
-                rows += "Marketplace" to { getOutdatedMarketplaceLine(update, showDetails, console).append(restartTag(update.plugin)) }
+                rows += "Installed plugins" to {
+                    (if (showDetails) getOutdatedMarketplaceLine(update, true, console) else pluginRow(update.plugin, update.version.versionNumber, console))
+                        .append(restartTag(update.plugin))
+                }
             } else plugins.forEach { plugin ->
-                rows += "Marketplace" to {
+                rows += "Installed plugins" to {
                     (if (showDetails) getDetailedPluginLine(plugin, console) else getCompactPluginLine(plugin, console)).append(restartTag(plugin))
                 }
             }
@@ -187,7 +188,7 @@ class ListSubCommand {
     }
 
     private fun restartTag(entry: PluginInventory.Entry?): Component = if (entry == null) Component.empty()
-        else Component.text("  [Restart to apply${entry.stagedVersion?.let { " $it" } ?: ""}]", NamedTextColor.YELLOW)
+        else Component.text(" (restart to apply${entry.stagedVersion?.let { " $it" } ?: ""})", NamedTextColor.YELLOW)
 
     private fun getOutdatedMarketplaceLine(update: MarketplaceUpdate, detailed: Boolean, console: Boolean): Component {
         val plugin = update.plugin
@@ -340,26 +341,34 @@ class ListSubCommand {
         val version: Version,
     )
 
-    private fun getCompactPluginLine(plugin: LocalPlugin, console: Boolean): Component {
-        val buttonLength = if (plugin.isUpToDate) UPTODATE_BUTTON_PIXEL_LENGTH else BUTTON_PIXEL_LENGTH
-        val name = plugin.name.shortenToLine(plugin.platform.toString().pixelLength() + 12 + buttonLength)
+    private fun getCompactPluginLine(plugin: LocalPlugin, console: Boolean): Component =
+        pluginRow(plugin, runCatching { plugin.targetUpdateVersion() }.getOrNull()?.versionNumber, console)
 
-        var line = Component.text(" - ", NamedTextColor.DARK_GRAY)
-            .append(
-                textPrimary(name)
-                    .hoverEvent(
-                        HoverEvent.showText(
-                            Component.text("Click to view ", NamedTextColor.GRAY).appendPrimary(plugin.name)))
-                    .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
-            )
-            .append(textDark(" (${plugin.platform.name}) "))
-            .append(SharedComponents.getUpdateButton(plugin))
-
-        if (!console) line = line
-            .append(Component.text(" "))
-            .append(SharedComponents.getInstallButton(plugin, true))
-
+    /**
+     * ` - Name 1.0 → 1.1 [Update]`: the installed version on every row, the new version and an
+     * [Update] button only when there is one. The name opens the plugin; its hover names the uninstall command.
+     */
+    private fun pluginRow(plugin: LocalPlugin, update: String?, console: Boolean): Component {
+        val tail = " ${plugin.version}" + (update?.let { " → $it [Update]" } ?: "")
+        val name = plugin.name.shortenToLine(" - ".pixelLength() + tail.pixelLength())
+        val uninstall = "/pp uninstall " + if (plugin.name.any(Char::isWhitespace)) plugin.name.quotedArgument() else plugin.name
+        val updateCommand = "/pp update \"${plugin.platformId}\" --byId"
+        var line = Component.empty()
+            .append(textDark(" - "))
+            .append(textPrimary(name)
+                .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
+                .hoverEvent(HoverEvent.showText(Component.text("${plugin.name} ${plugin.version} from ${plugin.platform.displayName}", NamedTextColor.GRAY)
+                    .append(Component.newline())
+                    .append(Component.text("Click to view. Uninstall: $uninstall", NamedTextColor.GRAY)))))
+            .append(textSecondary(" ${plugin.version}"))
+        if (update == null) return line
+        line = line.append(textDark(" → "))
+        if (console) return line.append(Component.text(update, NamedTextColor.GREEN)).append(textSecondary("  $updateCommand"))
+        val hover = HoverEvent.showText(Component.text("Update ${plugin.name} to $update", NamedTextColor.GRAY))
         return line
+            .append(Component.text(update, NamedTextColor.GREEN).suggestCommand(updateCommand).hoverEvent(hover))
+            .append(Component.text(" "))
+            .append(textPrimary("[Update]").suggestCommand(updateCommand).hoverEvent(hover))
     }
 
     private fun getDetailedPluginLine(plugin: LocalPlugin, console: Boolean): Component {
