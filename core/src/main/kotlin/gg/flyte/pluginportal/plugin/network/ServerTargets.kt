@@ -240,7 +240,14 @@ object ServerTargets {
     fun list(actor: PortalCommandActor, selection: String, page: Int?, full: Boolean, untracked: Boolean) {
         require(page == null || page >= 1) { "Page must be at least 1." }
         require(page == null || !full) { "Use --page or --full, not both." }
-        val nodes = resolve(selection)
+        val all = isAll(selection)
+        // With all, a server that has not reported its plugins yet is left out.
+        val nodes = resolve(selection).filter { !all || it.getAsJsonObject("inventory")?.has("plugins") == true }
+        if (nodes.size > 1) {
+            nodes.forEach { node -> requireNotNull(node.getAsJsonObject("inventory")?.getAsJsonArray("plugins")) { "No inventory is available for ${node.get("name").asString}." } }
+            return NetworkOverview(nodes, untracked).send(actor, page, full,
+                "/pp list --servers ${if (all) ALL else nodes.joinToString(",") { it.get("id").asString }}" + if (untracked) " --untracked" else "")
+        }
         val rows = nodes.flatMap { node ->
             val plugins = node.getAsJsonObject("inventory")?.getAsJsonArray("plugins")?.map { it.asJsonObject }
                 ?: error("No inventory is available for ${node.get("name").asString}.")
