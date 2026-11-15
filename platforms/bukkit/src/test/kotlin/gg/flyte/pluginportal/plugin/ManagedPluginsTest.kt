@@ -150,6 +150,32 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `update takes a build for another server type only with --ignoreServerType, and only locally`() {
+        val runtime = currentServerTypePreference()
+        val otherType = runtime.withOtherServerTypes().first { it !in runtime }
+        publish("Crossover", "1.0")
+        console("pp install Crossover")
+        TestServer.fixtures.removeIf { it.name == "Crossover" }
+        // The marketplace now lists only a build for another server type.
+        catalog("Crossover", version("Crossover", "2.0", types = listOf(otherType), released = 2_000_000_000_000))
+
+        val refusal = text(console("pp update Crossover --refresh"))
+        assertEquals("1.0", records("Crossover").single().version, refusal)
+        // The refusal offers the opt-in as a command that pastes into the real parser.
+        val offered = Regex("/pp update [^\\n]+").findAll(refusal).single().value.trim()
+        assertTrue("--ignoreServerType" in offered, offered)
+
+        api.requests.clear()
+        val remote = text(console("pp update Crossover --ignoreServerType --server lobby"))
+        assertTrue("--ignoreServerType" in remote && "console" in remote, remote)
+        assertFalse(api.requests.any { it.startsWith("/network/operations") }, "a refused remote update must not send an operation")
+
+        val updated = text(console(offered.removePrefix("/")))
+        assertEquals("2.0", records("Crossover").single().version, updated)
+        assertTrue("2.0" in jars("Crossover").values, updated)
+    }
+
+    @Test
     fun `with the API down, entitlement fails closed and locked commands download nothing`() {
         publish("Fixture", "1.0")
         console("pp install Fixture")
