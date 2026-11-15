@@ -136,6 +136,18 @@ ProGuard removes unused library classes from it (`:distribution:shrinkJar`, run 
 `shadowJar`). It does not rename or change our own code. If a library loads a class by
 reflection, add a keep rule to `distribution/proguard-rules.pro`.
 
+## Chat gallery
+
+Use the chat gallery to review chat design from images. Run:
+
+```bash
+./gradlew :platforms:bukkit:chatGallery
+```
+
+The command runs real commands as an op player and as the console under MockBukkit. A loopback fake API answers them, so nothing leaves the machine. Each scenario's components go to `platforms/bukkit/build/chat-gallery/<scenario>.json`. `scripts/render-chat.py` then draws them as Minecraft Java chat in `platforms/bukkit/build/chat-gallery/png/`, with `index.png` as a contact sheet. Each image shows the chat, the hover and click targets, and each tooltip.
+
+The renderer needs only Python 3. On first run it downloads the official client from Mojang into `.cache/minecraft-font/` (gitignored) for the font and tooltip textures. Do not commit those files. Set `MC_VERSION` to render with another client version. Add scenarios in `ChatGalleryCapture.kt` and fixtures in `FakePortalApi.kt`. `./gradlew test` skips the gallery.
+
 ## Full network integration
 
 With this repository beside `plugin-portal-api/` and OrbStack running:
