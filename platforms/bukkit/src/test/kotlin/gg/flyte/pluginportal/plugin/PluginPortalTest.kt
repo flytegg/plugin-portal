@@ -22,6 +22,7 @@ import net.kyori.adventure.text.Component
 import gg.flyte.pluginportal.common.Config
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -160,11 +161,11 @@ class PluginPortalTest {
             val audience = object : net.kyori.adventure.audience.Audience {
                 override fun sendMessage(message: Component) { messages += message }
             }
-            val actor = PortalCommandActor(CommandAliasAudience(audience, alias), "CONSOLE", java.util.UUID(0, 0), true) { true }
+            val actor = PortalCommandActor(CommandAliasAudience(audience, alias), "Steve", java.util.UUID(0, 1), false) { true }
             PluginPortalBase.lamp.dispatch(actor, "pp help 3")
             val message = messages.single()
             val plain = PlainTextComponentSerializer.plainText()
-            assertTrue(plain.serialize(message).contains("/$alias link [code]"))
+            assertTrue(plain.serialize(message).contains("\n/$alias link  Link status"), plain.serialize(message))
             fun inspect(component: Component) {
                 component.clickEvent()?.let {
                     if (it.action() == net.kyori.adventure.text.event.ClickEvent.Action.RUN_COMMAND ||
@@ -180,6 +181,39 @@ class PluginPortalTest {
             }
             inspect(message)
         }
+    }
+
+    @Test
+    fun `every registered command has help and every help topic is registered`() {
+        val registered = PluginPortalBase.lamp.registry().commands()
+            .mapNotNull { it.path().split(' ').getOrNull(1)?.lowercase() }.toSet()
+        registered.forEach { assertNotNull(gg.flyte.pluginportal.common.commands.helpTopic(it), "no help for $it") }
+        gg.flyte.pluginportal.common.commands.helpTopics.forEach { help ->
+            assertTrue(help.name.lowercase() in registered, "help for unregistered ${help.name}")
+        }
+    }
+
+    @Test
+    fun `usage errors show the reason and the required form in one message`() {
+        val messages = mutableListOf<Component>()
+        val audience = object : net.kyori.adventure.audience.Audience {
+            override fun sendMessage(message: Component) { messages += message }
+        }
+        val actor = PortalCommandActor(CommandAliasAudience(audience, "ppv"), "Steve", java.util.UUID(0, 1), false) { true }
+        for (input in listOf("pp search", "pp search ViaVersion --page two", "pp delete")) {
+            messages.clear()
+            PluginPortalBase.lamp.dispatch(actor, input)
+            val text = PlainTextComponentSerializer.plainText().serialize(messages.single()).trim()
+            val command = if (input == "pp delete") "uninstall <plugin>" else "search <query>"
+            assertTrue(text.startsWith("[FAILURE]: Missing or invalid arguments.\n\n/ppv $command\n"), text)
+            assertTrue(text.endsWith("Run /ppv help ${command.substringBefore(' ')} for options."), text)
+            assertFalse(text.contains("--"), text)
+        }
+        val viewer = PortalCommandActor(CommandAliasAudience(audience, "pp"), "Steve", java.util.UUID(0, 1), false) { it == "pluginportal.view" }
+        messages.clear()
+        PluginPortalBase.lamp.dispatch(viewer, "pp install LuckPerms")
+        val denied = PlainTextComponentSerializer.plainText().serialize(messages.single())
+        assertTrue(denied.contains("You do not have permission"), denied)
     }
 
     @Test

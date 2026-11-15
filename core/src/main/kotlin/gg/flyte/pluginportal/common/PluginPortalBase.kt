@@ -138,7 +138,7 @@ object PluginPortalBase {
             }
             .commandCondition(CommandEnabledConditionValidator())
             .commandCondition(gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuthValidator())
-            .exceptionHandler(gg.flyte.pluginportal.common.commands.lamp.CommandUsageExceptionHandler(LampExceptionHandler()))
+            .exceptionHandler(LampExceptionHandler())
             .parameterTypes {
                 it.addParameterType(MarketplacePlatform::class.java, MarketplacePlatformType())
             }
