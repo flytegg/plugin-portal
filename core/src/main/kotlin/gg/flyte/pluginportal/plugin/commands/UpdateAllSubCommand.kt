@@ -12,17 +12,14 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.installUpdate
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
-import gg.flyte.pluginportal.common.types.describe
 import gg.flyte.pluginportal.common.util.currentMinecraftVersion
-import gg.flyte.pluginportal.common.util.currentServerTypePreference
-import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
-import gg.flyte.pluginportal.common.util.ActionResponseComponent
 import gg.flyte.pluginportal.common.util.ActionResponseString
-import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.util.async
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.JoinConfiguration
+import gg.flyte.pluginportal.common.types.Unavailable
 import net.kyori.adventure.text.format.NamedTextColor
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.Subcommand
@@ -49,138 +46,80 @@ class UpdateAllSubCommand {
                 val numLocalPlugins = LocalPluginCache.size
                 if (numLocalPlugins == 0) return@async audience.sendInfo("No plugins installed to update")
 
-                audience.sendInfo("Checking updates for $numLocalPlugins ${"plugin".plural(numLocalPlugins)}...")
+                audience.sendMessage(status(Status.INFO, "Checking $numLocalPlugins ${"plugin".plural(numLocalPlugins)} for updates..."))
+
+                // One row per plugin, sent together in one box once every update has run.
+                val rows = mutableListOf<Component>()
+                fun skip(name: String, reason: String) {
+                    rows += row(name).append(textDark(" skipped: $reason"))
+                }
 
                 val configured = Config.getUpdateAllExclusions()
                 val (eligible, excluded) = LocalPluginCache.partition { Config.updateAllExclusion(it, configured) == null }
-                excluded.forEach { audience.sendInfo("Skipped ${it.name}: ${Config.updateAllExclusion(it, configured)}") }
-                if (eligible.isEmpty()) return@async audience.sendInfo("No plugins eligible for update.")
+                excluded.forEach { skip(it.name, Config.updateAllExclusion(it, configured) ?: "excluded") }
 
-                val marketplacePlugins = API.getAllPluginsByPlatformIds(eligible.map { it.platformWithId })
-                    ?: return@async audience.sendFailure("Failed to fetch plugin details from marketplace")
                 val updates = linkedMapOf<LocalPlugin, Pair<Plugin, gg.flyte.pluginportal.common.types.Version>>()
-                var skipped = excluded.size
-                for (local in eligible) {
-                    try {
-                        val remote = marketplacePlugins[local.platform]?.get(local.platformId)
-                        if (remote == null) {
-                            skipped++
-                            audience.sendInfo("Skipped ${local.name}: marketplace data is unavailable")
-                            continue
+                if (eligible.isNotEmpty()) {
+                    val marketplacePlugins = API.getAllPluginsByPlatformIds(eligible.map { it.platformWithId })
+                        ?: return@async audience.sendFailure("Failed to fetch plugin details from marketplace")
+                    for (local in eligible) {
+                        try {
+                            val remote = marketplacePlugins[local.platform]?.get(local.platformId)
+                            if (remote == null) {
+                                skip(local.name, "marketplace data is unavailable")
+                                continue
+                            }
+                            val target = local.targetUpdateVersion(remote, includeCurrent = true)
+                            if (target == null) {
+                                skip(local.name, local.whyNoCompatibleUpdate(remote)?.shortReason() ?: "no compatible version")
+                            } else if (ignoreOutdated || local.targetUpdateVersion(remote) != null) {
+                                updates[local] = remote to target
+                            }
+                        } catch (e: Exception) {
+                            skip(local.name, "could not check for updates")
                         }
-                        val target = local.targetUpdateVersion(remote, includeCurrent = true)
-                        if (target == null) {
-                            skipped++
-                            val reason = local.whyNoCompatibleUpdate(remote)?.describe(remote.name, currentServerTypePreference(), currentMinecraftVersion())
-                            audience.sendInfo("Skipped ${local.name}: ${reason ?: "no compatible version found"}")
-                        } else if (ignoreOutdated || local.targetUpdateVersion(remote) != null) {
-                            updates[local] = remote to target
-                        }
-                    } catch (e: Exception) {
-                        skipped++
-                        audience.sendInfo("Skipped ${local.name}: could not check for updates")
                     }
                 }
-                if (updates.isEmpty()) {
-                    return@async audience.sendInfo(
-                        if (skipped == 0) "All plugins are up to date!"
-                        else "No updates to install. $skipped plugins skipped."
-                    )
-                }
-
-                // Show update list
-                var messageComponent = Component.text()
-                    .append(startLine())
-                    .append(status(Status.INFO, "Found ${updates.size} ${"plugin".plural(updates.size)} to update:"))
-                    .append(Component.newline())
-                    .append(Component.newline())
-
-                updates.forEach { (local, resolved) ->
-                    val currentVersion = local.version
-                    val newVersion = resolved.second.versionNumber
-
-                    messageComponent = messageComponent
-                        .append(textSecondary(" • "))
-                        .append(textPrimary(local.name))
-                        .append(Component.text(" (", NamedTextColor.DARK_GRAY))
-                        .append(Component.text(currentVersion, NamedTextColor.RED))
-                        .append(Component.text(" → ", NamedTextColor.DARK_GRAY))
-                        .append(Component.text(newVersion, NamedTextColor.GREEN))
-                        .append(Component.text(")", NamedTextColor.DARK_GRAY))
-                        .append(Component.newline())
-                }
-
-                messageComponent = messageComponent.append(endLine())
-                audience.sendMessage(messageComponent)
-
-                // Start updating
-                audience.sendInfo("Starting update of ${updates.size} ${"plugin".plural(updates.size)}...")
+                val skipped = rows.size
 
                 var successCount = 0
                 var failCount = 0
-
+                val updatedRows = mutableListOf<Component>()
                 for ((localPlugin, resolved) in updates) {
                     val (marketplacePlugin, targetVersion) = resolved
+                    val oldVersion = localPlugin.version
                     try {
-                        val platform = localPlugin.platform
-                        val targetMessage = "${localPlugin.name} from $platform with ID ${localPlugin.platformId}"
-                        PortalLogger.log(audience, PortalLogger.Action.INITIATED_UPDATE, targetMessage)
-
+                        PortalLogger.log(audience, PortalLogger.Action.INITIATED_UPDATE,
+                            "${localPlugin.name} from ${localPlugin.platform} with ID ${localPlugin.platformId}")
                         val response = localPlugin.installUpdate(audience, true, marketplacePlugin, targetVersionOverride = targetVersion)
-
                         if (response.success) {
                             successCount++
-                            audience.sendMessage(
-                                SharedComponents.successfullyUpdatedPlugin(
-                                    localPlugin.name,
-                                    localPlugin.version,
-                                    response.meta?.version ?: targetVersion.versionNumber,
-                                    platform,
-                                )
-                            )
+                            updatedRows += row(localPlugin.name).append(text(" ")).append(text(oldVersion, NamedTextColor.RED))
+                                .append(textDark(" → ")).append(text(response.meta?.version ?: targetVersion.versionNumber, NamedTextColor.GREEN))
+                                .append(text(" updated", NamedTextColor.GREEN))
                         } else {
                             failCount++
-                            val error = if (response is ActionResponseComponent) {
-                                response.error
-                            } else {
-                                val message = (response as? ActionResponseString)?.error ?: "Unknown error"
-                                Component.text("[FAILURE]: ", NamedTextColor.RED)
-                                    .append(text(message))
-                                    .append(endLine())
-                            }
-                            // God dammit I want my colour codes back
-                            var comp = textSecondary("Failure updating ").appendPrimary(localPlugin.name)
-                                .appendSecondary(" from ")
-                                .appendPrimary(platform.name).append(Component.newline()).append(Component.newline())
-
-                            if (error != null) comp = comp.append(error)
-
-                            audience.sendMessage(comp)
+                            val reason = (response as? ActionResponseString)?.error ?: "see the console"
+                            updatedRows += row(localPlugin.name).append(text(" failed: ", NamedTextColor.RED)).append(textSecondary(reason))
                         }
-
                         // TODO: Better delay system... Why we do this
                         Thread.sleep(250)
-
                     } catch (e: Exception) {
                         failCount++
-                        audience.sendFailure("Failed to update ${localPlugin.name}: ${e.message}")
-                        PortalLogger.log(
-                            audience,
-                            PortalLogger.Action.FAILED_UPDATE,
-                            "${localPlugin.name} from ${localPlugin.platform}"
-                        )
+                        updatedRows += row(localPlugin.name).append(text(" failed: ", NamedTextColor.RED)).append(textSecondary(e.message ?: "unknown error"))
+                        PortalLogger.log(audience, PortalLogger.Action.FAILED_UPDATE, "${localPlugin.name} from ${localPlugin.platform}")
                     }
                 }
+                if (successCount > 0) LocalPluginCache.save()
 
-                LocalPluginCache.save()
-
-                // Final summary
-                audience.sendMessage(
-                    status(
-                        if (failCount == 0) Status.SUCCESS else Status.WARNING,
-                        "Update complete: $successCount updated, $failCount failed, $skipped skipped"
-                    ).boxed()
-                )
+                val summary = when {
+                    updates.isEmpty() && skipped == 0 -> status(Status.SUCCESS, "All plugins are up to date!")
+                    updates.isEmpty() -> status(Status.INFO, "No updates to install. $skipped ${"plugin".plural(skipped)} skipped.")
+                    else -> status(if (failCount == 0) Status.SUCCESS else Status.WARNING,
+                        "$successCount updated, $failCount failed, $skipped skipped")
+                        .let { if (successCount > 0) it.append(text(" (restart to apply)", NamedTextColor.YELLOW)) else it }
+                }
+                audience.sendMessage(Component.join(JoinConfiguration.newlines(), updatedRows + rows + summary).boxed())
 
             } catch (e: Exception) {
                 val reason = e.message ?: e::class.simpleName
@@ -188,5 +127,16 @@ class UpdateAllSubCommand {
                 PortalLogger.warn("Failed to process bulk update: $reason")
             }
         }
+    }
+
+    private fun row(name: String): Component = Component.empty().append(textDark(" - ")).append(textPrimary(name))
+
+    /** A few words for an updateAll row; the full explanation is on /pp update <plugin>. */
+    private fun Unavailable.shortReason(): String = when (this) {
+        is Unavailable.OtherMinecraftVersions -> "no build for Minecraft ${currentMinecraftVersion() ?: "this version"}"
+        is Unavailable.OtherServerType, is Unavailable.NoServerBuild -> "no build for this server type"
+        is Unavailable.Prerelease -> "only a ${version.releaseChannel ?: "prerelease"} build fits"
+        is Unavailable.EmptyChannel -> "no $channel builds"
+        is Unavailable.VersionNotFound -> "version $versionNumber not found"
     }
 }
