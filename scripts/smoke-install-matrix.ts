@@ -26,6 +26,7 @@ type ApiVersion = {
   versionNumber: string; releasedAt: string; channel?: string; downloadURL?: string;
   mcVersions?: string[]; serverTypes: string[];
   artifacts?: { serverTypes: string[]; mcVersions?: string[]; downloadURL: string }[];
+  dependencies?: { platformId: string; name: string }[];
 };
 type Build = { versionNumber: string; releasedAt: string; channel: string; serverTypes: string[]; mcVersions: string[] };
 type Tracked = { name: string; version: string; platform: string; platformId: string; sha256: string; excludedFromUpdates?: boolean };
@@ -58,10 +59,14 @@ const CASES: Case[] = [
   // ViaVersion has releases and newer betas: the default above installs a release; --channel beta forces a beta.
   { market: "MODRINTH", id: "P1OZGk5p", label: "ViaVersion", channel: "beta" },
   { market: "MODRINTH", id: "quLDfyDl", label: "SimpleClans" },
+  // Lists Multiverse-Core as a required dependency on Modrinth: the hint names the exact project.
+  { market: "MODRINTH", id: "8VMk6P0I", label: "Multiverse-Portals" },
   { market: "MODRINTH", id: "Q10irTG0", label: "Velocitab" },
   { market: "HANGAR", id: "MiniMOTD", label: "MiniMOTD" },
   { market: "SPIGOTMC", id: "6245", label: "PlaceholderAPI" },
 ];
+// Required dependencies each case's JAR names; none of them is installed by the matrix.
+const DEPENDENCIES: Record<string, string> = { WorldGuard: "WorldEdit", "Multiverse-Portals": "Multiverse-Core" };
 // Installed at an exact older build, then updated: separate Bukkit and Velocity builds.
 const UPDATE_CASE: Case = { market: "MODRINTH", id: "Vebnzrzj", label: "LuckPerms" };
 const INSTALL_DONE = /\[FAILURE\][^\n]*|Downloaded .+ from (MODRINTH|HANGAR|SPIGOTMC)|No compatible version[^\n]*|cannot determine a download URL|incompatible with[^\n]*|is not available on[^\n]*|No plugins found|Download failed[^\n]*|already installed|Multiple compatible versions[^\n]*/i;
@@ -132,7 +137,15 @@ async function runRuntime(runtime: Runtime) {
       const notice = /no stable release for your server, so this is an? \w+/i.test(result);
       if (expected && !plugin.channel && expected.channel !== "release" && !notice) problems.push("no prerelease notice");
       if (notice && (plugin.channel || expected?.channel === "release")) problems.push("prerelease notice on a release or explicit channel");
-      if (plugin.label === "WorldGuard" && !/WorldGuard needs WorldEdit\. Install it: \/pp install WorldEdit/.test(result)) problems.push("no missing WorldEdit dependency line");
+      // The JAR names a dependency that is not installed. When the marketplace lists its project for this
+      // version, the console prints the exact install by project ID; otherwise it prints a search.
+      const dependency = DEPENDENCIES[plugin.label];
+      if (dependency) {
+        const listed = versions.find((version) => version.versionNumber === tracked.version)?.dependencies?.find((project) => project.name === dependency);
+        const line = listed ? `${plugin.label} needs ${dependency}. Install it: /${cmd} install ${listed.platformId} --from ${plugin.market.toLowerCase()} --byId`
+          : `${plugin.label} needs ${dependency}. Find it: /${cmd} search ${dependency}`;
+        if (!result.includes(line)) problems.push(`no dependency line "${line}"`);
+      }
       row(scenario, problems.length ? "FAIL" : "PASS", chosen ? describe(chosen) : `${tracked.version} (no compatible build has this number)`,
         expected ? describe(expected) : "refuse", problems.join("; "));
     }
