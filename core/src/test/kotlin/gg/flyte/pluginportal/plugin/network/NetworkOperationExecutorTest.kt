@@ -176,6 +176,19 @@ class NetworkOperationExecutorTest {
     }
 
     @Test
+    fun `skipping the Minecraft check runs without an exact version, and only for installs and updates`() {
+        Config.setRemoteWrites(true)
+        val ran = mutableListOf<JsonObject>()
+        val executor = executor(runAction = { _, action -> ran += action; PluginActionResponse(true) })
+        executor.execute(operation(id = "10000000-0000-4000-8000-000000000001", action = install().apply { addProperty("ignoreMinecraftVersion", true) }), self)
+        executor.execute(operation(id = "10000000-0000-4000-8000-000000000002", action = JsonObject().apply {
+            addProperty("kind", "uninstall"); addProperty("platform", "MODRINTH"); addProperty("id", "LuckPerms"); addProperty("ignoreMinecraftVersion", true)
+        }), self)
+        assertEquals(listOf(true), ran.map { it.get("ignoreMinecraftVersion").asBoolean })
+        assertEquals(listOf("executing", "staged"), statuses())
+    }
+
+    @Test
     fun `an operation still executing at restart loads as unknown`() {
         val id = "10000000-0000-4000-8000-000000000001"
         store.saveJournal(JsonObject().apply {

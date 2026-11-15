@@ -123,7 +123,7 @@ internal class NetworkOperationExecutor(
         action.get("channel")?.let { require(it.asString in setOf("release", "beta", "alpha")) }
         action.get("ignoreMinecraftVersion")?.let {
             require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean)
-            require(kind in setOf("install", "update") && action.has("version"))
+            require(kind in setOf("install", "update"))
         }
         JsonObject().apply { for (key in keys.sorted()) action.get(key)?.let { add(key, it) } }.toString()
     }.getOrNull()
