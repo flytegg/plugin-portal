@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
+import gg.flyte.pluginportal.common.types.PluginActionResponse
 import gg.flyte.pluginportal.common.types.SocketActions
 import gg.flyte.pluginportal.common.util.isPluginPortal
 
@@ -16,6 +17,15 @@ internal class NetworkOperationExecutor(
     private val inventory: () -> JsonObject,
     private val sendResult: (String, JsonObject) -> Unit,
     private val publishInventory: () -> Unit,
+    private val runAction: (String, JsonObject) -> PluginActionResponse = { kind, action ->
+        val actions = SocketActions()
+        when (kind) {
+            "install" -> actions.install.run(action)
+            "update" -> actions.update.run(action)
+            "uninstall" -> actions.uninstall.run(action)
+            else -> error("Unsupported operation")
+        }
+    },
 ) {
     private val journal = linkedMapOf<String, JsonObject>()
 
@@ -82,15 +92,10 @@ internal class NetworkOperationExecutor(
                     sendResult(id, rejected)
                     return
                 }
-                val actions = SocketActions()
-                val response = when (kind) {
-                    "install" -> actions.install.run(action)
-                    "update" -> actions.update.run(action)
-                    "uninstall" -> actions.uninstall.run(action)
-                    else -> error("Unsupported operation")
-                }
+                val response = runAction(kind, action)
                 if (response.success && response.message == "Plugin is already up to date") result("succeeded", response.message)
-                else if (response.success) result("staged", "Files changed; restart this node to apply the change.")
+                // A successful change's message holds the notes the local command would show after it.
+                else if (response.success) result("staged", listOfNotNull("Files changed; restart this node to apply the change.", response.message).joinToString(" "))
                 else result("failed", response.message ?: "Operation failed")
             }
             entry.add("result", outcome)

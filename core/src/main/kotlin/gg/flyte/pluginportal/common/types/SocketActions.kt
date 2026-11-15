@@ -3,9 +3,11 @@ package gg.flyte.pluginportal.common.types
 import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.logging.PortalLogger
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.installUpdate
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.managers.PluginModificationManager
@@ -15,6 +17,8 @@ import gg.flyte.pluginportal.common.util.ActionResponseString
 import gg.flyte.pluginportal.common.util.currentMinecraftVersion
 import gg.flyte.pluginportal.common.util.currentServerTypePreference
 import gg.flyte.pluginportal.common.util.download
+import gg.flyte.pluginportal.common.util.missingDependencies
+import gg.flyte.pluginportal.common.util.networkDependencyHint
 import net.kyori.adventure.audience.Audience
 
 class SocketActions {
@@ -41,7 +45,8 @@ class SocketActions {
             ?: return@SocketAction PluginActionResponse(false, "Plugin not found on $marketplacePlatform")
         val serverTypes = currentServerTypePreference()
         val actualMinecraftVersion = currentMinecraftVersion()
-        val minecraftVersion = if (data.get("ignoreMinecraftVersion")?.asBoolean == true) null else actualMinecraftVersion
+        val ignoreMinecraft = data.get("ignoreMinecraftVersion")?.asBoolean == true
+        val minecraftVersion = if (ignoreMinecraft) null else actualMinecraftVersion
         val version = if (versionNumber != null) {
             var fetched: List<Version>? = null
             val selection = platformPlugin.exactCompatibleVersionWithFallback(versionNumber, channel, serverTypes, minecraftVersion) {
@@ -78,8 +83,10 @@ class SocketActions {
             PortalLogger.warn("Install failed for $platform $id: ${response.error ?: "unknown error"}")
             response.error ?: "Installation failed"
         } else null
-        
-        PluginActionResponse(response.success, errorMessage)
+        val notes = localPlugin?.let {
+            changeNotes(plugin.name, version, versionNumber == null && channel == null, ignoreMinecraft, actualMinecraftVersion, it.missingDependencies(), marketplacePlatform)
+        }
+        PluginActionResponse(response.success, errorMessage ?: notes)
     }
 
     val uninstall = SocketAction("uninstall") { data: JsonObject ->
@@ -147,7 +154,10 @@ class SocketActions {
             PortalLogger.warn("Update failed for $platform $id: ${response.error ?: "unknown error"}")
             response.error ?: "Update failed"
         } else null
-        PluginActionResponse(response.success, errorMessage)
+        val notes = response.meta?.let {
+            changeNotes(remote.name, selected, versionNumber == null && channel == null, ignoreMinecraft, actualMinecraft, it.missingDependencies(), marketplacePlatform)
+        }
+        PluginActionResponse(response.success, errorMessage ?: notes)
     }
 
     val toggleBlacklist = SocketAction("toggleBlacklist") { data: JsonObject ->
@@ -218,6 +228,28 @@ private fun refusal(pluginName: String, platformPlugin: PlatformPlugin, reason: 
         reason.describe(pluginName, serverTypes, minecraftVersion),
         reason.choice?.networkHint(platformPlugin.platformId, platformPlugin.platform),
     ).joinToString(" "))
+
+/**
+ * What the local command says after an install or update, as text for the dashboard or proxy:
+ * the Minecraft warning, the prerelease notice, then one hint per missing dependency.
+ */
+internal fun changeNotes(
+    pluginName: String,
+    version: Version,
+    defaultChannel: Boolean,
+    ignoredMinecraft: Boolean,
+    minecraftVersion: String?,
+    missingDependencies: List<String>,
+    marketplace: MarketplacePlatform,
+): String? =
+    (listOfNotNull(
+        if (ignoredMinecraft) version.minecraftMismatchWarning(pluginName, minecraftVersion) else null,
+        if (defaultChannel) version.prereleaseNotice(pluginName) else null,
+    ) + missingDependencies.map { networkDependencyHint(pluginName, it, version.dependencies.orEmpty(), marketplace) })
+        .joinToString(" ").ifEmpty { null }
+
+private fun LocalPlugin.missingDependencies(): List<String> =
+    findFile()?.let(PluginPortalBase.plugin::missingDependencies).orEmpty()
 
 class SocketAction<T>(
     val name: String, 

@@ -9,6 +9,7 @@ import gg.flyte.pluginportal.common.runtime.PluginDescription
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.common.runtime.ServerDescription
 import gg.flyte.pluginportal.common.types.LocalPlugin
+import gg.flyte.pluginportal.common.types.PluginActionResponse
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import org.junit.jupiter.api.AfterEach
@@ -56,7 +57,7 @@ class NetworkOperationExecutorTest {
         runtime.close()
     }
 
-    private fun executor(nodeId: String? = self) = NetworkOperationExecutor(
+    private fun executor(nodeId: String? = self, runAction: ((String, JsonObject) -> PluginActionResponse)? = null) = NetworkOperationExecutor(
         runtime, store, { nodeId }, { false },
         inventory = {
             inventoryRuns++
@@ -65,6 +66,7 @@ class NetworkOperationExecutorTest {
         },
         sendResult = { id, result -> results += id to result.deepCopy() },
         publishInventory = {},
+        runAction = runAction ?: { _, _ -> error("No plugin action expected") },
     )
 
     private fun operation(
@@ -162,6 +164,15 @@ class NetworkOperationExecutorTest {
         }), self)
         assertEquals(listOf("failed"), statuses())
         assertEquals(null, journal())
+    }
+
+    @Test
+    fun `a staged change keeps the notes the action returned, so the dashboard and proxy see them`() {
+        Config.setRemoteWrites(true)
+        val notes = "Installed X 2.0-beta. This plugin has no stable release for your server, so this is a beta. X needs Vault. Search for Vault and install it."
+        executor(runAction = { kind, _ -> assertEquals("install", kind); PluginActionResponse(true, notes) }).execute(operation(action = install()), self)
+        assertEquals(listOf("executing", "staged"), statuses())
+        assertEquals("Files changed; restart this node to apply the change. $notes", results.last().second.get("message").asString)
     }
 
     @Test
