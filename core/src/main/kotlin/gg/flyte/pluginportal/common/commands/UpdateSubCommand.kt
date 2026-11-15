@@ -6,6 +6,7 @@ import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.commands.lamp.InstalledPluginSuggestionProvider
 import gg.flyte.pluginportal.common.commands.lamp.ReleaseChannelSuggestionProvider
+import gg.flyte.pluginportal.common.commands.lamp.VersionSuggestionProvider
 import gg.flyte.pluginportal.common.logging.PortalLogger
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.installUpdate
@@ -45,7 +46,7 @@ class UpdateSubCommand {
         @Switch("ignoreOutdated") ignoreOutdated: Boolean = false,
         @Switch("refresh") refresh: Boolean = false,
         @Optional @Flag("channel") @SuggestWith(ReleaseChannelSuggestionProvider::class) channel: String? = null,
-        @Optional @Flag("version") @Named("version") versionNumber: String? = null,
+        @Optional @Flag("version") @Named("version") @SuggestWith(VersionSuggestionProvider::class) versionNumber: String? = null,
         @Optional @Switch(value = "ignoreServerType", shorthand = 'T') ignoreServerType: Boolean = false,
         @Optional @Switch(value = "ignoreMinecraftVersion", shorthand = 'M') ignoreMinecraftVersion: Boolean = false,
         @Optional @Flag("server") @SuggestWith(ServerTargetSuggestionProvider::class) server: String? = null,

@@ -185,6 +185,20 @@ fun List<Version>.compatibleChannels(serverTypePreference: List<ServerType>, min
 /** The channels marketplaces use, in order of stability. */
 val knownChannels = listOf("release", "beta", "alpha")
 
+/**
+ * `--version` values: version numbers newest first, those with a build for this server and its
+ * Minecraft version before the rest. With [channel], only that channel.
+ */
+fun List<Version>.versionSuggestions(serverTypePreference: List<ServerType>, minecraftVersion: String?, channel: String? = null): List<String> {
+    fun fits(version: Version) = version.forRuntime(serverTypePreference)?.let { build ->
+        minecraftVersion == null || build.supportedMinecraftVersions.isEmpty() || build.explicitlySupportsMinecraftVersion(minecraftVersion)
+    } == true
+    return filter { it.inChannel(channel) }
+        .sortedWith(compareBy<Version> { !fits(it) }.thenByDescending { it.releasedAt })
+        .map { it.versionNumber }
+        .distinct()
+}
+
 private fun Version.inChannel(channel: String?): Boolean =
     channel == null || releaseChannel.equals(channel, ignoreCase = true)
 

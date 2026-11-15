@@ -7,6 +7,7 @@ import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.SearchPlugins
 import gg.flyte.pluginportal.common.types.compatibleChannels
 import gg.flyte.pluginportal.common.types.knownChannels
+import gg.flyte.pluginportal.common.types.versionSuggestions
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.util.currentMinecraftVersion
 import gg.flyte.pluginportal.common.util.currentServerTypePreference
@@ -81,20 +82,42 @@ class MarketplaceSuggestionProvider: CustomSuggestionProvider({ context ->
 
 /** `--channel`: only channels with a build for this server, for the named plugin and marketplace. */
 class ReleaseChannelSuggestionProvider: CustomSuggestionProvider({ context ->
-    val args = context.input().toArgs()
-    val versionsId = when (args.getOrNull(1)?.lowercase()) {
-        "install" -> namedPlugins(args)?.let { plugins ->
-            val marketplace = chosenMarketplace(args)
-            val plugin = plugins.singleOrNull() ?: plugins.firstOrNull { marketplace != null && it.platforms.has(marketplace) }
-            (if (marketplace != null) plugin?.platform(marketplace) else plugin?.platforms?.bestDownloadable)?.platformWithId
-        }
-        "update" -> localPlugin(args)?.let { PlatformId(it.platformId, it.platform) }
-        else -> null
-    }
-    versionsId?.let(PlatformVersions::cachedOrLoad)
+    namedVersionsId(context.input().toArgs())?.let(PlatformVersions::cachedOrLoad)
         ?.compatibleChannels(currentServerTypePreference(), currentMinecraftVersion())
         ?: knownChannels
 })
+
+/**
+ * `--version`: the named plugin's version numbers, newest first, those that fit this server first.
+ * Reads the cached version list; a miss loads it once in the background, so completion never waits.
+ */
+class VersionSuggestionProvider: CustomSuggestionProvider({ context ->
+    val args = context.input().toArgs()
+    val id = namedVersionsId(args)
+    if (id == null) emptyList()
+    else PlatformVersions.cachedOrLoad(id)
+        ?.versionSuggestions(currentServerTypePreference(), currentMinecraftVersion(), flagValue(args, "--channel", "-c"))
+        ?: listOf(LOADING_VERSIONS)
+})
+
+internal val LOADING_VERSIONS = completionHint("Loading versions...")
+
+/** The marketplace listing whose versions `install` or `update` would use, once the plugin is known. */
+private fun namedVersionsId(args: List<String>): PlatformId? = when (args.getOrNull(1)?.lowercase()) {
+    "install" -> namedPlugins(args)?.let { plugins ->
+        val marketplace = chosenMarketplace(args)
+        val plugin = plugins.singleOrNull() ?: plugins.firstOrNull { marketplace != null && it.platforms.has(marketplace) }
+        (if (marketplace != null) plugin?.platform(marketplace) else plugin?.platforms?.bestDownloadable)?.platformWithId
+    }
+    "update" -> localPlugin(args)?.let { PlatformId(it.platformId, it.platform) }
+    else -> null
+}
+
+/** The value typed after [names], such as `--channel beta`; null without it. */
+private fun flagValue(args: List<String>, vararg names: String): String? {
+    val index = args.indexOfFirst { arg -> names.any { it.equals(arg, ignoreCase = it.startsWith("--")) } }
+    return args.getOrNull(index + 1)?.takeIf { index >= 0 && it.isNotBlank() && !it.startsWith("-") }
+}
 
 /** Search results for the typed plugin name: exact name matches when there are any. Null until the search is cached. */
 private fun namedPlugins(args: List<String>): List<Plugin>? {
@@ -111,8 +134,7 @@ private fun cachedSearch(query: String): List<Plugin>? =
     if (query.length > 2) SearchPlugins.cachedOrStart(query, { API.getPlugins(it) }, ::async) else SearchPlugins.getCachedSearch(query)
 
 private fun chosenMarketplace(args: List<String>): MarketplacePlatform? {
-    val from = args.indexOfFirst { it.equals("--from", ignoreCase = true) || it == "-F" }
-    return args.getOrNull(from + 1)?.takeIf { from >= 0 }?.let(MarketplacePlatform::of)
+    return flagValue(args, "--from", "-F")?.let(MarketplacePlatform::of)
         ?: args.getOrNull(3)?.let(MarketplacePlatform::of)
 }
 

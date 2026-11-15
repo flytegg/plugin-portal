@@ -267,6 +267,34 @@ class PluginPortalTest {
     }
 
     @Test
+    fun `--version offers the plugin's versions from cached lists, newest first and those that fit first`() {
+        val proxy = listOf(ServerType.VELOCITY)
+        TestServer.catalog("Versioned",
+            TestServer.version("Versioned", "3.0", minecraft = listOf("1.8.8"), released = 5),
+            TestServer.version("Versioned", "2.2-beta", channel = "beta", released = 4),
+            TestServer.version("Versioned", "2.1", released = 3),
+            TestServer.version("Versioned", "2.0", released = 2),
+            TestServer.version("Versioned", "1.0-proxy", types = proxy, released = 1),
+        )
+        // Completion never waits: the first calls start the search and the version list in the background.
+        complete("pp install Versioned --version "); TestServer.awaitWorkers()
+        assertEquals(listOf("(Loading versions...)"), complete("pp install Versioned --version "))
+        TestServer.awaitWorkers()
+        val loads = TestServer.api.requests.count { it.startsWith("/versions/") }
+        assertEquals(1, loads, TestServer.api.requests.toString())
+
+        assertEquals(listOf("2.2-beta", "2.1", "2.0", "3.0", "1.0-proxy"), complete("pp install Versioned --version "))
+        assertEquals(listOf("2.1", "2.0", "3.0", "1.0-proxy"), complete("pp install Versioned --channel release --version "))
+        assertEquals(listOf("2.2-beta", "2.1", "2.0"), complete("pp install Versioned -F modrinth --version 2."))
+
+        // update completes the installed plugin, by name or by ID.
+        LocalPluginCache.add(LocalPlugin("e-versioned", "versioned", "Versioned", "2.0", MarketplacePlatform.MODRINTH, "", "", 0))
+        assertEquals(listOf("2.2-beta", "2.1", "2.0", "3.0", "1.0-proxy"), complete("pp update Versioned --version "))
+        assertEquals(listOf("3.0"), complete("pp update versioned --byId --version 3"))
+        assertEquals(loads, TestServer.api.requests.count { it.startsWith("/versions/") }, "completion reads the cached list")
+    }
+
+    @Test
     fun `marketplace choices page with the command that listed them`() {
         val plugins = (1..10).map { number -> modrinth("choice$number", "Choice $number") }
         val player = server.addPlayer()

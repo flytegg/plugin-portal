@@ -15,6 +15,7 @@ import gg.flyte.pluginportal.common.commands.lamp.NoSuggestionProvider
 import gg.flyte.pluginportal.common.commands.lamp.channelArgument
 import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import gg.flyte.pluginportal.common.commands.lamp.ReleaseChannelSuggestionProvider
+import gg.flyte.pluginportal.common.commands.lamp.VersionSuggestionProvider
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.ExactVersionSelection
@@ -64,7 +65,7 @@ class InstallSubCommand {
         @Optional @Flag("channel") @Named("channelFlag") @SuggestWith(ReleaseChannelSuggestionProvider::class) channelFlag: String? = null,
         @Optional @Switch("byId") byId: Boolean = false,
         @Optional @Switch(value="exact", shorthand='e') exact: Boolean = false,
-        @Optional @Flag("version") @Named("version") versionNumber: String? = null,
+        @Optional @Flag("version") @Named("version") @SuggestWith(VersionSuggestionProvider::class) versionNumber: String? = null,
         @Optional @Flag("page") page: Int? = null,
         @Optional @Switch(value = "ignoreServerType", shorthand = 'T') ignoreServerType: Boolean = false,
         @Optional @Switch(value = "ignoreMinecraftVersion", shorthand = 'M') ignoreMinecraftVersion: Boolean = false,
