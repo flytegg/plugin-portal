@@ -111,7 +111,7 @@ private fun cachedSearch(query: String): List<Plugin>? =
     if (query.length > 2) SearchPlugins.cachedOrStart(query, { API.getPlugins(it) }, ::async) else SearchPlugins.getCachedSearch(query)
 
 private fun chosenMarketplace(args: List<String>): MarketplacePlatform? {
-    val from = args.indexOfFirst { it.equals("--from", ignoreCase = true) }
+    val from = args.indexOfFirst { it.equals("--from", ignoreCase = true) || it == "-F" }
     return args.getOrNull(from + 1)?.takeIf { from >= 0 }?.let(MarketplacePlatform::of)
         ?: args.getOrNull(3)?.let(MarketplacePlatform::of)
 }

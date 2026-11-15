@@ -24,7 +24,7 @@ class ViewSubCommand {
         audience: Audience,
         @Named("name") @SuggestWith(MarketplacePluginSuggestionProvider::class) name: String,
         @Optional @Named("platform") @SuggestWith(NoSuggestionProvider::class) positionalPlatform: MarketplacePlatform? = null,
-        @Optional @Flag("from") @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null,
+        @Optional @Flag(value = "from", shorthand = 'F') @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null,
         @Optional @Switch("byId") byId: Boolean = false,
         @Optional @Switch(value="exact", shorthand='e') exact: Boolean = false,
         @Optional @Flag("page") page: Int? = null,

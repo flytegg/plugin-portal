@@ -30,7 +30,7 @@ class SearchSubCommand {
         audience: Audience,
         @Named("query") @SuggestWith(MarketplacePluginSuggestionProvider::class) query: String,
         @Optional @Named("platform") @SuggestWith(NoSuggestionProvider::class) positionalPlatform: MarketplacePlatform? = null,
-        @Optional @Flag(value = "from", shorthand = 'F') @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null, // -f is --full
+        @Optional @Flag(value = "from", shorthand = 'F') @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null,
         @Optional @Flag("page") page: Int? = null,
         @Switch("full") full: Boolean = false,
     ) {

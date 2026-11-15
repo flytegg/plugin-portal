@@ -42,7 +42,7 @@ class PlatformSubCommand {
         audience: Audience,
         @Named("name") @SuggestWith(InstalledPluginNotPortalSuggestionProvider::class) name: String,
         @Optional @Named("platform") @SuggestWith(NoSuggestionProvider::class) positionalPlatform: MarketplacePlatform? = null,
-        @Optional @Flag("from") @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null,
+        @Optional @Flag(value = "from", shorthand = 'F') @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null,
         @Switch("byId") byId: Boolean = false,
     ) {
         val targetPlatform = MarketplaceArguments.marketplace(positionalPlatform, from)

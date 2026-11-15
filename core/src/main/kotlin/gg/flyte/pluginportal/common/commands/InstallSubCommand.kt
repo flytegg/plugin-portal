@@ -60,7 +60,7 @@ class InstallSubCommand {
         @Named("name") @SuggestWith(MarketplacePluginSuggestionProvider::class) name: String,
         @Optional @Named("platform") @SuggestWith(NoSuggestionProvider::class) positionalPlatform: MarketplacePlatform? = null,
         @Optional @Named("channel") @SuggestWith(NoSuggestionProvider::class) positionalChannel: String? = null,
-        @Optional @Flag("from") @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null,
+        @Optional @Flag(value = "from", shorthand = 'F') @Named("from") @SuggestWith(MarketplaceSuggestionProvider::class) from: MarketplacePlatform? = null,
         @Optional @Flag("channel") @Named("channelFlag") @SuggestWith(ReleaseChannelSuggestionProvider::class) channelFlag: String? = null,
         @Optional @Switch("byId") byId: Boolean = false,
         @Optional @Switch(value="exact", shorthand='e') exact: Boolean = false,

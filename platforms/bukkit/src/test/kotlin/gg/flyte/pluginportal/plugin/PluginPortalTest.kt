@@ -315,6 +315,8 @@ class PluginPortalTest {
         conflict("pp view Fixture spigotmc --from POLYMART", "spigotmc", "--from polymart")
         conflict("pp search Fixture --from hangar Modrinth", "modrinth", "--from hangar")
         conflict("pp platform Fixture MODRINTH --from hangar", "modrinth", "--from hangar")
+        // -F is --from on every command that takes a marketplace.
+        for (command in listOf("install", "view", "search", "platform")) conflict("pp $command Fixture HANGAR -F modrinth", "hangar", "--from modrinth")
         assertTrue(TestServer.api.requests.isEmpty(), "a conflicting command must not reach the marketplace: ${TestServer.api.requests}")
         conflict("pp platform Fixture", "/pp platform \"Fixture\" --from modrinth")
     }
@@ -350,6 +352,7 @@ class PluginPortalTest {
         check("pp install EssentialsX --from hangar --channel ", listOf("alpha"))
         check("pp install EssentialsX --channel B", listOf("beta"))
         check("pp install EssentialsX HANGAR --channel ", listOf("alpha"))
+        check("pp install EssentialsX -F hangar --channel ", listOf("alpha"))
         check("pp install Zzunknown --channel ", listOf("release", "beta", "alpha"))
 
         val afterName = complete("pp install EssentialsX ")
