@@ -14,6 +14,10 @@ data class ServerDescription(
     val onlineMode: Boolean,
     val plugins: List<InstalledPlugin>,
 )
+/** A bind address. An empty host means every interface. */
+data class ListenAddress(val host: String, val port: Int)
+/** A server registered in velocity.toml; [address] is "host:port", or "[ipv6]:port". */
+data class ProxyBackend(val name: String, val address: String)
 
 /** Platform APIs never cross this boundary into shared services. */
 abstract class PortalRuntime : AutoCloseable {
@@ -26,6 +30,10 @@ abstract class PortalRuntime : AutoCloseable {
     open val installDirectory: File get() = dataFolder.parentFile
     abstract val updateDirectory: File
     open val commandName: String = "pp"
+    /** This server's own bind address, when the platform reports one. */
+    open val listen: ListenAddress? get() = null
+    /** Servers this proxy forwards to; empty on Bukkit. */
+    open val backends: List<ProxyBackend> get() = emptyList()
 
     val inventory by lazy { PluginInventory(this) }
 

@@ -71,6 +71,7 @@ private class BukkitRuntime(private val plugin: PluginPortal, override val jarFi
         Bukkit.getPluginManager().plugins.map { InstalledPlugin(it.name, PluginDescription(it.name, it.description.version, it.description.authors), it.isEnabled) },
     )
     override val updateDirectory get() = Bukkit.getUpdateFolderFile()
+    override val listen get() = ListenAddress(Bukkit.getIp(), Bukkit.getPort())
     override val serverTypes: List<ServerType> by lazy {
         val descriptor = (Bukkit.getName() + " " + Bukkit.getVersion()).lowercase()
         val platform = when {

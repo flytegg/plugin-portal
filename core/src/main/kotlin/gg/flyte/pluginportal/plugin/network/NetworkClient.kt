@@ -3,7 +3,9 @@ package gg.flyte.pluginportal.plugin.network
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.runtime.ListenAddress
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
+import gg.flyte.pluginportal.common.runtime.ProxyBackend
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.util.GSON
 import gg.flyte.pluginportal.common.util.HttpInfo
@@ -238,6 +240,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         val snapshot = runtime.inventory.snapshot()
         addProperty("restartRequired", snapshot.restartRequired)
         add("plugins", GSON.toJsonTree(snapshot.plugins.take(500).map { it.json() }))
+        addAddresses(this, runtime.listen, runtime.backends)
     }
     private fun publishInventory(target: PortalHttp.TextSocket? = socket) { target?.send(JsonObject().apply { addProperty("v", 1); addProperty("type", "inventory"); add("inventory", inventory()) }.toString()) }
     fun refreshInventory() = publishInventory()
@@ -256,6 +259,19 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
     }
     companion object {
         fun jsonObject(vararg values: Pair<String, String>) = JsonObject().apply { values.forEach { (key, value) -> addProperty(key, value) } }
+
+        /**
+         * Adds `listen` and `backends` within the API's limits; one value over a limit rejects the
+         * whole inventory, so entries that do not fit are left out.
+         */
+        internal fun addAddresses(inventory: JsonObject, listen: ListenAddress?, backends: List<ProxyBackend>) {
+            if (listen != null && listen.port in 1..65535) inventory.add("listen", JsonObject().apply {
+                listen.host.trim().takeIf { it.isNotEmpty() && it.length <= 120 }?.let { addProperty("host", it) }
+                addProperty("port", listen.port)
+            })
+            val reported = backends.filter { it.name.length <= 80 && it.address.length <= 255 }.take(200)
+            if (reported.isNotEmpty()) inventory.add("backends", GSON.toJsonTree(reported.map { jsonObject("name" to it.name, "address" to it.address) }))
+        }
 
         /** Relays must use wss; plain ws is allowed only for local development hosts. */
         internal fun isSafeRelayUrl(url: String, development: Boolean = System.getProperty("pluginportal.dev", "false").toBoolean()): Boolean {
