@@ -17,6 +17,8 @@ CACHE = os.path.join(ROOT, ".cache", "adventure")
 MODULES = ["adventure-api", "adventure-key", "adventure-text-minimessage",
            "adventure-text-serializer-plain", "adventure-text-serializer-commons"]
 JAVAP = os.environ.get("JAVAP", "javap")
+# The chat JSON serializer runs only on Spigot (SpigotChat), where plugin.yml pins its version.
+IGNORED = ("net/kyori/adventure/text/serializer/gson/", "net/kyori/adventure/text/serializer/json/", "net/kyori/option/")
 REF = re.compile(r"// (Field|Method|InterfaceMethod) (net/kyori/[\w/$]+)\.([\w<>$]+):(\S+)")
 
 
@@ -44,7 +46,7 @@ def references(plugin_jar):
         files = [os.path.join(tmp, n) for n in names]
         for start in range(0, len(files), 200):
             out = subprocess.run([JAVAP, "-c", "-p", *files[start:start + 200]], capture_output=True, text=True).stdout
-            refs.update(REF.findall(out))
+            refs.update(ref for ref in REF.findall(out) if not ref[1].startswith(IGNORED))
     return refs
 
 

@@ -179,7 +179,7 @@ class PluginPortalTest {
     fun `chat pages keep filters and console shows the complete list`() {
         val player = server.addPlayer()
         val rows = (1..9).map { number -> "Installed" to { Component.text("Entry $number") } }
-        val playerAudience = CommandSenderAudience(player) { plugin.audiences }
+        val playerAudience = CommandSenderAudience(player)
         sendPagedRows(playerAudience, rows, null, false, "/pp list --outdated")
         val firstPage = requireNotNull(player.nextComponentMessage())
         val plain = PlainTextComponentSerializer.plainText()
@@ -192,7 +192,7 @@ class PluginPortalTest {
         val secondPage = plain.serialize(requireNotNull(player.nextComponentMessage()))
         assertTrue(secondPage.contains("Entry 9"))
         assertFalse(secondPage.contains("Entry 8"))
-        sendPagedRows(CommandSenderAudience(server.consoleSender) { plugin.audiences }, rows, null, false, "/pp list")
+        sendPagedRows(CommandSenderAudience(server.consoleSender), rows, null, false, "/pp list")
         val console = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
         assertTrue(console.contains("Entry 1") && console.contains("Entry 9"))
     }
@@ -208,7 +208,7 @@ class PluginPortalTest {
             Plugin("choice$number", "Choice $number", 0, Platforms(entry, null, null, null), Date(0), Date(0))
         }
         val player = server.addPlayer()
-        val playerAudience = CommandSenderAudience(player) { plugin.audiences }
+        val playerAudience = CommandSenderAudience(player)
         val plain = PlainTextComponentSerializer.plainText()
         fun clicks(component: Component): List<String> =
             listOfNotNull(component.clickEvent()?.value()) + component.children().flatMap(::clicks)
@@ -224,7 +224,7 @@ class PluginPortalTest {
         assertTrue(secondPage.contains("Choice 10"))
         assertFalse(secondPage.contains("Choice 8 "))
 
-        sendPluginListMessage(CommandSenderAudience(server.consoleSender) { plugin.audiences }, "Choose", plugins, "view")
+        sendPluginListMessage(CommandSenderAudience(server.consoleSender), "Choose", plugins, "view")
         val console = plain.serialize(requireNotNull(server.consoleSender.nextComponentMessage()))
         assertTrue(console.contains("/pp view \"choice1\" MODRINTH --byId") && console.contains("Choice 10"))
     }

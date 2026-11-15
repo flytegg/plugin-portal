@@ -7,7 +7,6 @@ import gg.flyte.pluginportal.common.commands.lamp.CommandSenderAudience
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import gg.flyte.pluginportal.common.runtime.*
 import gg.flyte.pluginportal.common.types.enums.ServerType
-import net.kyori.adventure.platform.bukkit.BukkitAudiences
 import org.bstats.bukkit.Metrics
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
@@ -22,9 +21,6 @@ open class PluginPortal : JavaPlugin() {
         lateinit var instance: PluginPortal
         lateinit var pluginPortalJarFile: File
     }
-    // Spigot only: Paper and Folia send through their own Adventure (see CommandSenderAudience).
-    private val audiencesDelegate = lazy { BukkitAudiences.create(this) }
-    val audiences: BukkitAudiences by audiencesDelegate
 
     override fun onEnable() {
         instance = this
@@ -44,7 +40,7 @@ open class PluginPortal : JavaPlugin() {
     }
 
     private fun actor(sender: CommandSender, label: String) = PortalCommandActor(
-        CommandAliasAudience(CommandSenderAudience(sender) { audiences }, label), sender.name,
+        CommandAliasAudience(CommandSenderAudience(sender), label), sender.name,
         (sender as? Player)?.uniqueId ?: UUID(0, 0), sender is ConsoleCommandSender,
         { permission -> sender.hasPermission(permission) || sender.hasPermission("pluginportal.admin") },
     )
@@ -54,7 +50,6 @@ open class PluginPortal : JavaPlugin() {
 
     override fun onDisable() {
         PortalApplication.stop()
-        if (audiencesDelegate.isInitialized()) audiences.close()
     }
 
     private fun resolveLoadedJar(loaded: File): File {

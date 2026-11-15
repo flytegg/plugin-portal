@@ -10,7 +10,7 @@ libraries:
   - net.kyori:adventure-api:${adventure}
   - net.kyori:adventure-text-minimessage:${adventure}
   - net.kyori:adventure-text-serializer-plain:${adventure}
-  - net.kyori:adventure-platform-bukkit:${adventurePlatform}
+  - net.kyori:adventure-text-serializer-gson:${adventure}
 website: https://flyte.gg
 commands:
   pp:
