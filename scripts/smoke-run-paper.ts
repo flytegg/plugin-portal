@@ -7,8 +7,12 @@ import { spawn } from "node:child_process";
 const root = process.cwd();
 const suppliedPluginJar = process.env.PLUGIN_PORTAL_JAR;
 const outputDirectory = resolve(process.env.PLUGIN_PORTAL_OUTPUT_DIR ?? join(root, "build/paper-smoke-artifacts"));
-const development = process.argv.includes("--dev");
+// The local dev API is the default. Production needs PP_SMOKE_API=production (CI sets it). --dev is accepted for old scripts.
+const smokeApi = process.env.PP_SMOKE_API?.trim() || "local";
+if (!["local", "production"].includes(smokeApi)) throw new Error(`PP_SMOKE_API must be local or production, not ${smokeApi}`);
+const development = smokeApi === "local";
 const apiBase = development ? "http://localhost:3001" : "https://v3.pluginportal.link";
+console.log(`Paper smoke API: ${apiBase}${development ? " (-Dpluginportal.dev=true)" : ""}`);
 const runDirectory = await mkdtemp(join(tmpdir(), "plugin-portal-run-paper-"));
 await writeFile(join(runDirectory, "eula.txt"), "eula=true\n");
 await writeFile(join(runDirectory, "server.properties"), "server-ip=127.0.0.1\nonline-mode=false\nserver-port=0\n");
@@ -69,7 +73,7 @@ try {
     child.stdin.write(`pp install ViaVersion ${legacy ? "HANGAR" : "MODRINTH"}\n`);
     await expectOutput(
       /Downloaded ViaVersion from (?:MODRINTH|HANGAR)|Successfully installed ViaVersion/i,
-      "an exact-name ViaVersion install from the public API",
+      "an exact-name ViaVersion install",
       75_000,
     );
     await assertInstalled("ViaVersion");

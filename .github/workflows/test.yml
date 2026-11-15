@@ -42,4 +42,4 @@ jobs:
       - name: Verify universal artifact
         run: ./gradlew :distribution:verifyUniversalJar :distribution:verifyAdventureAbi
       - name: Paper smoke test
-        run: ./gradlew :plugin:paperSmoke
+        run: ./gradlew :plugin:paperSmoke -PsmokeApi=production

@@ -80,7 +80,18 @@ Run the automated Paper startup and command smoke test:
 This starts a disposable Paper 1.21.11 server. It checks startup, command aliases,
 command help, list options, flag order, compatible Modrinth downloads, explicit
 reinstall, and bulk-update exclusions. It stops the server and removes the test
-folder. It requires Bun, internet access, and a healthy public API.
+folder. It requires Bun and internet access.
+
+The smoke test uses the local dev API at `http://localhost:3001` with
+`-Dpluginportal.dev=true`. Run `make seed` and `make up` in the workspace first.
+To use the production API instead, opt in explicitly:
+
+```bash
+./gradlew :plugin:paperSmoke -PsmokeApi=production
+PP_SMOKE_API=production bun scripts/smoke-run-paper.ts --server-jar /path/to/server.jar
+```
+
+CI opts in to production because it has no local API.
 
 To check an existing legacy Paper server JAR without changing its server folder:
 
@@ -107,7 +118,6 @@ then runs the read-only command checks. It skips successful install/update check
 Do not report that mode as full install support. The 26.3 production API passed the full check after the version-table update
 and marketplace metadata refresh.
 
-To test a separately started local API at `http://localhost:3001`, add `--dev`.
 The local API must contain compatible marketplace releases. The test does not
 start or seed the API. Public builds use production unless the development JVM
 property is set.

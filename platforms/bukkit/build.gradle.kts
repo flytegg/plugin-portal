@@ -40,6 +40,8 @@ tasks.register<Exec>("paperSmoke") {
     group = "verification"
     description = "Starts a disposable Paper server and verifies Plugin Portal startup and commands."
     workingDir(rootProject.projectDir)
+    // Local dev API by default; -PsmokeApi=production (or PP_SMOKE_API=production) opts in to production.
+    (findProperty("smokeApi") as? String)?.let { environment("PP_SMOKE_API", it) }
     commandLine("bun", "scripts/smoke-run-paper.ts")
 }
 
