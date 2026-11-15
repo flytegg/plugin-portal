@@ -764,7 +764,8 @@ internal fun managedExternalFileName(id: String, provider: String): String {
 internal fun normalizeExternalGitHubAssetPattern(asset: String): String {
     val trimmed = asset.trim()
     val hasRegexSyntax = trimmed.any { it in "^$.*+?[](){}|\\" }
-    return if (hasRegexSyntax) trimmed else ".*${Regex.escape(trimmed)}.*\\.jar"
+    // A plain search skips sources and javadoc JARs, which many releases attach next to the plugin.
+    return if (hasRegexSyntax) trimmed else "(?!.*-(?:sources|javadoc)\\.jar$).*${Regex.escape(trimmed)}.*\\.jar"
 }
 
 internal fun externalArtifactStateForInstalledFile(

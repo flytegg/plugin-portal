@@ -4,6 +4,7 @@ import gg.flyte.pluginportal.common.adapters.external.ExternalArtifact
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ExternalPluginManagerTest {
@@ -18,6 +19,10 @@ class ExternalPluginManagerTest {
         val pattern = normalizeExternalGitHubAssetPattern("ViaVersion").toRegex()
 
         assertTrue(pattern.matches("ViaVersion-5.4.2.jar"))
+        assertFalse(pattern.matches("ViaVersion-5.4.2-sources.jar"))
+        assertFalse(pattern.matches("ViaVersion-5.4.2-javadoc.jar"))
+        assertFalse(pattern.matches("ViaVersion-5.4.2.zip"))
+        assertFalse(pattern.matches("Geyser-Spigot.jar"))
     }
 
     @Test
