@@ -10,7 +10,9 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
 import gg.flyte.pluginportal.common.types.LocalPlugin
-import gg.flyte.pluginportal.common.types.newestCompatibleVersionWithFallback
+import gg.flyte.pluginportal.common.types.VersionSelection
+import gg.flyte.pluginportal.common.types.describe
+import gg.flyte.pluginportal.common.types.selectNewestCompatibleVersion
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.util.currentMinecraftVersion
@@ -73,10 +75,14 @@ class PlatformSubCommand {
 
             val serverTypes = currentServerTypePreference()
             val minecraftVersion = currentMinecraftVersion()
-            val targetVersion = platformPlugin.newestCompatibleVersionWithFallback(localPlugin.preferredChannel, serverTypes, minecraftVersion) {
+            val targetVersion = when (val selection = platformPlugin.selectNewestCompatibleVersion(localPlugin.preferredChannel, serverTypes, minecraftVersion) {
                 API.getPluginVersions(platformPlugin.platformWithId)?.toList()
+            }) {
+                is VersionSelection.Found -> selection.version
+                is VersionSelection.Refused -> return audience.sendFailure(
+                    "${selection.reason.describe(marketplacePlugin.name, serverTypes, minecraftVersion)} ${localPlugin.name} stays on ${localPlugin.platform.name}."
+                )
             }
-                ?: return audience.sendFailure("No compatible version found on ${targetPlatform.name} for ${localPlugin.preferredChannel ?: "the default channel"}.")
 
             audience.sendInfo("Switching ${localPlugin.name} from ${localPlugin.platform.name} to ${targetPlatform.name}...")
 
