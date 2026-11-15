@@ -24,7 +24,19 @@ import gg.flyte.pluginportal.common.util.currentMinecraftVersion
 import gg.flyte.pluginportal.common.util.currentServerTypePreference
 import gg.flyte.pluginportal.plugin.PluginPortal
 import gg.flyte.pluginportal.plugin.PortalApplication
+import gg.flyte.pluginportal.plugin.network.LiveTargetSource
 import gg.flyte.pluginportal.plugin.network.NetworkClient
+import gg.flyte.pluginportal.plugin.network.NetworkOverview
+import gg.flyte.pluginportal.plugin.network.ResultWatch
+import gg.flyte.pluginportal.plugin.network.ServerTargets
+import gg.flyte.pluginportal.plugin.network.TargetSource
+import gg.flyte.pluginportal.common.chat.boxed
+import gg.flyte.pluginportal.common.chat.textDark
+import gg.flyte.pluginportal.common.chat.textPrimary
+import gg.flyte.pluginportal.common.chat.textSecondary
+import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.event.HoverEvent
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import org.junit.jupiter.api.AfterAll
@@ -299,7 +311,6 @@ class ChatGalleryCapture {
             LocalPluginCache.add(local("regionsync", "RegionSync", "1.0.0")); LocalPluginCache.save()
         })
         add("console-update-other-type", "Console: update refused for another server type", "/pp update RegionSync", console = true)
-        add("update-remote-server-type", "Remote update with --ignoreServerType", "/pp update RegionSync --ignoreServerType --server lobby")
         add("updateall-locked", "updateAll without a premium key", "/pp updateAll")
 
         add("key-menu", "Key menu", "/pp key")
@@ -323,6 +334,16 @@ class ChatGalleryCapture {
         add("history-results", "Remote results with notes", "/pp history $REMOTE_RESULTS")
         add("console-history-results", "Console: remote results with notes", "/pp history $REMOTE_RESULTS", console = true)
 
+        // A proxy's view of a network: a controller and three linked servers (see Proxy below).
+        add("network-list", "Network overview, option A (implemented): one line per plugin", "/pp list --servers all", before = { proxy.use() })
+        add("network-list-alt", "Network overview, option B: a line per version group", "/pp list --servers all")
+        add("console-network-list", "Console: network overview table", "/pp list --servers all", console = true)
+        add("network-servers", "Servers with a restart pending", "/pp servers")
+        add("console-network-servers", "Console: servers with a restart pending", "/pp servers", console = true)
+        add("network-update-all", "Update on every server: submitted, then the results arrive", "/pp update LuckPerms --servers all")
+        add("network-update-server-type", "Remote update with --ignoreServerType, and the result", "/pp update RegionSync --ignoreServerType --servers lobby")
+        add("network-results-waiting", "Results still waiting after the last check", "/pp refresh --servers creative", before = { proxy.answer = false })
+
         add("console-help", "Console: help overview", "/pp help", console = true)
         add("console-list", "Console: installed plugins", "/pp list", console = true)
         add("console-view", "Console: view a plugin", "/pp view ViaVersion", console = true)
@@ -331,13 +352,101 @@ class ChatGalleryCapture {
 
         for (scenario in scenarios) {
             try {
-                if (scenario.id == "join-notice") captureJoin(scenario) else run(scenario)
+                when (scenario.id) {
+                    "join-notice" -> captureJoin(scenario)
+                    "network-list-alt" -> record(scenario.id, scenario.title, scenario.command, false, listOf(overviewByVersion()))
+                    else -> run(scenario)
+                }
             } catch (failure: Throwable) {
                 record(scenario.id, scenario.title, scenario.command, scenario.console, emptyList(), "Capture failed: $failure")
                 println("CHAT-GALLERY ${scenario.id}: FAILED $failure")
             }
         }
         File(out, "index.json").writeText(JsonObject().apply { add("scenarios", index) }.toString())
+        ServerTargets.targets = LiveTargetSource
+    }
+
+    /**
+     * A proxy (controller) and three linked servers, with the inventories nodes report. A submitted operation
+     * is answered at once, so its results arrive in chat, unless [answer] is false.
+     */
+    private inner class Proxy : TargetSource {
+        private fun plugin(name: String, version: String, latest: String? = null, state: String = "running", id: String? = name.lowercase()) =
+            """{"name":"$name","version":"$version","state":"$state"${latest?.let { ""","latestVersion":"$it"""" } ?: ""}${id?.let { ""","platform":"MODRINTH","id":"$it"""" } ?: ""}}"""
+        private fun node(id: String, name: String, platform: String, writes: Boolean, online: Boolean, vararg plugins: String, restart: Boolean = false) =
+            """{"id":"$id","name":"$name","platform":"$platform","role":"${if (platform == "velocity") "controller" else "node"}","online":$online,"revoked":false,
+               "inventory":{"remoteControl":$writes,"restartRequired":$restart,"plugins":[${plugins.joinToString(",")}]}}"""
+        val ids = mapOf("proxy" to "9a3f2d8e-5b7c-4c1e-8a04-6f1c2a9e4b7d", "lobby" to "6f1c2a9e-4b7d-4c1e-9a3f-2d8e5b7c1a04",
+            "survival" to "2d8e5b7c-1a04-4f1c-8a9e-4b7d9a3f6c1e", "creative" to "4b7d9a3f-6c1e-4d8e-8b5c-7a1f2c3d4e5f")
+        private val network = JsonParser.parseString("""{"nodes":[
+            ${node(ids.getValue("proxy"), "proxy", "velocity", false, true,
+                plugin("LuckPerms", "v5.5.71-velocity"), plugin("ViaVersion", "5.2.1"), plugin("PluginPortal", "4.0.0-beta.2", id = null))},
+            ${node(ids.getValue("lobby"), "lobby", "bukkit", true, true,
+                plugin("LuckPerms", "5.4.150", "5.5.0"), plugin("ViaVersion", "5.2.1"), plugin("PlaceholderAPI", "2.11.6"),
+                plugin("EssentialsX", "2.21.0"), plugin("WorldEdit", "7.3.0", "7.3.9"), plugin("RegionSync", "1.0.0"), plugin("PluginPortal", "4.0.0-beta.2", id = null))},
+            ${node(ids.getValue("survival"), "survival", "bukkit", true, true,
+                plugin("LuckPerms", "5.4.150", "5.5.0"), plugin("ViaVersion", "5.0.0", "5.2.1"), plugin("PlaceholderAPI", "2.11.6"),
+                plugin("EssentialsX", "2.20.1"), plugin("WorldEdit", "7.3.0", "7.3.9"), plugin("CoreProtect", "22.4"),
+                plugin("Multiverse-Core", "5.0.1", state = "staged-install"), plugin("PluginPortal", "4.0.0-beta.2", id = null), restart = true)},
+            ${node(ids.getValue("creative"), "creative", "bukkit", false, false,
+                plugin("LuckPerms", "5.4.150", "5.5.0"), plugin("WorldEdit", "7.3.9"), plugin("PlotSquared", "7.4.0"), plugin("PluginPortal", "4.0.0-beta.1", id = null))}],
+            "operations":[]}""").asJsonObject
+        @Volatile var answer = true
+
+        fun use() {
+            ServerTargets.targets = this
+            ResultWatch.delaysMillis = listOf(300L, 300L, 300L)
+        }
+
+        override val nodeId = ids.getValue("proxy")
+        override val role = "controller"
+        override val commandName = "ppv"
+        override fun state() = synchronized(this) { network.deepCopy() }
+        override fun cachedState() = state()
+        override val backends = emptyList<gg.flyte.pluginportal.common.runtime.ProxyBackend>()
+        override fun submit(targets: List<String>, action: JsonObject): JsonObject = synchronized(this) {
+            val id = java.util.UUID.nameUUIDFromBytes(action.toString().toByteArray()).toString()
+            fun results(final: Boolean) = JsonObject().apply { targets.forEach { target -> add(target, JsonObject().apply {
+                val name = ids.entries.first { it.value == target }.key
+                when {
+                    !final -> addProperty("status", "pending")
+                    action.get("kind").asString == "inventory" -> addProperty("status", "succeeded")
+                    name == "survival" && action.get("id")?.asString == "luckperms" -> { addProperty("status", "failed"); addProperty("message", "Plugin is excluded from updates") }
+                    else -> { addProperty("status", "staged"); addProperty("message", "Files changed; restart this node to apply the change.") }
+                }
+            }) } }
+            network.getAsJsonArray("operations").add(JsonObject().apply {
+                addProperty("id", id); add("action", action); add("results", results(answer))
+            })
+            JsonObject().apply { addProperty("id", id); add("results", results(false)) }
+        }
+    }
+    private val proxy by lazy { Proxy() }
+
+    /** Option B for the owner to compare: each plugin, then one indented line per version and its servers. */
+    private fun overviewByVersion(): Component {
+        val overview = NetworkOverview(ServerTargets.resolve("all"))
+        var message: Component = Component.empty().append(textPrimary(overview.title).decoration(net.kyori.adventure.text.format.TextDecoration.BOLD, true))
+        for (row in overview.rows.take(5)) {
+            val update = overview.updateCommand(row)
+            var head: Component = textPrimary(row.name)
+            if (row.outOfSync) head = head.append(Component.text(" out of sync", NamedTextColor.YELLOW))
+            if (row.restart) head = head.append(Component.text(" (restart)", NamedTextColor.YELLOW))
+            message = message.append(Component.newline()).append(head)
+            for ((version, copies) in row.copies.groupBy { it.version }) {
+                val servers = copies.map { it.server }.let { if (it.size == overview.servers.size) "all servers" else it.joinToString(", ") }
+                var line: Component = textDark("   ").append(textSecondary("$servers "))
+                val latest = copies.firstNotNullOfOrNull { it.latest }
+                line = if (latest == null || update == null) line.append(textSecondary(version))
+                else line.append(Component.text(version, NamedTextColor.RED)).append(textDark(" → "))
+                    .append(Component.text(latest, NamedTextColor.GREEN)).append(Component.text(" "))
+                    .append(textPrimary("[Update]").clickEvent(ClickEvent.suggestCommand(update))
+                        .hoverEvent(HoverEvent.showText(textSecondary("Update ${row.name} to $latest"))))
+                message = message.append(Component.newline()).append(line)
+            }
+        }
+        return message.append(Component.newline()).append(Component.newline()).append(textSecondary("Page 1 of 2  "))
+            .append(textPrimary("[Next]")).boxed()
     }
 
     private fun captureJoin(scenario: Scenario) {
