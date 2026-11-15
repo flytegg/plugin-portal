@@ -30,10 +30,13 @@ data class InstallChoice(
 
     val lead: String get() = if (ignoreServerType || ignoreMinecraftVersion) "To install it anyway, run: " else "To install it, run: "
 
-    /** Network and editor installs return text only; they name the dashboard choice or the console command. */
+    /**
+     * Network and editor installs return text only, and a proxy and the dashboard show the same text.
+     * It names the flag for a proxy and the choice for the dashboard, or the console command.
+     */
     fun networkHint(platformId: String, marketplace: MarketplacePlatform): String = when {
         ignoreServerType -> "To install it anyway, run ${installCommand(platformId, marketplace).removePrefix("/")} in that server's console."
-        ignoreMinecraftVersion -> "To install it anyway, ${versionNumber?.let { "choose version $it and " } ?: ""}select Install anyway."
+        ignoreMinecraftVersion -> "Retry with --ignoreMinecraftVersion to install it anyway. In the dashboard, pick a version and select Install anyway."
         else -> "Choose the $channel channel to install it."
     }
 

@@ -417,7 +417,10 @@ class VersionSelectionTest {
         assertEquals(paper, (versions.exactCompatibleVersion("5.7.1", "release", listOf(ServerType.PAPER), null) as ExactVersionSelection.Found).version)
         assertEquals(ExactVersionSelection.NotFound, listOf(velocity).exactCompatibleVersion("5.7.1", "release", listOf(ServerType.PAPER), null))
         assertEquals(ExactVersionSelection.NotFound, versions.exactCompatibleVersion("5.7.1", "beta", listOf(ServerType.PAPER), null))
-        kotlin.test.assertTrue(versions.exactVersionFailure("5.7.1", "release", listOf(ServerType.PAPER), "1.21.11").contains("not marked compatible with Minecraft 1.21.11"))
+        val mismatch = versions.exactVersionFailure("5.7.1", "release", listOf(ServerType.PAPER), "1.21.11")
+        kotlin.test.assertTrue(mismatch.contains("not marked compatible with Minecraft 1.21.11"), mismatch)
+        // A proxy shows this text too, so it names the flag as well as the dashboard choice.
+        kotlin.test.assertTrue(mismatch.contains("--ignoreMinecraftVersion") && mismatch.contains("Install anyway"), mismatch)
         kotlin.test.assertTrue(listOf(velocity).exactVersionFailure("5.7.1", "release", listOf(ServerType.PAPER), "1.21.11").contains("no PAPER-compatible JAR"))
         kotlin.test.assertTrue(versions.exactVersionFailure("missing", "release", listOf(ServerType.PAPER), "1.21.11").contains("was not found"))
     }

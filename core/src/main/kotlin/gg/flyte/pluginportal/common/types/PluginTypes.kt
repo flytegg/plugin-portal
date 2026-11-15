@@ -324,7 +324,7 @@ fun List<Version>.exactVersionFailure(versionNumber: String, channel: String?, s
     if (matching.isEmpty()) return "Version $versionNumber${channel?.let { " in the $it channel" } ?: ""} was not found. Refresh the version list and choose a published release."
     val runtime = matching.exactCompatibleVersion(versionNumber, channel, serverTypes, null)
     if (runtime == ExactVersionSelection.NotFound) return "Version $versionNumber has no ${serverTypes.first().name}-compatible JAR. Choose another version or marketplace."
-    return "Version $versionNumber is not marked compatible with Minecraft $minecraft on ${serverTypes.first().name}. Choose another version, or select Install anyway to bypass the Minecraft version check."
+    return "Version $versionNumber is not marked compatible with Minecraft $minecraft on ${serverTypes.first().name}. Choose another version, or retry with --ignoreMinecraftVersion to skip the Minecraft check. In the dashboard, select Install anyway."
 }
 
 private fun List<Version>.preferMinecraftVersion(minecraftVersion: String?): List<Version> {

@@ -188,9 +188,10 @@ class UnavailableTest {
         assertMentions(InstallChoice(channel = "beta").networkHint("x", MarketplacePlatform.MODRINTH), "beta")
         // Remote installs refuse --ignoreServerType, so that hint must send the user to the console with the full command.
         assertMentions(InstallChoice(ignoreServerType = true).networkHint("x", MarketplacePlatform.MODRINTH), "pp install x --from modrinth --byId --ignoreServerType", "console")
-        val exact = InstallChoice(versionNumber = "2.0", ignoreMinecraftVersion = true).networkHint("x", MarketplacePlatform.MODRINTH)
-        assertMentions(exact, "2.0")
-        assertFalse("pp install" in exact, exact)
+        // A proxy and the dashboard show the same text: it names the flag and the dashboard choice, not a console command.
+        val minecraft = InstallChoice(ignoreMinecraftVersion = true).networkHint("x", MarketplacePlatform.MODRINTH)
+        assertMentions(minecraft, "--ignoreMinecraftVersion", "Install anyway")
+        assertFalse("pp install" in minecraft, minecraft)
     }
 
     @Test
