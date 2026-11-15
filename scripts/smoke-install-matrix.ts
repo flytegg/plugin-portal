@@ -8,8 +8,9 @@
 //   bun scripts/smoke-install-matrix.ts [--runtime paper-1.21.11] [--api http://localhost:3001]
 //
 // The expected build is computed from the API's version list with a deliberately simple
-// rule (newest by release date; release channel first; serverTypes the platform can run;
-// exact Minecraft version or no version data). It does not reuse the plugin's selection code.
+// rule (newest by release date; release channel only unless a channel is given; serverTypes the
+// platform can run; exact Minecraft version or no version data). It does not reuse the plugin's
+// selection code. A refusal must explain itself, not just say "No compatible version".
 import { createHash } from "node:crypto";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { cp, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -114,6 +115,7 @@ async function runRuntime(runtime: Runtime) {
       if (!tracked) {
         const refusal = lastLine(result, INSTALL_DONE);
         if (expected) row(scenario, "FAIL", "refused", describe(expected), `refused: ${refusal}`);
+        else if (/No compatible version found/i.test(refusal)) row(scenario, "FAIL", "refused", "refuse with a reason", refusal);
         else row(scenario, "PASS", "refused", "refuse", refusal);
         continue;
       }
@@ -223,8 +225,8 @@ function compatibleBuilds(versions: ApiVersion[], runtime: Runtime): Build[] {
 }
 
 function newestCompatible(versions: ApiVersion[], runtime: Runtime, channel?: string): Build | undefined {
-  const builds = compatibleBuilds(versions, runtime).filter((build) => !channel || build.channel === channel);
-  return builds.find((build) => build.channel === "release") ?? builds[0];
+  // No prereleases by default: without a channel only release builds qualify.
+  return compatibleBuilds(versions, runtime).find((build) => build.channel === (channel ?? "release"));
 }
 
 function matchBuild(versions: ApiVersion[], runtime: Runtime, versionNumber: string) {
