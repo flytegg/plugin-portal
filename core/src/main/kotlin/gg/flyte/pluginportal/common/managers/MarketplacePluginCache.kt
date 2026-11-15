@@ -1,7 +1,5 @@
 package gg.flyte.pluginportal.common.managers
 
-import com.google.common.cache.Cache
-import com.google.common.cache.CacheBuilder
 import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PlatformId
@@ -29,7 +27,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
 
     private val pp: PortalRuntime get() = PluginPortalBase.plugin
 
-    private val pluginCache: Cache<PlatformId, Plugin> = CacheBuilder.newBuilder().maximumSize(10_000).expireAfterWrite(2, TimeUnit.HOURS).build()
+    private val pluginCache = ExpiringCache<PlatformId, Plugin>(2, TimeUnit.HOURS, maxSize = 10_000)
 
     private var timer: CancellableTimer<*>? = null
 
@@ -56,7 +54,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
     }
 
     fun getFilteredPlugins(prefix: String, platform: MarketplacePlatform? = null): List<Plugin> = API.getPlugins(prefix, platform = platform)?.toList() ?: listOf()
-    fun getCachedPluginById(platform: MarketplacePlatform, platformId: String): Plugin? = pluginCache.getIfPresent(PlatformId(platformId, platform))
+    fun getCachedPluginById(platform: MarketplacePlatform, platformId: String): Plugin? = pluginCache[PlatformId(platformId, platform)]
     fun getOrFetchPluginById(platform: MarketplacePlatform, platformId: String): Plugin? {
         val hit = getCachedPluginById(platform, platformId)
         if (hit != null) return hit

@@ -26,6 +26,12 @@ tasks {
         // Legacy servers bundle Gson versions that cannot parse the current API responses.
         relocate("com.google.gson", "gg.flyte.pluginportal.libs.gson")
         relocate("org.bstats", "gg.flyte.pluginportal.libs.bstats")
+
+        // Compile-time annotations only; nothing loads them at runtime.
+        dependencies {
+            exclude(dependency("org.jetbrains:annotations"))
+            exclude(dependency("com.google.errorprone:error_prone_annotations"))
+        }
     }
 
     build {
