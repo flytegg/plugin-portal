@@ -70,6 +70,12 @@ class VelocityPluginPortal @Inject constructor(
     @Subscribe fun shutdown(event: ProxyShutdownEvent) = PortalApplication.stop()
 }
 
+/** A velocity.toml server as the shared backend matcher reads it: "host:port", or "[ipv6]:port". */
+internal fun proxyBackend(name: String, address: java.net.InetSocketAddress): ProxyBackend {
+    val host = address.hostString.let { if (':' in it) "[$it]" else it }
+    return ProxyBackend(name, "$host:${address.port}")
+}
+
 private class VelocityRuntime(private val proxy: ProxyServer, override val dataFolder: File) : PortalRuntime() {
     override val logger = Logger.getLogger("PluginPortal")
     override val jarFile = File(VelocityPluginPortal::class.java.protectionDomain.codeSource.location.toURI())
@@ -82,11 +88,7 @@ private class VelocityRuntime(private val proxy: ProxyServer, override val dataF
     override val updateDirectory get() = File(dataFolder, "pending-updates")
     override val commandName = "ppv"
     override val listen get() = proxy.boundAddress.let { ListenAddress(it.hostString, it.port) }
-    override val backends get() = proxy.allServers.map { server ->
-        val address = server.serverInfo.address
-        val host = address.hostString.let { if (':' in it) "[$it]" else it }
-        ProxyBackend(server.serverInfo.name, "$host:${address.port}")
-    }
+    override val backends get() = proxy.allServers.map { proxyBackend(it.serverInfo.name, it.serverInfo.address) }
     override fun close() {
         super.close()
         if (!executor.isTerminated || !PortalApplication.network.isStopped) {
