@@ -4,6 +4,8 @@ import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
+import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.format.NamedTextColor.*
 
@@ -26,6 +28,8 @@ class NetworkOverview(nodes: List<JsonObject>, untracked: Boolean = false) {
         /** The version most outdated servers would update to. */
         val latest = outdated.groupingBy { it.latest!! }.eachCount().maxByOrNull { it.value }?.key
         val restart get() = copies.any { it.restart }
+        /** An update, versions that differ, or a pending restart. Being on only some servers is normal and does not count. */
+        val needsAttention get() = latest != null || outOfSync || restart
     }
 
     /** Server names as commands take them; a name two servers share falls back to the UUID. */
@@ -49,13 +53,41 @@ class NetworkOverview(nodes: List<JsonObject>, untracked: Boolean = false) {
         }.sortedBy { it.name.lowercase() }
     }
 
-    val title get() = "Plugins on ${servers.size} servers"
+    val title get() = "Plugins on " + (servers.singleOrNull() ?: "${servers.size} servers")
 
+    /**
+     * Console: the table. One server: its full list. Several servers: only the plugins that need attention,
+     * unless a page or --full asks for every plugin.
+     */
     fun send(actor: PortalCommandActor, page: Int?, full: Boolean, command: String) = when {
         rows.isEmpty() -> actor.audience.sendInfo("No matching plugins on the selected servers.")
         actor.isConsole -> actor.audience.sendMessage(table())
+        servers.size > 1 && page == null && !full -> actor.audience.sendMessage(attention("$command --page 1"))
         else -> sendPagedRows(actor.audience, rows.map { row -> title to { chatRow(row) } }, page, full, command)
     }
+
+    /** Plugins that need attention, at most a page of them, then a count of the rest and [Show all]. */
+    fun attention(showAll: String): Component {
+        val needed = rows.filter { it.needsAttention }
+        val shown = needed.take(8)
+        val fine = rows.size - needed.size
+        val button = textPrimary("[Show all]").clickEvent(ClickEvent.runCommand(showAll))
+            .hoverEvent(HoverEvent.showText(textSecondary("List every plugin on every server")))
+        if (needed.isEmpty()) return Component.empty()
+            .append(status(Status.SUCCESS, "All ${plugins(rows.size)} are up to date on ${servers.size} servers. "))
+            .append(button).boxed()
+        val more = needed.size - shown.size
+        val footer = when {
+            more > 0 -> "$more more need attention, $fine up to date. "
+            fine > 0 -> "${if (fine == 1) "1 other plugin is" else "$fine other plugins are"} up to date. "
+            else -> null
+        }
+        val lines = listOf<Component>(textPrimary(title).bold()) + shown.map(::chatRow) +
+            listOfNotNull(footer?.let { Component.empty().append(Component.newline()).append(textSecondary(it)).append(button) })
+        return Component.join(JoinConfiguration.newlines(), lines).boxed()
+    }
+
+    private fun plugins(count: Int) = if (count == 1) "1 plugin" else "$count plugins"
 
     /**
      * `/pp update` for the servers that have an update and allow plugin changes, or null. The API refuses

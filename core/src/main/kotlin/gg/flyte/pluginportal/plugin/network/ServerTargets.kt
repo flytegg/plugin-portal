@@ -243,21 +243,9 @@ object ServerTargets {
         val all = isAll(selection)
         // With all, a server that has not reported its plugins yet is left out.
         val nodes = resolve(selection).filter { !all || it.getAsJsonObject("inventory")?.has("plugins") == true }
-        if (nodes.size > 1) {
-            nodes.forEach { node -> requireNotNull(node.getAsJsonObject("inventory")?.getAsJsonArray("plugins")) { "No inventory is available for ${node.get("name").asString}." } }
-            return NetworkOverview(nodes, untracked).send(actor, page, full,
-                "/pp list --servers ${if (all) ALL else nodes.joinToString(",") { it.get("id").asString }}" + if (untracked) " --untracked" else "")
-        }
-        val rows = nodes.flatMap { node ->
-            val plugins = node.getAsJsonObject("inventory")?.getAsJsonArray("plugins")?.map { it.asJsonObject }
-                ?: error("No inventory is available for ${node.get("name").asString}.")
-            plugins.filter { !untracked || it.get("id") == null }.map { plugin -> node.get("name").asString to {
-                textPrimary(plugin.get("name").asString).append(textSecondary("  ${plugin.get("version").asString}"))
-                    .append(textDark(plugin.get("id")?.asString?.let { "  ${plugin.get("platform").asString} $it" } ?: "  Unmanaged"))
-            } }
-        }
-        if (rows.isEmpty()) actor.audience.sendInfo("No matching plugins on the selected servers.")
-        else sendPagedRows(actor.audience, rows, page, full, "/pp list --servers ${nodes.joinToString(",") { it.get("id").asString }}" + if (untracked) " --untracked" else "")
+        nodes.forEach { node -> requireNotNull(node.getAsJsonObject("inventory")?.getAsJsonArray("plugins")) { "No inventory is available for ${node.get("name").asString}." } }
+        NetworkOverview(nodes, untracked).send(actor, page, full,
+            "/pp list --servers ${if (all) ALL else nodes.joinToString(",") { it.get("id").asString }}" + if (untracked) " --untracked" else "")
     }
 
     private fun action(kind: String, platform: String, id: String, version: String?, channel: String?) = NetworkClient.jsonObject("kind" to kind, "platform" to platform, "id" to id).apply {

@@ -335,8 +335,9 @@ class ChatGalleryCapture {
         add("console-history-results", "Console: remote results with notes", "/pp history $REMOTE_RESULTS", console = true)
 
         // A proxy's view of a network: a controller and three linked servers (see Proxy below).
-        add("network-list", "Network overview, option A (implemented): one line per plugin", "/pp list --servers all", before = { proxy.use() })
-        add("network-list-alt", "Network overview, option B: a line per version group", "/pp list --servers all")
+        add("network-list", "Network overview: only the plugins that need attention", "/pp list --servers all", before = { proxy.use() })
+        add("network-list-full", "Network overview: every plugin, from [Show all]", "/pp list --servers all --page 1")
+        add("network-list-one", "One server's plugins", "/pp list --servers survival")
         add("console-network-list", "Console: network overview table", "/pp list --servers all", console = true)
         add("network-servers", "Servers with a restart pending", "/pp servers")
         add("console-network-servers", "Console: servers with a restart pending", "/pp servers", console = true)
@@ -354,7 +355,6 @@ class ChatGalleryCapture {
             try {
                 when (scenario.id) {
                     "join-notice" -> captureJoin(scenario)
-                    "network-list-alt" -> record(scenario.id, scenario.title, scenario.command, false, listOf(overviewByVersion()))
                     else -> run(scenario)
                 }
             } catch (failure: Throwable) {
@@ -422,32 +422,6 @@ class ChatGalleryCapture {
         }
     }
     private val proxy by lazy { Proxy() }
-
-    /** Option B for the owner to compare: each plugin, then one indented line per version and its servers. */
-    private fun overviewByVersion(): Component {
-        val overview = NetworkOverview(ServerTargets.resolve("all"))
-        var message: Component = Component.empty().append(textPrimary(overview.title).decoration(net.kyori.adventure.text.format.TextDecoration.BOLD, true))
-        for (row in overview.rows.take(5)) {
-            val update = overview.updateCommand(row)
-            var head: Component = textPrimary(row.name)
-            if (row.outOfSync) head = head.append(Component.text(" out of sync", NamedTextColor.YELLOW))
-            if (row.restart) head = head.append(Component.text(" (restart)", NamedTextColor.YELLOW))
-            message = message.append(Component.newline()).append(head)
-            for ((version, copies) in row.copies.groupBy { it.version }) {
-                val servers = copies.map { it.server }.let { if (it.size == overview.servers.size) "all servers" else it.joinToString(", ") }
-                var line: Component = textDark("   ").append(textSecondary("$servers "))
-                val latest = copies.firstNotNullOfOrNull { it.latest }
-                line = if (latest == null || update == null) line.append(textSecondary(version))
-                else line.append(Component.text(version, NamedTextColor.RED)).append(textDark(" → "))
-                    .append(Component.text(latest, NamedTextColor.GREEN)).append(Component.text(" "))
-                    .append(textPrimary("[Update]").clickEvent(ClickEvent.suggestCommand(update))
-                        .hoverEvent(HoverEvent.showText(textSecondary("Update ${row.name} to $latest"))))
-                message = message.append(Component.newline()).append(line)
-            }
-        }
-        return message.append(Component.newline()).append(Component.newline()).append(textSecondary("Page 1 of 2  "))
-            .append(textPrimary("[Next]")).boxed()
-    }
 
     private fun captureJoin(scenario: Scenario) {
         // MockBukkit cannot op a player before it joins, so op first and then send the join event again.

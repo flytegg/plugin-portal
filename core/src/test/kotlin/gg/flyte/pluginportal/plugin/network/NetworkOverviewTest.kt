@@ -71,4 +71,23 @@ class NetworkOverviewTest {
         assertTrue("5.0.0 -> 5.2.1 (restart)" in via && via.trimEnd().endsWith("-"), via)
         assertTrue(table.any { "/pp update LuckPerms --servers proxy" in it }, table.joinToString("\n"))
     }
+
+    @Test fun `the short view lists only plugins that need attention and counts the rest`() {
+        val overview = NetworkOverview(nodes)
+        // Chunky is on one server only, which is normal; ViaVersion is out of sync; LuckPerms has an update.
+        assertEquals(listOf("LuckPerms", "ViaVersion"), overview.rows.filter { it.needsAttention }.map { it.name })
+        val short = plain.serialize(overview.attention("/pp list --servers all --page 1"))
+        assertTrue("LuckPerms" in short && "ViaVersion" in short && "Chunky" !in short, short)
+        assertTrue("1 other plugin is up to date. [Show all]" in short, short)
+    }
+
+    @Test fun `with nothing to do the short view is one line`() {
+        val quiet = NetworkOverview(listOf(node(1, "lobby", plugin("LuckPerms", "5.5.0")), node(2, "creative", plugin("Chunky", "1.4.0"))))
+        val short = plain.serialize(quiet.attention("/pp list --servers all --page 1")).lines().filter { it.isNotBlank() }
+        assertEquals(listOf("[SUCCESS]: All 2 plugins are up to date on 2 servers. [Show all]"), short)
+    }
+
+    @Test fun `one server is titled by its name`() {
+        assertEquals("Plugins on lobby", NetworkOverview(nodes.take(1)).title)
+    }
 }
