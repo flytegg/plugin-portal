@@ -284,7 +284,8 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         internal fun inventory(runtime: PortalRuntime, platform: String, remoteControl: Boolean, observedAt: Long, snapshot: PluginInventory.Snapshot) = JsonObject().apply {
             addProperty("platform", platform)
             addProperty("pluginVersion", runtime.description.version.take(120))
-            addProperty("minecraftVersion", runtime.server.minecraftVersion.take(120))
+            // A proxy has no Minecraft version; it reports its own, as the link request does.
+            addProperty("minecraftVersion", runtime.server.minecraftVersion.ifBlank { runtime.server.version }.take(120))
             addProperty("remoteControl", remoteControl)
             addProperty("observedAt", observedAt)
             addProperty("restartRequired", snapshot.restartRequired)

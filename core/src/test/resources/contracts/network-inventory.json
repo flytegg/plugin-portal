@@ -15,7 +15,7 @@
   "velocity": {
     "platform": "velocity",
     "pluginVersion": "4.0.0",
-    "minecraftVersion": "",
+    "minecraftVersion": "3.5.1",
     "remoteControl": false,
     "observedAt": 1760000000000,
     "restartRequired": true,

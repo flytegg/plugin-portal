@@ -55,7 +55,7 @@ class NetworkInventoryTest {
                 override val jarFile = File(folder, "plugins/PluginPortal.jar")
                 override val serverTypes = listOf(if (velocity) ServerType.VELOCITY else ServerType.PAPER)
                 override val updateDirectory = File(folder, if (velocity) "plugins/pluginportal/pending-updates" else "plugins/update")
-                override val server = ServerDescription(if (velocity) "Velocity" else "Paper", "1", if (velocity) "" else "1.21.11", true,
+                override val server = ServerDescription(if (velocity) "Velocity" else "Paper", if (velocity) "3.5.1" else "1", if (velocity) "" else "1.21.11", true,
                     listOf(InstalledPlugin("Fixture", PluginDescription("Fixture", "1"), true)))
                 override val listen = if (velocity) ListenAddress("0.0.0.0", 25577) else ListenAddress("", 25565)
                 override val backends = if (velocity) listOf(ProxyBackend("lobby", "127.0.0.1:25566"), ProxyBackend("v6", "[::1]:25567")) else emptyList()
