@@ -133,8 +133,8 @@ fun sendPluginListMessage(
             var platformSuffix = textDark(" (")
             downloadablePlatforms.forEachIndexed { index, platformPlugin ->
                 platformSuffix = platformSuffix.append(
-                    textDark(platformPlugin.platform.name)
-                        .hoverEvent(text("Click to $command with ${platformPlugin.platform.name}"))
+                    textDark(platformPlugin.platform.displayName)
+                        .hoverEvent(text("Click to $command with ${platformPlugin.platform.displayName}"))
                         .suggestCommand("/pp $command \"${platformPlugin.platformId}\"${platformPlugin.platform.fromArgument()}$commandSuffix --byId")
                 )
                 if (index != downloadablePlatforms.size - 1) platformSuffix = platformSuffix.appendDark(", ")
@@ -191,7 +191,7 @@ fun sendPluginSearchResultsMessage(audience: Audience, query: String, plugins: L
             row = row.appendSecondary(" | ").append(
                 textPrimary("Install")
                     .hyperlink()
-                    .showOnHover("Install ${plugin.name} from ${installPlatform.platform.name}")
+                    .showOnHover("Install ${plugin.name} from ${installPlatform.platform.displayName}")
                     .suggestCommand("/pp install \"${installPlatform.platformId}\"${installPlatform.platform.fromArgument()} --byId")
             )
         }
@@ -210,7 +210,7 @@ fun sendPluginSearchResultsMessage(audience: Audience, query: String, plugins: L
 fun sendLocalPluginListMessage(audience: Audience, message: String, plugins: List<LocalPlugin>, command: String, commandSuffix: String = "") {
     audience.sendMessage(startLine().appendSecondary(message).append(Component.newline()))
     plugins.forEach { plugin ->
-        val platformSuffix = textDark(" (${plugin.platform.name})")
+        val platformSuffix = textDark(" (${plugin.platform.displayName})")
         if (audience.isConsole()) {
             audience.sendMessage(textPrimary(plugin.name).append(platformSuffix)
                 .append(Component.newline()).appendSecondary("  /pp $command \"${plugin.platformId}\"$commandSuffix --byId"))
@@ -219,7 +219,7 @@ fun sendLocalPluginListMessage(audience: Audience, message: String, plugins: Lis
 
         audience.sendMessage(
             textSecondary(" - ").appendPrimary(plugin.name)
-                .hoverEvent(text("Click to $command ${plugin.name} from ${plugin.platform.name}"))
+                .hoverEvent(text("Click to $command ${plugin.name} from ${plugin.platform.displayName}"))
                 .suggestCommand("/pp $command \"${plugin.platformId}\"$commandSuffix --byId")
                 .append(platformSuffix)
         )

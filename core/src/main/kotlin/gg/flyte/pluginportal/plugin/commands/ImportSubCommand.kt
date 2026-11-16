@@ -110,7 +110,7 @@ class ImportSubCommand {
                         )
 
                         if (platform == null) {
-                            audience.sendFailure("Could not find ${platformId.platform.name} data for ${plugin.name}")
+                            audience.sendFailure("Could not find ${platformId.platform.displayName} data for ${plugin.name}")
                             failCount++
                             continue
                         }
@@ -123,7 +123,7 @@ class ImportSubCommand {
                         )
 
                         if (response.success) {
-                            audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, platform, false))
+                            audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, response.meta?.version, platform, restart = false))
                             successCount++
                         } else {
                             response.alertFailure(audience)

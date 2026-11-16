@@ -48,7 +48,7 @@ class SearchSubCommand {
             .let { matches -> with(MarketplacePluginCache) { matches.sortedByRelevance(query) } }
 
         if (plugins.isEmpty()) {
-            audience.sendFailure("No plugins found")
+            audience.sendFailure("No plugin matches \"$query\". Try a shorter name or another marketplace.")
             return
         }
 

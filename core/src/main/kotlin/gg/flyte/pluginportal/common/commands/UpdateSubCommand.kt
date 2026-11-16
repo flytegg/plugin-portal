@@ -184,7 +184,6 @@ class UpdateSubCommand {
                     localPlugin.name,
                     localPlugin.version,
                     installedVersion,
-                    targetPlatform,
                 )
             )
             if (ignoreMinecraftVersion) targetVersionOverride?.minecraftMismatchWarning(localPlugin.name, currentMinecraftVersion())?.let(audience::sendWarning)

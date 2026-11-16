@@ -23,7 +23,7 @@ object DiscordWebhookNotifier {
     fun managedPluginInstalled(plugin: LocalPlugin, link: String? = null) {
         send(
             title = "Plugin installed",
-            description = "${plugin.name} ${plugin.version} was installed from ${plugin.platform.name}.",
+            description = "${plugin.name} ${plugin.version} was installed from ${plugin.platform.displayName}.",
             color = INSTALL_COLOR,
             fields = listOf(
                 "Plugin" to plugin.name,
@@ -67,12 +67,12 @@ object DiscordWebhookNotifier {
     fun managedPluginPlatformSwitched(previous: LocalPlugin, current: LocalPlugin, link: String? = null) {
         send(
             title = "Plugin platform switched",
-            description = "${current.name} now tracks ${current.platform.name}.",
+            description = "${current.name} now tracks ${current.platform.displayName}.",
             color = PLATFORM_SWITCH_COLOR,
             fields = listOf(
                 "Plugin" to current.name,
                 "Version" to current.version,
-                "Platform" to "${previous.platform.name} -> ${current.platform.name}",
+                "Platform" to "${previous.platform.displayName} -> ${current.platform.displayName}",
                 "Platform ID" to current.platformId,
                 "Channel" to (current.preferredChannel ?: "default"),
             ).withOptional("Link", link)

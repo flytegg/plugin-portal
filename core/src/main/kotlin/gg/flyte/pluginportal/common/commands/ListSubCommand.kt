@@ -198,7 +198,7 @@ class ListSubCommand {
                     .showOnHover("View ${plugin.name}")
                     .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
             )
-            .appendDark(" (${plugin.platform.name}) ")
+            .appendDark(" (${plugin.platform.displayName}) ")
 
         if (detailed) {
             line = line.appendSecondary("id=${plugin.platformId} ")
@@ -384,7 +384,7 @@ class ListSubCommand {
                             Component.text("Click to view ", NamedTextColor.GRAY).appendPrimary(plugin.name)))
                     .suggestCommand("/pp view \"${plugin.platformId}\"${plugin.platform.fromArgument()} --byId")
             )
-            .append(textDark(" (${plugin.platform.name}) "))
+            .append(textDark(" (${plugin.platform.displayName}) "))
             .append(textSecondary("id="))
             .append(textPrimary(plugin.platformId))
             .append(textDark(" version="))

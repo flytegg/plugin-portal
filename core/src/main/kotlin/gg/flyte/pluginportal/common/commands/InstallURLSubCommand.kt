@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.commands
 
+import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import gg.flyte.pluginportal.common.adapters.DownloadManager
 import gg.flyte.pluginportal.common.adapters.DownloadRequest
@@ -45,9 +46,7 @@ class InstallURLSubCommand {
             
             if (result.success) {
                 audience.sendMessage(
-                    status(Status.SUCCESS, "Successfully downloaded ${result.file?.name}")
-                        .appendSecondary(" - Please restart your server to enable this plugin")
-                        .append(endLine())
+                    status(Status.SUCCESS, "Installed ${result.file?.name}").append(SharedComponents.RESTART_TO_APPLY).boxed()
                 )
             } else {
                 audience.sendFailure(result.error ?: "Download failed")

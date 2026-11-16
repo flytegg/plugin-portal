@@ -257,7 +257,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             ?: listOf()
         else LocalPluginCache.filter { plugin -> plugin.name.startsWith(prefix ?: "", ignoreCase = true) }
 
-        plugins.ifEmpty { return audience.sendFailure("No plugins found") }
+        plugins.ifEmpty { return audience.sendFailure("No installed plugin matches \"$name\". See /${PluginPortalBase.plugin.commandName} list.") }
 
         if (plugins.size == 1) ifSingle.invoke(plugins.first())
         else ifMore.invoke(plugins)

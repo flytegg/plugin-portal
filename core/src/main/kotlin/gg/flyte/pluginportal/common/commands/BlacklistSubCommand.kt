@@ -45,7 +45,7 @@ class BlacklistSubCommand {
                 val rows = blacklisted.map { plugin ->
                     "Plugins blacklisted from updateAll" to {
                         textDark(" - ").appendPrimary(plugin.name)
-                            .appendDark(" (${plugin.platform.name})" + if (plugin.excludedFromUpdates) "" else " config.yml")
+                            .appendDark(" (${plugin.platform.displayName})" + if (plugin.excludedFromUpdates) "" else " config.yml")
                     }
                 }
                 sendPagedRows(audience, rows, page, full, "/pp blacklist")

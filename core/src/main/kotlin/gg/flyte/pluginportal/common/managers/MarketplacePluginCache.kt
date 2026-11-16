@@ -155,7 +155,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
 
             else -> {
                 when (val resolution = resolvePluginSearch(name, getFilteredPlugins(name, platform), exact)) {
-                    SearchResolution.NotFound -> audience.sendFailure("No plugins found")
+                    SearchResolution.NotFound -> audience.sendFailure("No plugin matches \"$name\". Try a shorter name or another marketplace.")
                     is SearchResolution.Exact -> ifSingle(resolution.plugin)
                     is SearchResolution.AmbiguousExact -> ifMore(resolution.plugins)
                     is SearchResolution.Results -> ifMore(resolution.plugins)
@@ -196,11 +196,11 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         val latestVersion = platformPlugin.newestCompatibleVersionWithFallback(null, serverTypes, minecraftVersion) {
             API.getPluginVersions(platformPlugin.platformWithId)?.toList()
         }
-            ?: return ActionResponseString(false, "No compatible version found for platform ${platform.name}")
+            ?: return ActionResponseString(false, "No compatible version found on ${platform.displayName}")
 
         val downloadURL = latestVersion.downloadURL
         if (downloadURL == null && platform != MarketplacePlatform.POLYMART) {
-            return ActionResponseString(false, "No download URL found for platform ${platform.name}")
+            return ActionResponseString(false, "No download URL found on ${platform.displayName}")
         }
 
         if (downloadURL != null && !isValidDownload(downloadURL)) {
@@ -228,7 +228,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         )
         return if (newPlugin != null) {
             PortalLogger.log(audience, PortalLogger.Action.INSTALL, targetMessage)
-            ActionResponseString(true, "Downloaded ${plugin.name} from ${platform.name}.", newPlugin)
+            ActionResponseString(true, "Installed ${plugin.name} from ${platform.displayName}.", newPlugin)
         } else {
             PortalLogger.log(audience, PortalLogger.Action.FAILED_INSTALL, targetMessage)
             ActionResponseString(false, "Direct download failed")

@@ -72,7 +72,7 @@ class PlatformSubCommand {
             }
 
             if (localPlugin.platform == targetPlatform) {
-                audience.sendInfo("${localPlugin.name} is already tracked on ${targetPlatform.name}.")
+                audience.sendInfo("${localPlugin.name} is already tracked on ${targetPlatform.displayName}.")
                 return
             }
 
@@ -80,7 +80,7 @@ class PlatformSubCommand {
                 ?: return audience.sendFailure("Could not find ${localPlugin.name} in the marketplace.")
 
             val platformPlugin = marketplacePlugin.platform(targetPlatform)
-                ?: return audience.sendFailure("${marketplacePlugin.name} is not available on ${targetPlatform.name}.")
+                ?: return audience.sendFailure("${marketplacePlugin.name} is not available on ${targetPlatform.displayName}.")
 
             val serverTypes = currentServerTypePreference()
             val minecraftVersion = currentMinecraftVersion()
@@ -89,11 +89,11 @@ class PlatformSubCommand {
             }) {
                 is VersionSelection.Found -> selection.version
                 is VersionSelection.Refused -> return audience.sendFailure(
-                    "${selection.reason.describe(marketplacePlugin.name, serverTypes, minecraftVersion)} ${localPlugin.name} stays on ${localPlugin.platform.name}."
+                    "${selection.reason.describe(marketplacePlugin.name, serverTypes, minecraftVersion)} ${localPlugin.name} stays on ${localPlugin.platform.displayName}."
                 )
             }
 
-            audience.sendInfo("Switching ${localPlugin.name} from ${localPlugin.platform.name} to ${targetPlatform.name}...")
+            audience.sendInfo("Switching ${localPlugin.name} from ${localPlugin.platform.displayName} to ${targetPlatform.displayName}...")
 
             val newPlugin = marketplacePlugin.download(
                 update = true,
@@ -102,13 +102,13 @@ class PlatformSubCommand {
                 version = targetVersion,
                 preferredChannel = localPlugin.preferredChannel,
                 excludedFromUpdates = localPlugin.excludedFromUpdates,
-            ) ?: return audience.sendFailure("Failed to switch ${localPlugin.name} to ${targetPlatform.name}.")
+            ) ?: return audience.sendFailure("Failed to switch ${localPlugin.name} to ${targetPlatform.displayName}.")
 
             LocalPluginCache.remove(localPlugin)
             LocalPluginCache.save()
 
             DiscordWebhookNotifier.managedPluginPlatformSwitched(localPlugin, newPlugin, platformPlugin.webpageURL)
-            audience.sendSuccess("${localPlugin.name} now tracks ${targetPlatform.name}. Restart your server for the downloaded jar to take effect.")
+            audience.sendSuccess("${localPlugin.name} now tracks ${targetPlatform.displayName}. Restart your server for the downloaded jar to take effect.")
         }
     }
 }

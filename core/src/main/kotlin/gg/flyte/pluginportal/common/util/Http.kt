@@ -40,8 +40,8 @@ fun Plugin.download(
     val platformPlugin = if (marketplacePlatform != null) {
         platform(marketplacePlatform) ?: run {
             audience.logFailure(
-                "$name is not available on ${marketplacePlatform.name}.",
-                "Download blocked for $name ($id) because ${marketplacePlatform.name} is not available."
+                "$name is not available on ${marketplacePlatform.displayName}.",
+                "Download blocked for $name ($id) because ${marketplacePlatform.displayName} is not available."
             )
             return null
         }

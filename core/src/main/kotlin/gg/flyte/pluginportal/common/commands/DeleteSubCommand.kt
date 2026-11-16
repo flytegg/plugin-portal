@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.commands
 
+import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
 import gg.flyte.pluginportal.common.commands.lamp.Features
@@ -38,9 +39,7 @@ class DeleteSubCommand {
             ifSingle = { plugin: LocalPlugin ->
                 val response = PluginModificationManager.uninstall(audience, plugin)
                 if (response.success) {
-                    audience.sendMessage(
-                        status(Status.SUCCESS, "${plugin.name} has been deleted\n")
-                            .appendSecondary("- Please restart your server for these changes to take effect").boxed())
+                    audience.sendMessage(SharedComponents.successfullyUninstalledPlugin(plugin.name))
                 } else {
                     response.alertFailure(audience)
                 }

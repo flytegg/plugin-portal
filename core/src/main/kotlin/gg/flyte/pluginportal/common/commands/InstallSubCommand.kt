@@ -164,7 +164,7 @@ class InstallSubCommand {
 //                    val result = DownloadManager.download(request)
                     
                     if (newPlugin != null) {
-                        audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.platform))
+                        audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.version, newPlugin.platform))
                         if (ignoreMinecraftVersion) targetVersion.minecraftMismatchWarning(plugin.name, currentMinecraftVersion())?.let(audience::sendWarning)
                         if (targetChannel == null && exactVersionNumber == null) targetVersion.prereleaseNotice(plugin.name)?.let(audience::sendInfo)
                         newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)

@@ -19,22 +19,30 @@ object SharedComponents {
         .clickEvent(ClickEvent.openUrl("https://flyte.gg/discord"))
         .hyperlink()
 
-    fun successfullyInstalledPlugin(pluginName: String, platform: MarketplacePlatform, plsrestart: Boolean = true): Component {
-        var message = status(Status.SUCCESS, "Downloaded $pluginName from ${platform.name}.")
-        if (plsrestart) message = message.appendSecondary("\n- Please restart your server to enable this plugin")
-        return message.boxed()
+    /** The tag the other result rows use: the change is on disk and loads at the next restart. */
+    val RESTART_TO_APPLY: Component = Component.text(" (restart to apply)", NamedTextColor.YELLOW)
+
+    /** `[SUCCESS]: Installed LuckPerms 5.5.0 from Modrinth (restart to apply)` */
+    fun successfullyInstalledPlugin(pluginName: String, version: String?, platform: MarketplacePlatform, restart: Boolean = true): Component {
+        val message = status(Status.SUCCESS, "Installed ").append(textPrimary(pluginName))
+            .append(textSecondary("${version?.let { " $it" } ?: ""} from ${platform.displayName}"))
+        return (if (restart) message.append(RESTART_TO_APPLY) else message).boxed()
     }
 
+    /** `[SUCCESS]: Updated PlaceholderAPI 2.11.5 → 2.11.6 (restart to apply)`, coloured like /pp list. An update keeps its marketplace. */
     fun successfullyUpdatedPlugin(
         pluginName: String,
         previousVersion: String,
         installedVersion: String,
-        platform: MarketplacePlatform,
-    ) = status(Status.SUCCESS, "Updated ")
-        .appendPrimary(pluginName)
-        .appendSecondary(": $previousVersion → $installedVersion from ${platform.name}.")
-        .appendSecondary("\n- Please restart your server to apply this update")
+    ) = status(Status.SUCCESS, "Updated ").append(textPrimary(pluginName))
+        .append(Component.text(" $previousVersion", NamedTextColor.RED)).append(textDark(" → "))
+        .append(Component.text(installedVersion, NamedTextColor.GREEN))
+        .append(RESTART_TO_APPLY)
         .boxed()
+
+    /** `[SUCCESS]: Uninstalled LuckPerms (restart to apply)` */
+    fun successfullyUninstalledPlugin(pluginName: String) =
+        status(Status.SUCCESS, "Uninstalled ").append(textPrimary(pluginName)).append(RESTART_TO_APPLY).boxed()
 
     fun getUpdateBeforeAndAfterComponent(plugin: LocalPlugin, new: Plugin) = Component.text(
         "(",
