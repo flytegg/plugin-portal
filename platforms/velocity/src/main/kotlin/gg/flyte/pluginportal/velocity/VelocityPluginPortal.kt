@@ -90,7 +90,8 @@ private class VelocityRuntime(private val proxy: ProxyServer, override val dataF
     override val description get() = PluginDescription("PluginPortal", proxy.pluginManager.getPlugin("pluginportal").get().description.version.orElse("unknown"), listOf("Flyte"))
     override val server get() = ServerDescription(
         "Velocity", proxy.version.version, "", proxy.configuration.isOnlineMode,
-        proxy.pluginManager.plugins.map { InstalledPlugin(it.description.name.orElse(it.description.id), PluginDescription(it.description.name.orElse(it.description.id), it.description.version.orElse("unknown"), it.description.authors), true) },
+        // Velocity registers itself as a plugin; it is the platform, not something to manage.
+        proxy.pluginManager.plugins.filter { it.description.id != "velocity" }.map { InstalledPlugin(it.description.name.orElse(it.description.id), PluginDescription(it.description.name.orElse(it.description.id), it.description.version.orElse("unknown"), it.description.authors), true) },
     )
     override val serverTypes = listOf(ServerType.VELOCITY)
     override val updateDirectory get() = File(dataFolder, "pending-updates")
