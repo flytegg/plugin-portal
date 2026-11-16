@@ -62,7 +62,7 @@ val helpTopics: List<CommandHelp> = listOf(
             HelpOption("--external", text = "Only external plugins"),
             HelpOption("--detailed", text = "Versions, IDs and sources", note = "Console output includes these details by default."),
             page(advanced = true), full(advanced = true),
-            servers("View", "Several servers show one row per plugin. Remote lists do not support --outdated or --external."),
+            servers("View", "Several servers show only plugins with an update, different versions or a pending restart; --page or --full lists all. Remote lists do not support --outdated or --external."),
         ),
         notes = listOf("Pending changes show Restart to apply, with the staged version for updates."),
         example = "list --outdated",

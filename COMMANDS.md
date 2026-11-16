@@ -374,7 +374,7 @@ If this proxy is not linked, tab completion shows `(link this proxy first: /ppv 
 | `/pp refresh --servers lobby,proxy` | Refreshes inventories on explicit targets, or every server with `--servers all`. Run it on the proxy. |
 | `/pp history [operationId] [--page <number>] [--full]` | Shows operations and results for each target. Run it on the proxy. |
 | `/pp list --servers lobby` | Shows a remote inventory. |
-| `/pp list --servers all` | Shows each plugin once across the servers: its version, out of sync, updates with an [Update] button, and pending restarts. The console prints a table. |
+| `/pp list --servers all` | Shows only the plugins that need attention: updates with an [Update] button, out of sync, and pending restarts. A line counts the rest, with [Show all]. `--page` or `--full` lists every plugin. The console prints a table of every plugin. |
 | `/pp install LuckPerms --from modrinth --servers lobby,proxy` | Installs a plugin on explicit targets. |
 | `/pp update LuckPerms --servers lobby` | Updates one tracked remote plugin. |
 | `/pp update LuckPerms --servers all` | Updates it on every server that has it and allows plugin changes. |
