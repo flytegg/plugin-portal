@@ -83,6 +83,21 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `an update is staged under the installed JAR's file name, so Spigot's update folder applies it`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = jars("Fixture").keys.single()
+        val renamed = File(installed.parentFile, "Fixture-custom.jar")
+        assertTrue(installed.renameTo(renamed))
+
+        publish("Fixture", "2.0", "1.0")
+        console("pp update Fixture")
+        val staged = jars("Fixture").entries.single { it.value == "2.0" }.key
+        assertEquals(File(TestServer.updateDirectory, renamed.name).canonicalFile, staged.canonicalFile)
+        assertEquals(sha256(staged), records("Fixture").single().sha256)
+    }
+
+    @Test
     fun `updateAll skips blacklisted, UpdateAll Exclude and Plugin Portal itself`() {
         for (name in listOf("Wanted", "Blacklisted", "Configured")) {
             publish(name, "1.0")

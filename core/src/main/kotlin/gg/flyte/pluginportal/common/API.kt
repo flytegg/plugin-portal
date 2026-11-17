@@ -176,7 +176,8 @@ object API {
     fun downloadPluginPortalUpdate(newVersion: String, channel: String = "stable"): Boolean {
         val url = URL("${HttpInfo.getApiBaseUrl()}/versions/$newVersion/$channel/download?type=free")
 
-        val to = File(Constants.UPDATE_DIRECTORY, PluginPortalBase.info.getJarName(newVersion))
+        // Spigot's update folder only replaces a JAR with the same file name.
+        val to = File(Constants.UPDATE_DIRECTORY, PluginPortalBase.info.pluginJarFile.name)
         val creds = authKey?.let { AuthCreds(mclKey = it, serverIp = "") }
         val result = download(url, to, null, creds)
         return result != null

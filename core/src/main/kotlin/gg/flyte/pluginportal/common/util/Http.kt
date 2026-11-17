@@ -7,6 +7,8 @@ import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
+import gg.flyte.pluginportal.common.managers.LocalPluginCache.managedFiles
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
 import gg.flyte.pluginportal.common.types.LocalPlugin
@@ -62,8 +64,11 @@ fun Plugin.download(
         )
         return null
     }
-    val targetDir = if (update) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY
-    val jarFile = File(targetDir, getFullDownloadedName(platform))
+    // Spigot's update folder replaces the installed JAR with the same file name, so an update keeps that name.
+    val replacing = if (update) LocalPluginCache.find(::isParentOf) else null
+    val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
+    val jarFile = if (update) File(Constants.UPDATE_DIRECTORY, installedName ?: getFullDownloadedName(platform))
+        else File(Constants.INSTALL_DIRECTORY, getFullDownloadedName(platform))
     val serverTypes = currentServerTypePreference()
     val minecraftVersion = currentMinecraftVersion()
     val version = version

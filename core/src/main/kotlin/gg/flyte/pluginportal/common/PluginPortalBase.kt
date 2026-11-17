@@ -26,9 +26,7 @@ object PluginPortalBase {
         val pluginJarFile: File,
         val hasPremiumEntitlement: () -> Boolean,
         val refreshPremiumEntitlement: () -> Boolean = hasPremiumEntitlement,
-    ) {
-        fun getJarName(version: String) = "PluginPortal-$version.jar"
-    }
+    )
 
     lateinit var lamp: Lamp<PortalCommandActor> private set
 
