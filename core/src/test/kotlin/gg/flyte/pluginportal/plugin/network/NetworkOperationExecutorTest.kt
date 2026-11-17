@@ -220,4 +220,27 @@ class NetworkOperationExecutorTest {
         assertEquals(0, inventoryRuns)
         assertEquals(listOf("unknown"), statuses())
     }
+
+    @Test
+    fun `a full journal drops day-old then oldest finished entries instead of failing the new operation`() {
+        val now = System.currentTimeMillis()
+        fun id(n: Int) = "20000000-0000-4000-8000-%012d".format(n)
+        store.saveJournal(JsonObject().apply {
+            for (n in 0 until 1000) add(id(n), JsonObject().apply {
+                addProperty("action", "{\"kind\":\"inventory\"}:dashboard")
+                // Entry 0 is two days old; the rest are recent, oldest first.
+                addProperty("createdAt", if (n == 0) now - 2 * 86_400_000L else now - 60_000 + n)
+                add("result", JsonObject().apply { addProperty("status", "succeeded") })
+            })
+        })
+        val executor = executor()
+        executor.load()
+        executor.execute(operation(id = "10000000-0000-4000-8000-000000000001"), self)
+        assertEquals(listOf("executing", "succeeded"), statuses())
+        executor.execute(operation(id = "10000000-0000-4000-8000-000000000002"), self)
+        val kept = journal()!!.keySet()
+        assertEquals(1000, kept.size)
+        assertTrue(id(0) !in kept && id(1) !in kept && id(2) in kept)
+        assertTrue("10000000-0000-4000-8000-000000000001" in kept && "10000000-0000-4000-8000-000000000002" in kept)
+    }
 }

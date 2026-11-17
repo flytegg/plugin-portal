@@ -31,7 +31,7 @@ internal class NetworkOperationExecutor(
 
     fun load() {
         val entries = store.readJournal() ?: return
-        require(entries.size() <= 1000) { "Journal capacity exceeded" }
+        require(entries.size() <= JOURNAL_CAPACITY) { "Journal capacity exceeded" }
         for ((id, value) in entries.entrySet()) {
             require(validId(id)) { "Invalid journal" }
             val entry = value.asJsonObject
@@ -75,8 +75,8 @@ internal class NetworkOperationExecutor(
         if (expiresAt <= System.currentTimeMillis() || expiresAt > System.currentTimeMillis() + 310_000) {
             sendResult(id, result("skipped", "Operation expired before execution")); return
         }
-        journal.entries.removeIf { (_, entry) -> entry.get("createdAt").asLong < System.currentTimeMillis() - 30L * 86400_000 && entry.getAsJsonObject("result").get("status").asString != "executing" }
-        if (journal.size >= 1000) { sendResult(id, result("failed", "Local operation journal capacity reached")); return }
+        pruneJournal()
+        if (journal.size >= JOURNAL_CAPACITY) { sendResult(id, result("failed", "Local operation journal capacity reached")); return }
         val entry = JsonObject().apply { addProperty("action", fingerprint); addProperty("createdAt", System.currentTimeMillis()); add("result", result("executing")) }
         journal[id] = entry
         try {
@@ -110,6 +110,19 @@ internal class NetworkOperationExecutor(
             sendResult(id, outcome)
         }
     }
+    /**
+     * The journal only dedupes replays, and operations expire within minutes. Drops finished entries
+     * older than a day, then the oldest finished ones until there is room. Executing entries stay.
+     */
+    private fun pruneJournal() {
+        val finished = { entry: JsonObject -> entry.getAsJsonObject("result").get("status").asString != "executing" }
+        val cutoff = System.currentTimeMillis() - JOURNAL_RETENTION_MS
+        journal.entries.removeIf { (_, entry) -> finished(entry) && entry.get("createdAt").asLong < cutoff }
+        val excess = journal.size - (JOURNAL_CAPACITY - 1)
+        if (excess > 0) journal.entries.filter { finished(it.value) }.sortedBy { it.value.get("createdAt").asLong }
+            .take(excess).forEach { journal.remove(it.key) }
+    }
+
     private fun canonicalAction(action: JsonObject): String? = runCatching {
         val keys = setOf("kind", "platform", "id", "version", "channel", "ignoreMinecraftVersion", "ignoreServerType")
         require(action.keySet().all { it in keys })
@@ -137,5 +150,10 @@ internal class NetworkOperationExecutor(
     private fun result(status: String, message: String? = null) = JsonObject().apply {
         addProperty("status", status)
         message?.let { addProperty("message", it.take(500)) }
+    }
+
+    private companion object {
+        const val JOURNAL_CAPACITY = 1000
+        const val JOURNAL_RETENTION_MS = 86_400_000L
     }
 }
