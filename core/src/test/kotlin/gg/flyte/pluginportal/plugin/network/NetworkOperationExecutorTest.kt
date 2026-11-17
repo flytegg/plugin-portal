@@ -57,7 +57,7 @@ class NetworkOperationExecutorTest {
         runtime.close()
     }
 
-    private fun executor(nodeId: String? = self, runAction: ((String, JsonObject) -> PluginActionResponse)? = null) = NetworkOperationExecutor(
+    private fun executor(nodeId: String? = self, now: () -> Long = System::currentTimeMillis, runAction: ((String, JsonObject) -> PluginActionResponse)? = null) = NetworkOperationExecutor(
         runtime, store, { nodeId }, { false },
         inventory = {
             inventoryRuns++
@@ -67,6 +67,7 @@ class NetworkOperationExecutorTest {
         sendResult = { id, result -> results += id to result.deepCopy() },
         publishInventory = {},
         runAction = runAction ?: { _, _ -> error("No plugin action expected") },
+        now = now,
     )
 
     private fun operation(
@@ -251,5 +252,14 @@ class NetworkOperationExecutorTest {
         executor.execute(operation(action = install().apply { addProperty("kind", "update") }), self)
         assertEquals(listOf("executing", "succeeded"), statuses())
         assertEquals("Nothing to do", results.last().second.get("message").asString)
+    }
+
+    @Test
+    fun `operation expiry is judged by the API's clock, not this server's`() {
+        val serverNow = System.currentTimeMillis() - 10 * 60_000 // This server's clock runs 10 minutes fast.
+        executor(now = { serverNow }).execute(operation(id = "10000000-0000-4000-8000-000000000001", expiresAt = serverNow + 60_000), self)
+        executor(now = { serverNow }).execute(operation(id = "10000000-0000-4000-8000-000000000002", expiresAt = serverNow - 1), self)
+        assertEquals(1, inventoryRuns)
+        assertEquals(listOf("executing", "succeeded", "skipped"), statuses())
     }
 }

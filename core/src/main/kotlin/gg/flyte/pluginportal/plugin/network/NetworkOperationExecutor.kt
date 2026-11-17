@@ -26,6 +26,8 @@ internal class NetworkOperationExecutor(
             else -> error("Unsupported operation")
         }
     },
+    /** The API's time, for the operation expiry it set. */
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val journal = linkedMapOf<String, JsonObject>()
 
@@ -72,7 +74,7 @@ internal class NetworkOperationExecutor(
             return
         }
         if (closed() || nodeId() == null) { sendResult(id, result("skipped", "Node disconnected before execution")); return }
-        if (expiresAt <= System.currentTimeMillis() || expiresAt > System.currentTimeMillis() + 310_000) {
+        if (expiresAt <= now() || expiresAt > now() + 310_000) {
             sendResult(id, result("skipped", "Operation expired before execution")); return
         }
         pruneJournal()

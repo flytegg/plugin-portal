@@ -30,10 +30,11 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         { Thread(it, "PluginPortal-network-operation").apply { isDaemon = true } })
     private val closed = AtomicBoolean(false)
     private val store = NetworkStateStore(runtime.dataFolder)
+    private val clock = ServerClock({ runtime.logger.warning(it) })
     private val link = NetworkLink({ route, body -> request(route, body, authenticated = false) },
-        { delay, task -> scheduler.schedule(task, delay, TimeUnit.MILLISECONDS) })
+        { delay, task -> scheduler.schedule(task, delay, TimeUnit.MILLISECONDS) }, clock = clock::now)
     private val executor = NetworkOperationExecutor(runtime, store, { nodeId }, { closed.get() },
-        { inventory() }, { id, result -> sendResult(id, result) }, { publishInventory() })
+        { inventory() }, { id, result -> sendResult(id, result) }, { publishInventory() }, now = clock::now)
     @Volatile private var identity: JsonObject? = null
     @Volatile private var socket: PortalHttp.TextSocket? = null
     @Volatile var status: String = "Not linked"
@@ -188,7 +189,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
             429 -> "Network service rate or capacity limit reached"
             else -> "Network service request failed (${response.code}); try again later"
         })
-        return JsonParser.parseString(response.body).asJsonObject
+        return JsonParser.parseString(response.body).asJsonObject.also { if (route in timedRoutes) clock.observe(it) }
     }
 
     private fun connect() {
@@ -202,7 +203,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
             val url = session.get("websocketUrl").asString
             require(isSafeRelayUrl(url)) { "Unsafe relay URL" }
             val expiresAt = session.get("expiresAt").asLong
-            require(expiresAt > System.currentTimeMillis() && expiresAt <= System.currentTimeMillis() + 310_000)
+            require(expiresAt > clock.now() && expiresAt <= clock.now() + 310_000)
             socket?.close(1000, "Session renewed")
             socket = PortalHttp.openWebSocket(url, mapOf("Authorization" to "Bearer ${session.get("ticket").asString}"), object : PortalHttp.TextListener {
                 override fun onOpen(webSocket: PortalHttp.TextSocket) {
@@ -222,6 +223,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
                         when (message.get("type").asString) {
                             "ready" -> require(message.get("nodeId").asString == nodeId)
                             "operation" -> {
+                                clock.observe(message)
                                 val operation = message.getAsJsonObject("operation").deepCopy()
                                 val expectedNodeId = nodeId ?: return
                                 try { operations.execute { executor.execute(operation, expectedNodeId) } }
@@ -236,7 +238,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
                 override fun onClosed(webSocket: PortalHttp.TextSocket, code: Int, reason: String) = reconnect(current, "Connection closed; retrying")
                 override fun onFailure(webSocket: PortalHttp.TextSocket, error: Throwable) = reconnect(current, "Relay connection failed; retrying")
             }, transport)
-            scheduler.schedule({ if (current == generation.get()) connect() }, maxOf(1, expiresAt - System.currentTimeMillis() - 60_000), TimeUnit.MILLISECONDS)
+            scheduler.schedule({ if (current == generation.get()) connect() }, maxOf(1, expiresAt - clock.now() - 60_000), TimeUnit.MILLISECONDS)
             scheduler.schedule({ if (current == generation.get()) heartbeat(current) }, 30, TimeUnit.SECONDS)
         } catch (failure: Exception) {
             reconnect(current, if (failure is NetworkLink.RequestException) failure.message!! else "Could not connect to the network service; retrying")
@@ -276,6 +278,9 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         if (!operations.awaitTermination(15, TimeUnit.SECONDS)) operations.shutdownNow()
     }
     companion object {
+        /** Routes whose responses may carry `serverTime`. */
+        private val timedRoutes = setOf("link", "link/poll", "connect")
+
         fun jsonObject(vararg values: Pair<String, String>) = JsonObject().apply { values.forEach { (key, value) -> addProperty(key, value) } }
 
         /**
