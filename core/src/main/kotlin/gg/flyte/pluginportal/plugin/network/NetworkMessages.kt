@@ -87,14 +87,15 @@ internal class NetworkMessages {
 
     fun showServers(actor: PortalCommandActor, page: Int?, full: Boolean, commandPath: String) = work(actor) {
         if (!validPage(actor, page, full)) return@work
+        // Disconnected servers stay on the dashboard; here they are noise.
         val nodes = ServerTargets.targets.state().getAsJsonArray("nodes").map { it.asJsonObject }
+            .filter { it.get("revoked")?.asBoolean != true }
         if (nodes.isEmpty()) return@work actor.audience.sendInfo("No linked servers.")
         val rows = nodes.map { node -> "Network nodes" to {
             val id = node.get("id").asString
-            val revoked = node.get("revoked").asBoolean
             val online = node.get("online").asBoolean
-            val state = if (revoked) "Revoked" else if (online) "Online" else "Offline"
-            val color = if (revoked) RED else if (online) GREEN else GRAY
+            val state = if (online) "Online" else "Offline"
+            val color = if (online) GREEN else GRAY
             var row: Component = textPrimary(node.get("name").asString.take(28))
                 .append(textDark("  ${node.get("platform").asString}"))
                 .append(Component.text("  $state", color))
