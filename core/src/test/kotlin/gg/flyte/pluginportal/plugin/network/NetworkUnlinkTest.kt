@@ -16,7 +16,6 @@ import java.net.InetSocketAddress
 import java.util.Collections
 import java.util.logging.Logger
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -66,9 +65,11 @@ class NetworkUnlinkTest {
         properties.forEach { (key, value) -> if (value == null) System.clearProperty(key) else System.setProperty(key, value) }
     }
 
+    private var result: NetworkClient.Unlink? = null
+
     private fun leave(): NetworkClient = NetworkClient(runtime).also { client ->
         client.start()
-        client.leave()
+        result = client.leave()
         client.close()
     }
 
@@ -77,6 +78,7 @@ class NetworkUnlinkTest {
         assertTrue(requests.contains("POST /network/node/unlink" to "Bearer $credential"), requests.toString())
         assertNull(client.nodeId)
         assertNull(NetworkStateStore(runtime.dataFolder).readIdentity())
+        assertEquals(NetworkClient.Unlink.DISCONNECTED, result)
     }
 
     @Test fun `an API that cannot disconnect the node still unlinks locally and warns about the dashboard`() {
@@ -85,7 +87,6 @@ class NetworkUnlinkTest {
         assertNull(client.nodeId)
         assertNull(NetworkStateStore(runtime.dataFolder).readIdentity())
         assertEquals(1, requests.count { it.first == "POST /network/node/unlink" })
-        // The console gets a different message than after a clean disconnect.
-        assertNotEquals(NetworkClient(runtime).status, client.status)
+        assertEquals(NetworkClient.Unlink.LOCAL_ONLY, result)
     }
 }

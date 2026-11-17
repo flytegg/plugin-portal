@@ -51,7 +51,13 @@ internal class NetworkMessages {
 
     fun unlink(actor: PortalCommandActor) {
         if (!actor.isConsole) return actor.audience.sendFailure("Run /pp unlink in the console.")
-        work(actor) { client.leave(); actor.audience.sendSuccess(client.status) }
+        work(actor) {
+            when (client.leave()) {
+                NetworkClient.Unlink.NOT_LINKED -> actor.audience.sendInfo("This server is not linked.")
+                NetworkClient.Unlink.DISCONNECTED -> actor.audience.sendSuccess("Unlinked. The dashboard shows this server as disconnected.")
+                NetworkClient.Unlink.LOCAL_ONLY -> actor.audience.sendWarning("Unlinked here, but the dashboard could not be reached. Disconnect this server in the dashboard.")
+            }
+        }
     }
 
     fun showLinkStatus(actor: PortalCommandActor) {

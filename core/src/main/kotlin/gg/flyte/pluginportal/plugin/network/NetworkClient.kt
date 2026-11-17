@@ -128,19 +128,26 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         ?: if (platform == "velocity") "proxy" else "server"
 
     /** Tells the API this node left, best effort, then removes the local link. Blocks on HTTP. */
-    @Synchronized fun leave() {
+    @Synchronized fun leave(): Unlink {
         generation.incrementAndGet()
         Config.setRemoteWrites(false)
         link.cancel()
         // Offline, or an older API without this route: the local unlink still happens.
-        val disconnected = identity == null || runCatching { request("unlink", JsonObject()) }.isSuccess
+        val result = when {
+            identity == null -> Unlink.NOT_LINKED
+            runCatching { request("unlink", JsonObject()) }.isSuccess -> Unlink.DISCONNECTED
+            else -> Unlink.LOCAL_ONLY
+        }
         identity = null
         socket?.close(1000, "Local disconnect")
         socket = null
         store.deleteIdentity()
         lastError = null
-        status = if (disconnected) "Not linked" else "Not linked. The dashboard may still list this server until you disconnect it there."
+        status = "Not linked"
+        return result
     }
+
+    enum class Unlink { NOT_LINKED, DISCONNECTED, LOCAL_ONLY }
 
     fun state(): JsonObject {
         val id = nodeId
