@@ -120,7 +120,8 @@ class RecognizeAllSubCommand {
                     log("Found plugin ${ppl.platform} ${plugin.name} $version from ${file.name}")
                     LocalPluginCache.add(local)
                     recognizedPlugins.add(local)
-                    file.renameTo(File(file.parentFile, plugin.getFullDownloadedName(ppl.platform)))
+                    // Never replace another JAR that already has this name; the plugin is tracked by hash either way.
+                    File(file.parentFile, plugin.getFullDownloadedName(ppl.platform)).takeUnless(File::exists)?.let(file::renameTo)
                 }
 
             LocalPluginCache.save()

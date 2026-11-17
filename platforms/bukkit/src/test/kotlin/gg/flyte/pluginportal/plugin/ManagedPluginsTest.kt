@@ -98,6 +98,21 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `installing a different plugin with the same name never replaces the other plugin's JAR`() {
+        fun action(id: String) = com.google.gson.JsonObject().apply { addProperty("platform", "MODRINTH"); addProperty("id", id) }
+        catalog("Same", version("Same", "1.0"), id = "same-a")
+        catalog("Same", version("Same", "2.0"), id = "same-b")
+        assertTrue(gg.flyte.pluginportal.common.types.SocketActions().install.run(action("same-a")).success)
+        val first = jars("Same").keys.single()
+        val firstSha = sha256(first)
+
+        val refused = gg.flyte.pluginportal.common.types.SocketActions().install.run(action("same-b"))
+        assertFalse(refused.success, refused.message)
+        assertEquals(firstSha, sha256(first))
+        assertEquals(listOf("same-a"), records("Same").map { it.platformId })
+    }
+
+    @Test
     fun `updateAll skips blacklisted, UpdateAll Exclude and Plugin Portal itself`() {
         for (name in listOf("Wanted", "Blacklisted", "Configured")) {
             publish(name, "1.0")

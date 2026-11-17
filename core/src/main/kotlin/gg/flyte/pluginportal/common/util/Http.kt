@@ -69,6 +69,20 @@ fun Plugin.download(
     val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
     val jarFile = if (update) File(Constants.UPDATE_DIRECTORY, installedName ?: getFullDownloadedName(platform))
         else File(Constants.INSTALL_DIRECTORY, getFullDownloadedName(platform))
+    if (jarFile.exists()) {
+        val sha256 = HashType.SHA256.hash(jarFile)
+        val ownedHere = LocalPluginCache.any { owner ->
+            owner.sha256.equals(sha256, true) &&
+                (owner === replacing || (owner.platform == platform && owner.platformId == platformPlugin.platformId))
+        }
+        if (!ownedHere) {
+            audience.logFailure(
+                "${jarFile.name} already exists and belongs to another plugin. Rename or remove it, then try again.",
+                "Download blocked for $name ($platform ${platformPlugin.platformId}) because ${jarFile.name} belongs to another plugin."
+            )
+            return null
+        }
+    }
     val serverTypes = currentServerTypePreference()
     val minecraftVersion = currentMinecraftVersion()
     val version = version

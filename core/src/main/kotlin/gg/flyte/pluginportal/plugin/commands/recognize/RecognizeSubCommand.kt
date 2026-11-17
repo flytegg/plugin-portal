@@ -134,7 +134,9 @@ class RecognizeSubCommand {
 
             LocalPluginCache.save()
             // instantly rename file
-            pluginFile.renameTo(File(pluginFile.parentFile, recognizedPlugin.getFullDownloadedName(platformPlugin.platform)))
+            // Never replace another JAR that already has this name; the plugin is tracked by hash either way.
+            File(pluginFile.parentFile, recognizedPlugin.getFullDownloadedName(platformPlugin.platform))
+                .takeUnless(File::exists)?.let(pluginFile::renameTo)
 
             async {
                 // Load into the marketplace cache.
