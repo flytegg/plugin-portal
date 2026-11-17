@@ -90,8 +90,8 @@ private fun Plugin.downloadExclusive(
         }
         if (!ownedHere) {
             audience.logFailure(
-                "${jarFile.name} already exists and belongs to another plugin. Rename or remove it, then try again.",
-                "Download blocked for $name ($platform ${platformPlugin.platformId}) because ${jarFile.name} belongs to another plugin."
+                "${jarFile.name} is already there and isn't tracked. Rename or remove it first.",
+                "Download blocked for $name ($platform ${platformPlugin.platformId}) because ${jarFile.name} exists and is not tracked for this plugin."
             )
             return null
         }
