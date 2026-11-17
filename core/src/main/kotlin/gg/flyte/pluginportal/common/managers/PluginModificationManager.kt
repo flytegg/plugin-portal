@@ -15,8 +15,19 @@ import gg.flyte.pluginportal.common.util.ActionResponseString
 import gg.flyte.pluginportal.common.util.isPluginPortal
 import gg.flyte.pluginportal.common.util.isPluginPortalMarketplaceEntry
 import net.kyori.adventure.audience.Audience
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 object PluginModificationManager {
+    @PublishedApi internal val changes = ReentrantLock()
+
+    /**
+     * Runs one plugin change at a time. Local commands, the editor and network operations all install,
+     * update, uninstall and switch marketplaces through here. Reentrant, so nested changes are safe.
+     * Callers run on worker threads, never the server main thread.
+     */
+    inline fun <T> exclusive(change: () -> T): T = changes.withLock(change)
+
     @Deprecated("Use Plugin#download instead")
     fun install(audience: Audience, plugin: Plugin, platformFlag: MarketplacePlatform?): ActionResponse<LocalPlugin> {
         if (LocalPluginCache.hasPlugin(plugin)) {
@@ -45,7 +56,9 @@ object PluginModificationManager {
         }
     }
     /** On success, meta says whether a restart is needed: false when the server never loaded the plugin. */
-    fun uninstall(audience: Audience, localPlugin: LocalPlugin): ActionResponse<Boolean> {
+    fun uninstall(audience: Audience, localPlugin: LocalPlugin): ActionResponse<Boolean> = exclusive { uninstallExclusive(audience, localPlugin) }
+
+    private fun uninstallExclusive(audience: Audience, localPlugin: LocalPlugin): ActionResponse<Boolean> {
         val targetPlatform = localPlugin.platform
         val targetMessage = "${localPlugin.name} from $targetPlatform with ID ${localPlugin.platformId}"
 

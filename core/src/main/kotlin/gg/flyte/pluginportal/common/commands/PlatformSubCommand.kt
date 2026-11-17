@@ -11,6 +11,7 @@ import gg.flyte.pluginportal.common.commands.lamp.MarketplaceSuggestionProvider
 import gg.flyte.pluginportal.common.commands.lamp.NoSuggestionProvider
 import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.PluginModificationManager
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
 import gg.flyte.pluginportal.common.types.LocalPlugin
@@ -65,7 +66,10 @@ class PlatformSubCommand {
     }
 
     companion object {
-        fun switchPlatform(audience: Audience, localPlugin: LocalPlugin, targetPlatform: MarketplacePlatform) {
+        fun switchPlatform(audience: Audience, localPlugin: LocalPlugin, targetPlatform: MarketplacePlatform) =
+            PluginModificationManager.exclusive { switchPlatformExclusive(audience, localPlugin, targetPlatform) }
+
+        private fun switchPlatformExclusive(audience: Audience, localPlugin: LocalPlugin, targetPlatform: MarketplacePlatform) {
             if (!Config.isDownloadPlatformEnabled(targetPlatform)) {
                 audience.sendFailure("Downloading from ${targetPlatform.name} is disabled in config.yml")
                 return

@@ -255,5 +255,6 @@ class SocketAction<T>(
     val name: String, 
     private val execute: (T) -> PluginActionResponse
 ) {
-    fun run(data: T): PluginActionResponse = execute(data)
+    /** Remote and editor changes share the local commands' lock. */
+    fun run(data: T): PluginActionResponse = PluginModificationManager.exclusive { execute(data) }
 }

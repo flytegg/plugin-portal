@@ -163,6 +163,17 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         targetVersionOverride: Version? = null,
         preferredChannelOverride: String? = null,
         excludedFromUpdatesOverride: Boolean = excludedFromUpdates,
+    ): ActionResponse<LocalPlugin> = PluginModificationManager.exclusive {
+        installUpdateExclusive(initiator, ignoreOutdated, marketplacePlugin, targetVersionOverride, preferredChannelOverride, excludedFromUpdatesOverride)
+    }
+
+    private fun LocalPlugin.installUpdateExclusive(
+        initiator: Audience,
+        ignoreOutdated: Boolean,
+        marketplacePlugin: Plugin?,
+        targetVersionOverride: Version?,
+        preferredChannelOverride: String?,
+        excludedFromUpdatesOverride: Boolean,
     ): ActionResponse<LocalPlugin> {
         val target = "$name with ID $platformId on $platform"
         val marketplacePlugin: Plugin = marketplacePlugin

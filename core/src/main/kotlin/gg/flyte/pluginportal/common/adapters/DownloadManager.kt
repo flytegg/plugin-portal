@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.common.adapters
 
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.PluginModificationManager
 
 object DownloadManager {
     private val adapters = mutableListOf<DownloadAdapter>()
@@ -17,7 +18,9 @@ object DownloadManager {
         adapters.sortByDescending { it.getPriority() }
     }
     
-    fun download(request: DownloadRequest): DownloadResult {
+    fun download(request: DownloadRequest): DownloadResult = PluginModificationManager.exclusive { downloadExclusive(request) }
+
+    private fun downloadExclusive(request: DownloadRequest): DownloadResult {
         // Check if plugin is already installed (only for marketplace plugins)
         if (request.plugin != null) {
             val existingPlugin = LocalPluginCache.fromPlugin(request.plugin)

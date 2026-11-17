@@ -10,6 +10,7 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.managedFiles
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
+import gg.flyte.pluginportal.common.managers.PluginModificationManager
 import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
@@ -32,6 +33,18 @@ fun Plugin.download(
     preferredChannel: String? = null,
     excludedFromUpdates: Boolean = false,
     onFailure: (String) -> Unit = {},
+): LocalPlugin? = PluginModificationManager.exclusive {
+    downloadExclusive(update, marketplacePlatform, audience, version, preferredChannel, excludedFromUpdates, onFailure)
+}
+
+private fun Plugin.downloadExclusive(
+    update: Boolean,
+    marketplacePlatform: MarketplacePlatform?,
+    audience: Audience?,
+    version: Version?,
+    preferredChannel: String?,
+    excludedFromUpdates: Boolean,
+    onFailure: (String) -> Unit,
 ): LocalPlugin? {
     fun Audience?.logFailure(msg: String, consolemsg: String) {
         onFailure(msg)
