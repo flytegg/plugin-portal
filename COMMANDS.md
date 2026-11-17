@@ -435,7 +435,7 @@ The network skips offline nodes. It never queues work for a future connection or
 Network operations support catalog inventory, install, update, and uninstall.
 Manage Plugin Portal itself with the local upgrade command.
 Remote operations do not support arbitrary URLs, console commands, restarts, or configuration changes.
-Local feature switches and blacklists still apply.
+Local feature switches still apply. As locally, the blacklist only affects `updateAll`.
 
 Restart each affected server or proxy to apply JAR changes.
 Velocity applies staged replacements at graceful shutdown.
