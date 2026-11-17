@@ -62,13 +62,20 @@ internal object BackendMatch {
         return a.host.trim().equals(b.host.trim(), ignoreCase = true)
     }
 
-    /** Each backend with the one node whose reported listen address matches it; none or several gives null. */
-    fun match(backends: List<ProxyBackend>, nodes: List<JsonObject>): List<Pair<ProxyBackend, JsonObject?>> =
-        backends.map { backend ->
+    /**
+     * Each backend with its node when the pairing is one-to-one: the backend matches exactly one node
+     * and that node matches no other backend. Otherwise null.
+     */
+    fun match(backends: List<ProxyBackend>, nodes: List<JsonObject>): List<Pair<ProxyBackend, JsonObject?>> {
+        val candidates = backends.map { backend ->
             val address = parse(backend.address)
-            val matches = if (address == null) emptyList() else nodes.filter { node -> node.listen()?.let { matches(address, it) } == true }
-            backend to matches.singleOrNull()
+            if (address == null) emptyList() else nodes.filter { node -> node.listen()?.let { matches(address, it) } == true }
         }
+        val backendsPerNode = candidates.flatten().groupingBy { it }.eachCount()
+        return backends.zip(candidates) { backend, matches ->
+            backend to matches.singleOrNull()?.takeIf { backendsPerNode[it] == 1 }
+        }
+    }
 
     private fun JsonObject.listen(): ListenAddress? {
         val listen = getAsJsonObject("inventory")?.get("listen")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
