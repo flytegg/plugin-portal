@@ -118,7 +118,6 @@ class SocketActions {
             
         val localPlugin = LocalPluginCache.find { it.platformId == id && it.platform == marketplacePlatform }
             ?: return@SocketAction PluginActionResponse(false, "Plugin not installed")
-        if (localPlugin.excludedFromUpdates) return@SocketAction PluginActionResponse(false, "Plugin is excluded from updates")
         if (!Config.isDownloadPlatformEnabled(marketplacePlatform)) return@SocketAction PluginActionResponse(false, "Downloading from this marketplace is disabled")
         val remote = MarketplacePluginCache.getOrFetchPluginById(marketplacePlatform, id)
             ?: return@SocketAction PluginActionResponse(false, "Plugin not found")
@@ -150,7 +149,7 @@ class SocketActions {
         if (localPlugin.matchesVersion(selected)) return@SocketAction PluginActionResponse(true, "Plugin is already up to date")
             
         // Use the built-in update method from LocalPluginCache
-        val response = localPlugin.installUpdate(Audience.empty(), marketplacePlugin = remote, targetVersionOverride = selected, preferredChannelOverride = channel, excludedFromUpdatesOverride = versionNumber != null)
+        val response = localPlugin.installUpdate(Audience.empty(), marketplacePlugin = remote, targetVersionOverride = selected, preferredChannelOverride = channel, excludedFromUpdatesOverride = versionNumber != null || localPlugin.excludedFromUpdates)
         val errorMessage = if (!response.success && response is ActionResponseString) {
             PortalLogger.warn("Update failed for $platform $id: ${response.error ?: "unknown error"}")
             response.error ?: "Update failed"
