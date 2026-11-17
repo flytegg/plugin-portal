@@ -93,7 +93,7 @@ internal class NetworkOperationExecutor(
                     return
                 }
                 val response = runAction(kind, action)
-                if (response.success && response.message == "Plugin is already up to date") result("succeeded", response.message)
+                if (response.success && !response.needsRestart) result("succeeded", response.message)
                 // A successful change's message holds the notes the local command would show after it.
                 else if (response.success) result("staged", listOfNotNull("Files changed; restart this node to apply the change.", response.message).joinToString(" "))
                 else result("failed", response.message ?: "Operation failed")

@@ -145,8 +145,8 @@ class SocketActions {
         } else localPlugin.targetUpdateVersion(remote)
             ?: return@SocketAction localPlugin.whyNoCompatibleUpdate(remote)
                 ?.let { reason -> refusal(remote.name, platformPlugin, reason, types, minecraft, update = true) }
-            ?: PluginActionResponse(true, "Plugin is already up to date")
-        if (localPlugin.matchesVersion(selected)) return@SocketAction PluginActionResponse(true, "Plugin is already up to date")
+            ?: PluginActionResponse(true, "Plugin is already up to date", needsRestart = false)
+        if (localPlugin.matchesVersion(selected)) return@SocketAction PluginActionResponse(true, "Plugin is already up to date", needsRestart = false)
             
         // Use the built-in update method from LocalPluginCache
         val response = localPlugin.installUpdate(Audience.empty(), marketplacePlugin = remote, targetVersionOverride = selected, preferredChannelOverride = channel, excludedFromUpdatesOverride = versionNumber != null || localPlugin.excludedFromUpdates)

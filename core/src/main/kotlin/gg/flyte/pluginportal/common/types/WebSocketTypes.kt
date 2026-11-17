@@ -153,5 +153,7 @@ object ErrorCodes {
 // Action response for plugin operations
 data class PluginActionResponse(
     val success: Boolean,
-    val message: String? = null
+    val message: String? = null,
+    /** False when a success changed nothing the running server has loaded, so no restart is needed. */
+    val needsRestart: Boolean = true,
 )

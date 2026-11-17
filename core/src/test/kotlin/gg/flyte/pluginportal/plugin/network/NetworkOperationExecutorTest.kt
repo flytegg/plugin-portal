@@ -243,4 +243,13 @@ class NetworkOperationExecutorTest {
         assertTrue(id(0) !in kept && id(1) !in kept && id(2) in kept)
         assertTrue("10000000-0000-4000-8000-000000000001" in kept && "10000000-0000-4000-8000-000000000002" in kept)
     }
+
+    @Test
+    fun `a success that needs no restart is reported as succeeded, whatever its message says`() {
+        Config.setRemoteWrites(true)
+        val executor = executor(runAction = { _, _ -> PluginActionResponse(true, "Nothing to do", needsRestart = false) })
+        executor.execute(operation(action = install().apply { addProperty("kind", "update") }), self)
+        assertEquals(listOf("executing", "succeeded"), statuses())
+        assertEquals("Nothing to do", results.last().second.get("message").asString)
+    }
 }
