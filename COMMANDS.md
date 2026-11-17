@@ -369,7 +369,7 @@ If this proxy is not linked, tab completion shows `(link this proxy first: /ppv 
 | `/pp link [--name <name>]` | Prints a website link and a one-use code to approve this server. Requires the console. |
 | `/pp link` | On a linked server, shows the account, network, node ID, role, connection, last error, approval for plugin changes, and restart count. |
 | `/pp link cancel` | Stops the waiting link request. |
-| `/pp unlink` | Removes the local credential and clears approval for plugin changes. Requires the console. |
+| `/pp unlink` | Disconnects this server in the dashboard, then removes the local credential and clears approval for plugin changes. If the dashboard cannot be reached, it unlinks locally and says so. Requires the console. |
 | `/pp servers [--page <number>] [--full]` | Lists linked servers and proxies with their connection status. Marks servers with changes waiting for a restart as Restart needed. Run it on the proxy. |
 | `/pp refresh --servers lobby,proxy` | Refreshes inventories on explicit targets, or every server with `--servers all`. Run it on the proxy. |
 | `/pp history [operationId] [--page <number>] [--full]` | Shows operations and results for each target. Run it on the proxy. |
