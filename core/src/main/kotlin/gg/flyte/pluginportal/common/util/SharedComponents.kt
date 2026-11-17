@@ -40,9 +40,11 @@ object SharedComponents {
         .append(RESTART_TO_APPLY)
         .boxed()
 
-    /** `[SUCCESS]: Uninstalled LuckPerms (restart to apply)` */
-    fun successfullyUninstalledPlugin(pluginName: String) =
-        status(Status.SUCCESS, "Uninstalled ").append(textPrimary(pluginName)).append(RESTART_TO_APPLY).boxed()
+    /** `[SUCCESS]: Uninstalled LuckPerms (restart to apply)`; no tag when the server never loaded it. */
+    fun successfullyUninstalledPlugin(pluginName: String, restart: Boolean = true): Component {
+        val message = status(Status.SUCCESS, "Uninstalled ").append(textPrimary(pluginName))
+        return (if (restart) message.append(RESTART_TO_APPLY) else message).boxed()
+    }
 
     fun getUpdateBeforeAndAfterComponent(plugin: LocalPlugin, new: Plugin) = Component.text(
         "(",

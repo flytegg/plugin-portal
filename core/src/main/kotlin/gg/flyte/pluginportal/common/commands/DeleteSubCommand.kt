@@ -39,7 +39,7 @@ class DeleteSubCommand {
             ifSingle = { plugin: LocalPlugin ->
                 val response = PluginModificationManager.uninstall(audience, plugin)
                 if (response.success) {
-                    audience.sendMessage(SharedComponents.successfullyUninstalledPlugin(plugin.name))
+                    audience.sendMessage(SharedComponents.successfullyUninstalledPlugin(plugin.name, restart = response.meta != false))
                 } else {
                     response.alertFailure(audience)
                 }

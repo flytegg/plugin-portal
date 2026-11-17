@@ -41,10 +41,14 @@ class PluginInventory(private val runtime: PortalRuntime) {
     private val jars = mutableMapOf<File, CachedJar>()
     private val removals = mutableMapOf<Pair<String, String>, Removal>()
 
-    /** Capture descriptor names before deletion, since catalog titles can differ from runtime names. */
-    @Synchronized fun recordRemoval(plugin: LocalPlugin, files: List<File>) {
-        removals[plugin.platform.name to plugin.platformId] = Removal(plugin,
-            files.flatMap { readJar(it).names }.toSet() + plugin.name.lowercase())
+    /**
+     * Capture descriptor names before deletion, since catalog titles can differ from runtime names.
+     * Returns whether the running server loaded the plugin, so removing it needs a restart.
+     */
+    @Synchronized fun recordRemoval(plugin: LocalPlugin, files: List<File>): Boolean {
+        val removal = Removal(plugin, files.flatMap { readJar(it).names }.toSet() + plugin.name.lowercase())
+        removals[plugin.platform.name to plugin.platformId] = removal
+        return runtime.server.plugins.any { it.name.lowercase() in removal.names }
     }
 
     @Synchronized fun snapshot(

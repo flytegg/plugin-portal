@@ -44,7 +44,8 @@ object PluginModificationManager {
             ActionResponseString(false, result.error ?: "Installation failed")
         }
     }
-    fun uninstall(audience: Audience, localPlugin: LocalPlugin): ActionResponse<Nothing> {
+    /** On success, meta says whether a restart is needed: false when the server never loaded the plugin. */
+    fun uninstall(audience: Audience, localPlugin: LocalPlugin): ActionResponse<Boolean> {
         val targetPlatform = localPlugin.platform
         val targetMessage = "${localPlugin.name} from $targetPlatform with ID ${localPlugin.platformId}"
 
@@ -56,7 +57,7 @@ object PluginModificationManager {
             return ActionResponseString(false, failure.message ?: "Could not identify plugin JARs safely")
         }
 
-        PluginPortalBase.plugin.inventory.recordRemoval(localPlugin, files)
+        val loaded = PluginPortalBase.plugin.inventory.recordRemoval(localPlugin, files)
 
         if (files.isEmpty()) {
             LocalPluginCache.remove(localPlugin)
@@ -74,7 +75,7 @@ object PluginModificationManager {
 
         PortalLogger.log(audience, PortalLogger.Action.DELETE, targetMessage)
         DiscordWebhookNotifier.managedPluginUninstalled(localPlugin, localPlugin.marketplaceUrlOrNull())
-        return ActionResponseString(true, "Successfully deleted ${localPlugin.name}")
+        return ActionResponseString(true, "Successfully deleted ${localPlugin.name}", loaded)
     }
 
     private fun LocalPlugin.marketplaceUrlOrNull(): String? =

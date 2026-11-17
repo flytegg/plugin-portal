@@ -105,7 +105,7 @@ class SocketActions {
             PortalLogger.warn("Uninstall failed for $platform $id: ${response.error ?: "unknown error"}")
             response.error ?: "Uninstallation failed"
         } else null
-        PluginActionResponse(response.success, errorMessage)
+        PluginActionResponse(response.success, errorMessage, needsRestart = response.meta != false)
     }
 
     val update = SocketAction("update") { data: JsonObject ->

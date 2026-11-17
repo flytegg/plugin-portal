@@ -143,4 +143,14 @@ class PluginInventoryTest {
             assertTrue(snapshot.restartRequired)
         }
     }
+
+    @Test fun `removing a plugin the server never loaded needs no restart`() {
+        runtime().use { runtime ->
+            // The descriptor name, not the catalog title, is what the server loaded.
+            val installed = jar(File(runtime.installDirectory, "fixture.jar"))
+            assertFalse(runtime.inventory.recordRemoval(managed(installed), listOf(installed)))
+            load()
+            assertTrue(runtime.inventory.recordRemoval(managed(installed), listOf(installed)))
+        }
+    }
 }
