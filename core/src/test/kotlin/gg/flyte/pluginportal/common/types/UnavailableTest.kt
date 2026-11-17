@@ -165,7 +165,9 @@ class UnavailableTest {
         val beta = version("2.0", "2026-06-01T00:00:00Z", ServerType.PAPER, channel = "beta", mc = listOf("1.20.6"))
         val versions = listOf(beta)
 
-        assertEquals(Unavailable.VersionNotFound("9.9"), versions.whyUnavailable(null, paper, "1.21.11", "9.9"))
+        val missing = versions.whyUnavailable(null, paper, "1.21.11", "9.9")
+        assertEquals(Unavailable.VersionNotFound("9.9", listOf("2.0")), missing)
+        assertMentions(missing.describe("Example", paper, "1.21.11"), "9.9", "2.0")
         val reason = versions.whyUnavailable(null, paper, "1.21.11", "2.0")
         assertIs<Unavailable.OtherMinecraftVersions>(reason)
         val requested = InstallChoice(versionNumber = "2.0")

@@ -247,7 +247,8 @@ sealed class Unavailable {
     /** Builds exist for this server, but none lists this Minecraft version. */
     data class OtherMinecraftVersions(val version: Version, val minecraftVersions: List<String>) : Unavailable()
     data class EmptyChannel(val channel: String) : Unavailable()
-    data class VersionNotFound(val versionNumber: String) : Unavailable()
+    /** [suggestions]: the newest version numbers that fit this server, to name instead. */
+    data class VersionNotFound(val versionNumber: String, val suggestions: List<String> = emptyList()) : Unavailable()
     /** Nothing fits this server; [serverTypes] lists what the builds are for. */
     data class NoServerBuild(val serverTypes: List<ServerType>) : Unavailable()
 }
@@ -263,7 +264,8 @@ fun List<Version>.whyUnavailable(
     versionNumber: String? = null,
 ): Unavailable {
     val candidates = if (versionNumber == null) this else filter { it.versionNumber == versionNumber }
-    if (versionNumber != null && candidates.isEmpty()) return Unavailable.VersionNotFound(versionNumber)
+    if (versionNumber != null && candidates.isEmpty())
+        return Unavailable.VersionNotFound(versionNumber, versionSuggestions(serverTypes, minecraftVersion).take(3))
     if (channel != null && candidates.none { it.releaseChannel.equals(channel, ignoreCase = true) }) return Unavailable.EmptyChannel(channel)
     // Without a channel any build may install, so only an explicit channel narrows the alternatives.
     val selectable: (Version) -> Boolean = { version -> version.inChannel(channel) }

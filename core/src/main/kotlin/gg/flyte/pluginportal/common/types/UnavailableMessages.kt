@@ -86,7 +86,8 @@ fun Unavailable.describe(pluginName: String, runtimeTypes: List<ServerType>, min
         is Unavailable.OtherMinecraftVersions ->
             "No build of $pluginName is compatible with $target. Its $server builds support Minecraft ${minecraftVersions.summary()}."
         is Unavailable.EmptyChannel -> "$pluginName has no builds in the $channel channel."
-        is Unavailable.VersionNotFound -> "$pluginName has no version $versionNumber. Check the version list and try again."
+        is Unavailable.VersionNotFound -> "$pluginName has no version $versionNumber." +
+            (suggestions.takeIf { it.isNotEmpty() }?.let { " Newest for this server: ${it.joinToString(", ")}." } ?: "")
         is Unavailable.NoServerBuild ->
             if (serverTypes.isEmpty()) "$pluginName has no downloadable builds."
             else "$pluginName has no build for $server. Its builds are for ${serverTypes.labels()}."
