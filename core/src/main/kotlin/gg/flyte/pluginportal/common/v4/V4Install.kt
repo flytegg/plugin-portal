@@ -12,6 +12,8 @@ import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.HashType
 import gg.flyte.pluginportal.common.util.download
+import gg.flyte.pluginportal.common.util.getPluginYML
+import gg.flyte.pluginportal.common.util.isJarFile
 import java.io.File
 import java.net.URL
 
@@ -112,6 +114,10 @@ object V4Installer {
         // Every resolve and updates call excludes the marketplaces config.yml turns off, so the source is enabled.
         val replaced = replacing ?: LocalPluginCache.find(target::tracks)
         val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
+        // The update folder replaces a JAR by its file name; without the installed file there is nothing to replace.
+        if (replacing != null && installedName == null) {
+            return InstallOutcome.Failed("Could not find ${replacing.name}'s JAR in the plugins folder. Install it again with /pp install.")
+        }
         val fileName = installedName ?: "[PP] ${target.name.replace(UNSAFE_NAME, "")} ($platform).jar"
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
         if (jar.exists()) {
@@ -128,6 +134,18 @@ object V4Installer {
         val file = download(URL(plan.url), jar, null, expectedSha256 = plan.sha256, expectedSha512 = plan.sha512,
             unhashedHosts = UNHASHED_HOSTS, onFailure = { failure = it })
             ?: return InstallOutcome.Failed(failure ?: "Download failed")
+
+        // A copy Plugin Portal doesn't track (installed by hand) would load twice. Keep the existing one.
+        if (replacing == null) {
+            val identity = file.pluginIdentity()
+            val twin = identity?.let { id ->
+                Constants.INSTALL_DIRECTORY.listFiles().orEmpty().firstOrNull { it != file && it.isJarFile() && it.pluginIdentity() == id }
+            }
+            if (twin != null) {
+                file.delete()
+                return InstallOutcome.Failed("$identity is already installed as ${twin.name}. Run /pp recognize to let Plugin Portal manage it.")
+            }
+        }
 
         LocalPluginCache.removeIf { plugin ->
             plugin === replacing || target.tracks(plugin) || (plugin.platform == platform && plugin.platformId == platformId)
@@ -174,3 +192,6 @@ fun manualDownload(target: V4Target, pick: V4Pick, marketplace: String?): String
     return "${target.name} ${pick.version} has no direct download. Download it from ${url ?: "its marketplace page"}, " +
         "put it in the plugins folder, then run /${runCatching { PluginPortalBase.plugin.commandName }.getOrDefault("pp")} recognize."
 }
+
+/** The name a server loads this JAR as (plugin.yml name or Velocity id), or null when it has none. */
+private fun File.pluginIdentity(): String? = runCatching { getPluginYML()?.let { it["name"] ?: it["id"] } }.getOrNull()?.toString()

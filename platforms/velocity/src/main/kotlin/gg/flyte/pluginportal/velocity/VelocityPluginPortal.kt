@@ -33,7 +33,15 @@ class VelocityPluginPortal @Inject constructor(
 ) {
     @Subscribe
     fun initialize(event: ProxyInitializeEvent) {
-        PortalApplication.start(VelocityRuntime(proxy, dataDirectory.toFile()))
+        val runtime = VelocityRuntime(proxy, dataDirectory.toFile())
+        // Updates are normally applied on a clean shutdown. A crash or kill leaves them pending: apply them
+        // now so the files match what plugins.json records; they load on the next restart.
+        if (runtime.updateDirectory.listFiles { f -> f.extension == "jar" }.orEmpty().isNotEmpty()) {
+            val failures = StagedUpdates.apply(runtime.updateDirectory, runtime.installDirectory, File(runtime.dataFolder, "backups"))
+            failures.forEach { runtime.logger.warning(it) }
+            runtime.logger.warning("Applied updates left from the last run. Restart the proxy again to load them.")
+        }
+        PortalApplication.start(runtime)
         registerPpv(proxy.commandManager, this)
     }
 

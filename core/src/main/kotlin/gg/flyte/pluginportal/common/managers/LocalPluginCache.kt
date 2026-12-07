@@ -90,7 +90,13 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             save()
 
             PortalLogger.info(PortalLogger.Action.LOAD_PLUGINS, "Loaded ${plugins.size} plugins from local cache")
-        } catch (_: JsonSyntaxException) {
+        } catch (error: JsonSyntaxException) {
+            // Keep the unreadable file for recovery before anything saves over it.
+            val file = getPluginsFile()
+            val copy = File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis()}")
+            runCatching { file.copyTo(copy) }
+            PluginPortalBase.plugin.logger.severe("plugins.json could not be read (${error.message}). Kept a copy as ${copy.name}; run /pp recognizeAll to rebuild it.")
+            if (none(LocalPlugin::isPluginPortal)) add(ppLocalPlugin)
         }
     }
 
