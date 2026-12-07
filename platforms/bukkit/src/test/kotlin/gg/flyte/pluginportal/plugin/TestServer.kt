@@ -98,6 +98,7 @@ object TestServer {
         System.setProperty("pluginportal.apiUrl", api.url)
         fixtures.clear()
         api.validKey = ""
+        api.tamperDownloads = false
         SearchPlugins.clear()
         ServerTargets.targets = LiveTargetSource
         LocalPluginCache.removeIf { it.name != plugin.name }

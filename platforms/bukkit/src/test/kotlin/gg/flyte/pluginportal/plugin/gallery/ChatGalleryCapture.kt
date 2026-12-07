@@ -15,8 +15,10 @@ import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.types.VersionDependency
 import gg.flyte.pluginportal.common.types.InstallChoice
-import gg.flyte.pluginportal.common.types.Unavailable
-import gg.flyte.pluginportal.common.types.describe
+import gg.flyte.pluginportal.common.v4.V4ProjectRef
+import gg.flyte.pluginportal.common.v4.V4Resolve
+import gg.flyte.pluginportal.common.v4.V4Skip
+import gg.flyte.pluginportal.common.v4.refusal
 import gg.flyte.pluginportal.common.util.networkDependencyHint
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.types.enums.ServerType
@@ -257,9 +259,9 @@ class ChatGalleryCapture {
     private fun remoteResults() = JsonObject().apply {
         addProperty("id", REMOTE_RESULTS)
         add("action", JsonObject().apply { addProperty("kind", "install"); addProperty("id", "legacykits") })
-        val refused = Unavailable.OtherMinecraftVersions(version("3.2.0", "LegacyKits", minecraft = listOf("1.8.8")), listOf("1.8.8"))
-        val refusal = refused.describe("LegacyKits", currentServerTypePreference(), currentMinecraftVersion()) + " " +
-            InstallChoice(ignoreMinecraftVersion = true).networkHint("legacykits", MarketplacePlatform.MODRINTH)
+        val refused = V4Resolve(V4ProjectRef("prj_legacykits", "LegacyKits"), null, "no version fits this server",
+            listOf(V4Skip("ver_320", "3.2.0", "not listed for Minecraft ${currentMinecraftVersion()}", "--force")), null)
+        val refusal = refused.refusal() + " " + InstallChoice(ignoreMinecraftVersion = true).networkHint("legacykits", MarketplacePlatform.MODRINTH)
         val staged = "Files changed; restart this node to apply the change. " + networkDependencyHint("Multiverse-Portals", "Multiverse-Core",
             listOf(VersionDependency("3wmN97b8", "Multiverse-Core", "multiverse-core")), MarketplacePlatform.MODRINTH)
         add("results", JsonObject().apply {

@@ -1,7 +1,6 @@
 package gg.flyte.pluginportal.common
 
 import com.google.gson.reflect.TypeToken
-import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.types.Pagination
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.Version
@@ -12,6 +11,11 @@ import gg.flyte.pluginportal.common.util.download
 import gg.flyte.pluginportal.common.util.HttpInfo
 import gg.flyte.pluginportal.common.util.PortalHttp
 import gg.flyte.pluginportal.common.util.PortalHttp.postJson
+import gg.flyte.pluginportal.common.v4.V4Answer
+import gg.flyte.pluginportal.common.v4.V4Api
+import gg.flyte.pluginportal.common.v4.failureMessage
+import gg.flyte.pluginportal.common.v4.toPlugin
+import gg.flyte.pluginportal.common.v4.v4Name
 import java.io.File
 import java.net.URL
 import java.net.URI
@@ -30,9 +34,7 @@ private data class ORPCVersionChannel(val version: String, val channel: String)
 private data class ORPCLatestVersion(val version: String, val channel: String, val downloadUrl: String, val changelog: String?)
 private data class ORPCPluginsResponse(val plugins: Array<Plugin>, val pagination: Pagination)
 private data class ORPCPlugin(val _id: String, val name: String, val totalDownloads: Long?)
-data class EntryIdMap(val modrinth: List<String>, val hangar: List<String>, val spigotmc: List<String>, val polymart: List<String>)
 
-data class Hash(val sha256: String, val sha512: String)
 
 private const val MAX_PLATFORM_VERSION_PAGE_SIZE = 500
 private const val MAX_PLATFORM_VERSION_PAGES = 20
@@ -121,26 +123,22 @@ object API {
         PluginPortalBase.plugin.logger.warning("$action failed: API returned an unexpected response (${error.message ?: error::class.simpleName}).")
     }
 
+    /** `GET /v4/search`, drawn as 3.x plugins for the chat views. [platform] keeps projects listed there. */
     fun getPlugins(prefix: String? = null, limit: Int? = 50, platform: MarketplacePlatform? = null): Array<Plugin>? {
-        val params = buildMap {
-            prefix?.let { put("prefix", it) }
-            limit?.let { put("limit", it.toString()) }
-            platform?.let { put("platform", platform.toString().lowercase()) }
+        val query = prefix?.takeIf { it.isNotBlank() } ?: return emptyArray()
+        val page = when (val answer = V4Api.search(query.take(100), limit = limit ?: 50)) {
+            is V4Answer.Ok -> answer.value
+            else -> {
+                PluginPortalBase.plugin.logger.warning("Plugin search skipped: ${answer.failureMessage()}")
+                return null
+            }
         }
-
-        val response = orpcCall("/plugins", params)
-        if (!response.isSuccessful()) {
-            logRequestFailure("Plugin search", response)
-            return null
-        }
-
-        return runCatching {
-            GSON.fromJson(response.body, ORPCPluginsResponse::class.java).plugins // TODO: Currently ignoring pagination data
-        }.onFailure {
-            logParseFailure("Plugin search", it)
-        }.getOrNull()
+        return page.data.orEmpty().map { it.toPlugin() }
+            .filter { platform == null || it.platforms.has(platform) }
+            .toTypedArray()
     }
 
+    /** Plugin Portal's own listing, for its self-update until it moves to `/v4/self`. */
     fun getPluginById(id: String): Plugin? {
         val response = orpcCall("/plugins/$id")
 
@@ -296,34 +294,15 @@ object API {
 */
     // VERSION CHECK - ENDS
 
-    data class PluginRecognitionResponse(
-        val version: String?,
-        val matchedSha256: String?,
-        val matchedServerTypes: Array<ServerType>?,
-        val plugin: Plugin?
-    )
-    private val recognisePluginMapToken = object: TypeToken<Map<String, PluginRecognitionResponse?>>() {}
-
-    fun recognizePlugins(hashes: List<Hash>): Map<String, PluginRecognitionResponse?>? {
-        val response = orpcCall("/recognize", body = GSON.toJson(hashes.toTypedArray()))
-
-        if (!response.isSuccessful()) {
-            logRequestFailure("Plugin recognition", response)
-            return null
+    /** `GET /v4/projects/{marketplace:id}`; null when the catalog has no such listing or is unreachable. */
+    fun getPluginByPlatformId(platformId: PlatformId): Plugin? =
+        when (val answer = V4Api.project("${platformId.platform.v4Name}:${platformId.platformId}")) {
+            is V4Answer.Ok -> answer.value.toPlugin()
+            is V4Answer.Problem -> null
+            is V4Answer.Failed -> null.also { PluginPortalBase.plugin.logger.warning("Plugin lookup skipped: ${answer.failureMessage()}") }
         }
 
-        return runCatching {
-            GSON.fromJson(response.body, recognisePluginMapToken)
-        }.onFailure {
-            logParseFailure("Plugin recognition", it)
-        }.getOrNull()
-    }
-
-    fun fetchLocalPluginRemotes(): Map<String, Plugin?>? = getAllPluginsByEntryId(LocalPluginCache.getEntryIdMap())
-
-    fun getPluginByPlatformId(platformId: PlatformId): Plugin? {
-        return getAllPluginsByPlatformIds(listOf(platformId))?.get(platformId.platform)?.get(platformId.platformId)
-    }
+    /** Plugin Portal's own version list, for its self-update until it moves to `/v4/self`. */
 
     fun getPluginVersions(platformId: PlatformId, limit: Int = MAX_PLATFORM_VERSION_PAGE_SIZE): Array<Version>? {
         val pageSize = limit.coerceIn(1, MAX_PLATFORM_VERSION_PAGE_SIZE)
@@ -349,48 +328,21 @@ object API {
         }
     }
 
+    /** One project lookup per listing; null when the catalog is unreachable. */
     fun getAllPluginsByPlatformIds(platformIds: List<PlatformId>): Map<MarketplacePlatform, Map<String, Plugin?>>? {
-        val response = orpcCall("/plugins/platformids", body = GSON.toJson(platformIds.toTypedArray()))
-
-        if (!response.isSuccessful()) {
-            logRequestFailure("Platform plugin lookup", response)
-            return null
-        }
-
-        val plugins = runCatching {
-            GSON.fromJson(response.body, Array<Plugin>::class.java)
-        }.onFailure {
-            logParseFailure("Platform plugin lookup", it)
-        }.getOrNull()
-
-        if (plugins == null) return null
-
         val map = mutableMapOf<MarketplacePlatform, MutableMap<String, Plugin?>>()
-        platformIds.forEach { (id, platform) ->
-            map.getOrPut(platform, ::mutableMapOf)[id] = plugins.find { it.platform(platform)?.platformId == id }
+        for (id in platformIds.distinct()) {
+            val plugin = when (val answer = V4Api.project("${id.platform.v4Name}:${id.platformId}")) {
+                is V4Answer.Ok -> answer.value.toPlugin()
+                is V4Answer.Problem -> null
+                is V4Answer.Failed -> {
+                    PluginPortalBase.plugin.logger.warning("Platform plugin lookup skipped: ${answer.failureMessage()}")
+                    return null
+                }
+            }
+            map.getOrPut(id.platform, ::mutableMapOf)[id.platformId] = plugin
         }
         return map
-    }
-
-
-    private val entryPluginMapToken = object: TypeToken<Map<String, Plugin?>>() {}
-
-    /**
-     * @return Returns a map of the entry ID used for the lookup, to the plugin it returned
-     */
-    fun getAllPluginsByEntryId(entries: EntryIdMap): Map<String, Plugin?>? {
-        val response = orpcCall("plugins/ids", body = GSON.toJson(entries), params = mapOf("bukkitOnly" to "true"))
-
-        if (!response.isSuccessful()) {
-            logRequestFailure("Installed plugin lookup", response)
-            return null
-        }
-
-        return runCatching {
-            GSON.fromJson(response.body, entryPluginMapToken)
-        }.onFailure {
-            logParseFailure("Installed plugin lookup", it)
-        }.getOrNull()
     }
 
     fun createEditorRoom(): EditorRoomResponse? {

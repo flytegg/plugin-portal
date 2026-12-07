@@ -2,7 +2,6 @@ package gg.flyte.pluginportal.plugin
 
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PlatformId
-import gg.flyte.pluginportal.common.PlatformVersions
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.sendPagedRows
 import gg.flyte.pluginportal.common.chat.sendPluginListMessage
@@ -290,7 +289,7 @@ class PluginPortalTest {
         // An uncached search answers at once and searches in the background.
         assertEquals(listOf("(Searching...)"), complete("pp install Xqv"))
         TestServer.awaitWorkers()
-        assertTrue(TestServer.api.requests.contains("/plugins"), TestServer.api.requests.toString())
+        assertTrue(TestServer.api.requests.contains("/v4/search"), TestServer.api.requests.toString())
     }
 
     @Test
@@ -305,31 +304,14 @@ class PluginPortalTest {
     }
 
     @Test
-    fun `--version offers the plugin's versions from cached lists, newest first and those that fit first`() {
-        val proxy = listOf(ServerType.VELOCITY)
-        TestServer.catalog("Versioned",
-            TestServer.version("Versioned", "3.0", minecraft = listOf("1.8.8"), released = 5),
-            TestServer.version("Versioned", "2.2-beta", channel = "beta", released = 4),
-            TestServer.version("Versioned", "2.1", released = 3),
-            TestServer.version("Versioned", "2.0", released = 2),
-            TestServer.version("Versioned", "1.0-proxy", types = proxy, released = 1),
-        )
-        // Completion never waits: the first calls start the search and the version list in the background.
-        complete("pp install Versioned --version "); TestServer.awaitWorkers()
-        assertEquals(listOf("(Loading versions...)"), complete("pp install Versioned --version "))
-        TestServer.awaitWorkers()
-        val loads = TestServer.api.requests.count { it.startsWith("/versions/") }
-        assertEquals(1, loads, TestServer.api.requests.toString())
-
-        assertEquals(listOf("2.2-beta", "2.1", "2.0", "3.0", "1.0-proxy"), complete("pp install Versioned --version "))
-        assertEquals(listOf("2.1", "2.0", "3.0", "1.0-proxy"), complete("pp install Versioned --channel release --version "))
-        assertEquals(listOf("2.2-beta", "2.1", "2.0"), complete("pp install Versioned -F modrinth --version 2."))
-
-        // update completes the installed plugin, by name or by ID.
+    fun `--version is typed, not listed, and completing it asks the API nothing`() {
+        TestServer.catalog("Versioned", TestServer.version("Versioned", "2.1"))
         LocalPluginCache.add(LocalPlugin("e-versioned", "versioned", "Versioned", "2.0", MarketplacePlatform.MODRINTH, "", "", 0))
-        assertEquals(listOf("2.2-beta", "2.1", "2.0", "3.0", "1.0-proxy"), complete("pp update Versioned --version "))
-        assertEquals(listOf("3.0"), complete("pp update versioned --byId --version 3"))
-        assertEquals(loads, TestServer.api.requests.count { it.startsWith("/versions/") }, "completion reads the cached list")
+        TestServer.api.requests.clear()
+        assertEquals(listOf("(Type a version)"), complete("pp install Versioned --version "))
+        assertEquals(listOf("(Type a version)"), complete("pp update Versioned --version "))
+        TestServer.awaitWorkers()
+        assertFalse(TestServer.api.requests.any { it.startsWith("/versions/") || it == "/v4/resolve" }, TestServer.api.requests.toString())
     }
 
     @Test
@@ -401,24 +383,13 @@ class PluginPortalTest {
     }
 
     @Test
-    fun `--from and --channel offer only what the named plugin has for this server`() {
-        val serverType = gg.flyte.pluginportal.common.util.currentServerTypePreference().first()
-        val minecraft = listOfNotNull(gg.flyte.pluginportal.common.util.currentMinecraftVersion())
-        fun version(number: String, channel: String?, type: ServerType = serverType) =
-            Version(number, Date(0), channel, null, null, minecraft, arrayOf(type), null)
+    fun `--from offers only the named plugin's marketplaces, --channel the channels the API takes`() {
         fun modrinth(id: String) = ModrinthPlatformEntry("m-$id", MarketplacePlatform.MODRINTH, id, "fixture", null, null, 0, null, emptyList(), 0, Date(0))
         fun hangar(id: String) = HangarPlatformEntry("h-$id", MarketplacePlatform.HANGAR, id, "fixture", null, null, 0, null, emptyList(), 0)
         fun spigot(id: String) = SpigotMCPlatformEntry("s-$id", MarketplacePlatform.SPIGOTMC, id, "fixture", null, null, 0, null, emptyList(), SpigotMCRating(0, 0.0))
         val essentials = Plugin("ess", "EssentialsX", 0, Platforms(modrinth("essx"), null, hangar("EssentialsX"), null), Date(0), Date(0))
         val chat = Plugin("chat", "EssentialsX Chat", 0, Platforms(null, spigot("1234"), null, null), Date(0), Date(0))
         gg.flyte.pluginportal.common.SearchPlugins.search("Ess") { arrayOf(essentials, chat) }
-        // Modrinth: release and beta fit this server; the alpha is a Velocity build. Hangar: only an alpha fits.
-        PlatformVersions.load(PlatformId("essx", MarketplacePlatform.MODRINTH)) {
-            listOf(version("2.1", "release"), version("2.2-beta", "BETA"), version("2.3-alpha", "alpha", ServerType.VELOCITY))
-        }
-        PlatformVersions.load(PlatformId("EssentialsX", MarketplacePlatform.HANGAR)) {
-            listOf(version("3.0-alpha", "Alpha"), version("2.9", "release", ServerType.VELOCITY))
-        }
         fun check(input: String, expected: List<String>) = assertEquals(expected, complete(input), input)
 
         check("pp install EssentialsX --from ", listOf("modrinth", "hangar"))
@@ -426,12 +397,9 @@ class PluginPortalTest {
         check("pp install \"EssentialsX Chat\" --from ", listOf("spigotmc"))
         check("pp install Essentials --from ", listOf("modrinth", "hangar", "spigotmc"))
         check("pp view EssentialsX --from h", listOf("hangar"))
-        check("pp install EssentialsX --channel ", listOf("release", "beta"))
-        check("pp install EssentialsX --from modrinth --channel ", listOf("release", "beta"))
-        check("pp install EssentialsX --from hangar --channel ", listOf("alpha"))
+        // Which builds a channel has for this server is the API's answer when the command runs.
+        check("pp install EssentialsX --channel ", listOf("release", "beta", "alpha"))
         check("pp install EssentialsX --channel B", listOf("beta"))
-        check("pp install EssentialsX HANGAR --channel ", listOf("alpha"))
-        check("pp install EssentialsX -F hangar --channel ", listOf("alpha"))
         check("pp install Zzunknown --channel ", listOf("release", "beta", "alpha"))
 
         val afterName = complete("pp install EssentialsX ")

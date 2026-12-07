@@ -1,6 +1,5 @@
 package gg.flyte.pluginportal.common.commands
 
-import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
@@ -13,16 +12,10 @@ import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.PluginModificationManager
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
-import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
 import gg.flyte.pluginportal.common.types.LocalPlugin
-import gg.flyte.pluginportal.common.types.VersionSelection
-import gg.flyte.pluginportal.common.types.describe
-import gg.flyte.pluginportal.common.types.selectNewestCompatibleVersion
+import gg.flyte.pluginportal.common.types.switchMarketplace
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.async
-import gg.flyte.pluginportal.common.util.currentMinecraftVersion
-import gg.flyte.pluginportal.common.util.currentServerTypePreference
-import gg.flyte.pluginportal.common.util.download
 import net.kyori.adventure.audience.Audience
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.Flag
@@ -80,38 +73,9 @@ class PlatformSubCommand {
                 return
             }
 
-            val marketplacePlugin = MarketplacePluginCache.getOrFetchPluginById(localPlugin.platform, localPlugin.platformId)
-                ?: return audience.sendFailure("Could not find ${localPlugin.name} in the marketplace.")
-
-            val platformPlugin = marketplacePlugin.platform(targetPlatform)
-                ?: return audience.sendFailure("${marketplacePlugin.name} is not available on ${targetPlatform.displayName}.")
-
-            val serverTypes = currentServerTypePreference()
-            val minecraftVersion = currentMinecraftVersion()
-            val targetVersion = when (val selection = platformPlugin.selectNewestCompatibleVersion(localPlugin.preferredChannel, serverTypes, minecraftVersion) {
-                API.getPluginVersions(platformPlugin.platformWithId)?.toList()
-            }) {
-                is VersionSelection.Found -> selection.version
-                is VersionSelection.Refused -> return audience.sendFailure(
-                    "${selection.reason.describe(marketplacePlugin.name, serverTypes, minecraftVersion)} ${localPlugin.name} stays on ${localPlugin.platform.displayName}."
-                )
-            }
-
             audience.sendInfo("Switching ${localPlugin.name} from ${localPlugin.platform.displayName} to ${targetPlatform.displayName}...")
+            switchMarketplace(localPlugin, targetPlatform)?.let { return audience.sendFailure(it) }
 
-            val newPlugin = marketplacePlugin.download(
-                update = true,
-                marketplacePlatform = targetPlatform,
-                audience = audience,
-                version = targetVersion,
-                preferredChannel = localPlugin.preferredChannel,
-                excludedFromUpdates = localPlugin.excludedFromUpdates,
-            ) ?: return audience.sendFailure("Failed to switch ${localPlugin.name} to ${targetPlatform.displayName}.")
-
-            LocalPluginCache.remove(localPlugin)
-            LocalPluginCache.save()
-
-            DiscordWebhookNotifier.managedPluginPlatformSwitched(localPlugin, newPlugin, platformPlugin.webpageURL)
             audience.sendSuccess("${localPlugin.name} now tracks ${targetPlatform.displayName}. Restart your server for the downloaded jar to take effect.")
         }
     }

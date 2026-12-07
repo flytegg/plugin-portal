@@ -8,7 +8,8 @@ data class PolymartFileData(
     val title: String,
     val version: String,
 ) {
-    fun getNewLocalPlugin(entryId: String, sha256: String, sha512: String): LocalPlugin {
-        return LocalPlugin(entryId, id, title, version, MarketplacePlatform.POLYMART, sha256, sha512, System.currentTimeMillis())
+    /** [projectId] is the v4 project the catalog lists this Polymart product under. */
+    fun getNewLocalPlugin(projectId: String, sha256: String, sha512: String): LocalPlugin {
+        return LocalPlugin(projectId, id, title, version, MarketplacePlatform.POLYMART, sha256, sha512, System.currentTimeMillis(), projectId = projectId)
     }
 }

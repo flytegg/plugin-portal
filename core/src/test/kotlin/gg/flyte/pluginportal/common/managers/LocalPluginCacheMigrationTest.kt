@@ -1,49 +1,69 @@
 package gg.flyte.pluginportal.common.managers
 
-import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform.HANGAR
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform.MODRINTH
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform.SPIGOTMC
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class LocalPluginCacheMigrationTest {
     @Test
-    fun `legacy cache entries survive startup and gain stable entry ids`() {
-        val legacyCache = """
+    fun `plugins json written by 3_x loads and each entry is found again by marketplace ref`() {
+        // Field for field what 3.8.x saved, including an entry from before entry IDs existed.
+        val written = """
             [
               {
-                "platformId": "3wmN97b8",
-                "name": "Multiverse-Core",
-                "version": "5.6.2",
-                "platform": "MODRINTH",
-                "sha256": "multiverse-sha256",
-                "sha512": "multiverse-sha512",
-                "installedAt": 1779562612528
+                "entryId": "68813756d1528bfc8a6782f6",
+                "platformId": "28140",
+                "name": "LuckPerms",
+                "version": "5.4.100",
+                "platform": "SPIGOTMC",
+                "sha256": "a1",
+                "sha512": "b1",
+                "installedAt": 1779562612528,
+                "preferredChannel": "release",
+                "excludedFromUpdates": true
               },
               {
                 "platformId": "ViaVersion",
                 "name": "ViaVersion",
                 "version": "5.9.2-SNAPSHOT+996",
                 "platform": "HANGAR",
-                "sha256": "viaversion-sha256",
-                "sha512": "viaversion-sha512",
+                "sha256": "a2",
+                "sha512": "b2",
                 "installedAt": 1779563017721
               }
             ]
         """.trimIndent()
 
-        val result = migrateLocalPluginCache(legacyCache) { identities ->
-            assertEquals(listOf(PlatformId("3wmN97b8", MODRINTH), PlatformId("ViaVersion", HANGAR)), identities)
-            mapOf(PlatformId("3wmN97b8", MODRINTH) to "resolved-multiverse-entry")
-        }
+        val (luckPerms, viaVersion) = readLocalPluginCache(written)
 
-        assertEquals(2, result.migratedCount)
-        assertEquals(1, result.unresolvedCount)
-        assertEquals("resolved-multiverse-entry", result.plugins[0].entryId)
-        assertEquals("legacy:hangar:ViaVersion", result.plugins[1].entryId)
-        assertEquals(2, result.plugins.toMutableSet().size)
-        assertTrue(result.plugins[0].hasResolvedEntryId())
-        assertTrue(!result.plugins[1].hasResolvedEntryId())
+        assertEquals("spigot:28140", luckPerms.ref)
+        assertEquals("68813756d1528bfc8a6782f6", luckPerms.entryId)
+        assertEquals("release", luckPerms.preferredChannel)
+        assertEquals(true, luckPerms.excludedFromUpdates)
+        assertNull(luckPerms.projectId)
+        assertEquals(SPIGOTMC, luckPerms.platform)
+
+        assertEquals("hangar:ViaVersion", viaVersion.ref)
+        assertEquals("legacy:hangar:ViaVersion", viaVersion.entryId)
+        assertEquals(HANGAR, viaVersion.platform)
+        assertFalse(viaVersion.excludedFromUpdates)
+    }
+
+    @Test
+    fun `4_0 entries keep their v4 ids and are found by project id`() {
+        val written = """
+            [{"entryId":"prj_DzpiPpG2St7w","platformId":"Vebnzrzj","name":"LuckPerms","version":"5.5.71","platform":"MODRINTH",
+              "sha256":"a","sha512":"b","installedAt":1,"projectId":"prj_DzpiPpG2St7w","versionId":"ver_AxaSzfD7F0ah"}]
+        """.trimIndent()
+
+        val plugin = readLocalPluginCache(written).single()
+
+        assertEquals("prj_DzpiPpG2St7w", plugin.ref)
+        assertEquals("ver_AxaSzfD7F0ah", plugin.versionId)
+        assertEquals(MODRINTH, plugin.platform)
     }
 }

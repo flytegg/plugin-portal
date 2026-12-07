@@ -1,0 +1,120 @@
+package gg.flyte.pluginportal.common.v4
+
+import gg.flyte.pluginportal.common.types.LocalPlugin
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The plugin acts on the API's answer as given: its file, its hashes, its reasons and its sameMajor flag. */
+class V4AnswersTest {
+    private val sha256 = "49cecb66fa1fd22a133039a490e9c1e5095a238e7cd66eb9d2a16fe6c897550d"
+    private val sha512 = "ab".repeat(64)
+
+    private fun source(marketplace: String, url: String?, sha256: String? = null, sha512: String? = null, status: String = "downloadable") =
+        V4Source(marketplace, "ver_$marketplace", status, url?.let { V4File(it, "f.jar", null, null, sha256, sha512) })
+
+    private fun pick(download: V4Source?, vararg sources: V4Source = listOfNotNull(download).toTypedArray(), channel: String = "stable") =
+        V4Pick("ver_head", "5.5.71", channel, null, "listed", sources.toList(), download)
+
+    @Test
+    fun `the download is the answer's source, checked against its strongest hash`() {
+        // Modrinth is listed first, but the API chose the Spiget file because it has a hash.
+        val spigot = source("spigot", "https://api.spiget.org/v2/resources/28140/versions/648014/download", sha256 = sha256)
+        val plan = planDownload(pick(spigot, source("modrinth", "https://cdn.modrinth.com/a.jar"), spigot))
+        assertEquals(DownloadPlan.Fetch(spigot.file!!.url!!, null, sha256, "spigot"), plan)
+
+        val both = planDownload(pick(source("hangar", "https://hangarcdn.papermc.io/a.jar", sha256 = sha256, sha512 = sha512)))
+        assertEquals(DownloadPlan.Fetch("https://hangarcdn.papermc.io/a.jar", sha512, sha256, "hangar"), both)
+    }
+
+    @Test
+    fun `a file without any hash downloads only over HTTPS from a marketplace host`() {
+        for (url in listOf("https://cdn.modrinth.com/data/x/a.jar", "https://github.com/o/r/releases/download/v1/a.jar", "https://api.spiget.org/v2/resources/1/download")) {
+            assertIs<DownloadPlan.Fetch>(planDownload(pick(source("modrinth", url))), url)
+        }
+        for (url in listOf("https://example.com/a.jar", "http://cdn.modrinth.com/a.jar", "https://cdn.modrinth.com.evil.test/a.jar")) {
+            assertIs<DownloadPlan.Refused>(planDownload(pick(source("modrinth", url))), url)
+        }
+    }
+
+    @Test
+    fun `a malformed hash is refused rather than skipped`() {
+        val plan = planDownload(pick(source("modrinth", "https://cdn.modrinth.com/a.jar", sha256 = "abc")))
+        assertIs<DownloadPlan.Refused>(plan)
+    }
+
+    @Test
+    fun `no download means a manual download from the listing the API named`() {
+        assertEquals(DownloadPlan.Manual("polymart"), planDownload(pick(null, source("polymart", null, status = "premium"))))
+        // A source can be listed yet not downloadable; the plugin never downloads it anyway.
+        assertEquals(DownloadPlan.Manual("spigot"), planDownload(pick(source("spigot", "https://api.spiget.org/x", sha256 = sha256, status = "external"))))
+    }
+
+    @Test
+    fun `updateAll installs only same-major updates and reports the rest`() {
+        val update = pick(null)
+        fun answer(update: V4Pick?, sameMajor: Boolean, renumbered: Boolean = false, reason: String = "newest stable build for paper", project: V4ProjectRef? = V4ProjectRef("prj_1", "LuckPerms")) =
+            V4PluginUpdate(project, "5.4.100", update, sameMajor, renumbered, reason)
+
+        assertEquals(UpdateAllStep.Install(update), updateAllStep(answer(update, sameMajor = true)))
+        assertEquals(UpdateAllStep.Report(update, "a new major version"), updateAllStep(answer(update, sameMajor = false)))
+        assertEquals(UpdateAllStep.Report(update, "the author restarted version numbers"), updateAllStep(answer(update, sameMajor = false, renumbered = true)))
+        assertEquals(UpdateAllStep.Current, updateAllStep(answer(null, sameMajor = false, reason = "up to date")))
+        assertEquals(UpdateAllStep.Skip("held in config"), updateAllStep(answer(null, sameMajor = false, reason = "held in config")))
+        assertEquals(UpdateAllStep.Skip("not recognised"), updateAllStep(answer(null, sameMajor = false, reason = "not recognised", project = null)))
+    }
+
+    @Test
+    fun `a refusal shows the API's reason and skipped versions, and offers only overrides the plugin has a flag for`() {
+        val answer = V4Resolve(V4ProjectRef("prj_1", "Legacy"), null, "no version fits this server", listOf(
+            V4Skip("ver_3", "3.0", "flagged by the author", "--allow-flagged"),
+            V4Skip("ver_2", "2.0", "not listed for Minecraft 1.21.4", "--force"),
+            V4Skip("ver_1", "1.0", "built for folia, not paper", null),
+        ), null)
+
+        assertEquals(
+            "No version of Legacy fits this server: no version fits this server. 3.0: flagged by the author. 2.0: not listed for Minecraft 1.21.4. 1.0: built for folia, not paper.",
+            answer.refusal(),
+        )
+        assertTrue(answer.refusal(stays = "1.0").startsWith("Legacy 1.0 stays: no version fits this server."))
+        assertEquals("--ignoreMinecraftVersion", answer.offeredOverride()?.second)
+        assertEquals("2.0", answer.offeredOverride()?.first?.version)
+        assertTrue(answer.offeredChoice()!!.ignoreMinecraftVersion)
+
+        assertEquals("beta", V4Resolve(answer.project, null, "up to date", listOf(V4Skip("v", "2.0-beta", "beta", "--channel beta")), null).offeredChoice()?.channel)
+        assertNull(V4Resolve(answer.project, null, "up to date", listOf(V4Skip("v", "3.0", "flagged", "--allow-flagged")), null).offeredChoice())
+    }
+
+    @Test
+    fun `an exact version is already installed only when the answer's file is the installed file`() {
+        val local = LocalPlugin("prj_1", "28140", "LuckPerms", "5.5.71", MarketplacePlatform.SPIGOTMC, sha256, sha512, 0, versionId = "ver_spigot")
+        assertTrue(PluginChanges.isInstalledFile(local, pick(source("spigot", "https://api.spiget.org/x", sha256 = sha256.uppercase()))))
+        assertFalse(PluginChanges.isInstalledFile(local, pick(source("spigot", "https://api.spiget.org/x", sha256 = "0".repeat(64)))))
+        // No hash in the answer: the catalog version decides, never the version string.
+        assertTrue(PluginChanges.isInstalledFile(local, pick(source("spigot", "https://api.spiget.org/x"))))
+        assertFalse(PluginChanges.isInstalledFile(local.copy(versionId = null), pick(source("spigot", "https://api.spiget.org/x"))))
+    }
+
+    @Test
+    fun `projects become chat entries per marketplace, with the project as their entry`() {
+        val project = V4Project("prj_DzpiPpG2St7w", "LuckPerms", "Permissions", "lucko", null, 11990208, listOf("bukkit"), listOf(
+            V4Listing("spigot", "28140", "LuckPerms", "Luck", "https://www.spigotmc.org/resources/28140", 9075203, "downloadable"),
+            V4Listing("modrinth", "Vebnzrzj", "LuckPerms", "lucko", null, 3214416, "downloadable"),
+            V4Listing("github", "LuckPerms/LuckPerms", "LuckPerms", "lucko", null, 0, "downloadable"),
+        )).toPlugin()
+
+        assertEquals("prj_DzpiPpG2St7w", project.id)
+        assertEquals("28140", project.platform(MarketplacePlatform.SPIGOTMC)?.platformId)
+        assertEquals("Luck", project.platform(MarketplacePlatform.SPIGOTMC)?.author)
+        assertEquals("Vebnzrzj", project.platform(MarketplacePlatform.MODRINTH)?.platformId)
+        assertEquals(listOf(MarketplacePlatform.MODRINTH, MarketplacePlatform.SPIGOTMC), project.platforms.available)
+
+        val summary = V4ProjectSummary("prj_1", "Essentials", null, "md", null, 5, null, listOf("hangar:EssentialsX", "broken")).toPlugin()
+        assertEquals("EssentialsX", summary.platform(MarketplacePlatform.HANGAR)?.platformId)
+        assertEquals(listOf(MarketplacePlatform.HANGAR), summary.platforms.available)
+    }
+}

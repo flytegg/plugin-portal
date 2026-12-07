@@ -6,15 +6,17 @@ import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.sendFailure
 import gg.flyte.pluginportal.common.commands.lamp.Features
-import gg.flyte.pluginportal.common.logging.PortalLogger
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
-import gg.flyte.pluginportal.common.types.newestCompatibleVersionWithFallback
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.*
 import net.kyori.adventure.audience.Audience
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
-import java.io.File
+import gg.flyte.pluginportal.common.v4.V4Answer
+import gg.flyte.pluginportal.common.v4.V4Api
+import gg.flyte.pluginportal.common.v4.V4PluginUpdate
+import gg.flyte.pluginportal.common.v4.failureMessage
+import gg.flyte.pluginportal.common.v4.toPlugin
 import java.util.concurrent.TimeUnit
 
 object MarketplacePluginCache: PluginCache<Plugin>() {
@@ -46,27 +48,32 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
     @Volatile var pluginUpdateCount = 0
         private set
     private var updatesAnnounced = false
-    @Volatile private var latestVersions: Map<PlatformId, String> = emptyMap()
+    @Volatile private var lastAnswers: Map<PlatformId, V4PluginUpdate> = emptyMap()
 
-    /** The newer compatible version found by the last background check, or null when unknown or current. */
-    fun latestVersionFor(plugin: LocalPlugin): String? =
-        latestVersions[plugin.platformWithId]?.takeIf { it != plugin.version }
+    /** The update the API offered in the last check, or null when unknown or current. */
+    fun latestVersionFor(plugin: LocalPlugin): String? = lastAnswers[plugin.platformWithId]?.update?.version
+
+    /**
+     * Asks the API about every installed plugin in one `POST /v4/updates` and keeps the answers for the
+     * join notice and the list views. Null when the API gave no answer.
+     */
+    fun checkUpdates(plugins: List<LocalPlugin>): Map<LocalPlugin, V4PluginUpdate>? {
+        if (plugins.isEmpty()) return emptyMap()
+        val answer = V4Api.updates(plugins.map(LocalPlugin::toInstalled))
+        val updates = (answer as? V4Answer.Ok)?.value?.plugins
+        if (updates == null || updates.size != plugins.size) {
+            pp.logger.warning("Update check skipped: ${if (updates == null) answer.failureMessage() else "the API answered for ${updates.size} of ${plugins.size} plugins."}")
+            return null
+        }
+        val byPlugin = plugins.zip(updates).toMap()
+        lastAnswers = lastAnswers + byPlugin.mapKeys { it.key.platformWithId }
+        return byPlugin
+    }
 
     private fun loadLocalPluginData() {
-        val plugins = API.fetchLocalPluginRemotes() ?: return pp.logger.warning("Failed to fetch installed plugin data from server")
-        if (plugins.isEmpty()) return // unlucky
-
-        plugins.forEach { (entryid, plugin) ->
-            if (plugin == null) return@forEach pp.logger.severe("Failed to load plugin with EID: $entryid")
-            val platformId = plugin.platforms.byEntryId(entryid)?.platformWithId ?: return@forEach pp.logger.severe("Failed to load platform with EID $entryid")
-            putPlugin(plugin, platformId)
-        }
-
         if (!Features.UPDATE.isEnabled()) return
         val tracked = LocalPluginCache.filter { it.name != pp.description.name }
-        latestVersions = tracked.mapNotNull { local ->
-            runCatching { local.targetUpdateVersion() }.getOrNull()?.let { local.platformWithId to it.versionNumber }
-        }.toMap()
+        checkUpdates(tracked) ?: return
         val configured = Config.getUpdateAllExclusions()
         pluginUpdateCount = tracked.count { latestVersionFor(it) != null && Config.updateAllExclusion(it, configured) == null }
         // Console hears about updates once per startup; joins read the latest count.
@@ -122,19 +129,6 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         }
     }
 
-    /** Exclusively designed for usage by the RecognizeAll Command. */
-    fun addRecognizeAllPluginsToCache(newPlugins: List<LocalPlugin>) {
-        val plugins = API.getAllPluginsByPlatformIds(newPlugins.map(LocalPlugin::platformWithId))
-            ?: return logger.severe("Failed to fetch newly recognized plugins, they cannot be added to the cache.")
-
-        plugins.keys.forEach { platform ->
-            plugins[platform]!!.values.forEach { plugin ->
-                val pid = plugin?.platform(platform)?.platformWithId ?: return@forEach
-                putPlugin(plugin, pid)
-            }
-        }
-    }
-
     fun handlePluginSearchFeedback(
         audience: Audience,
         name: String,
@@ -146,11 +140,9 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
     ) = async {
         when {
             nameIsId -> {
-                if (platform == null) {
-                    audience.sendFailure("Specify a platform to check the platformId: $name")
-                } else {
-                   getOrFetchPluginById(platform, name)?.let { ifSingle(it) } ?: audience.sendFailure("No plugin found")
-                }
+                // Without a marketplace the ID is a v4 ref: prj_…, marketplace:id or an old ID.
+                val plugin = if (platform == null) V4Api.project(name).orNull()?.toPlugin() else getOrFetchPluginById(platform, name)
+                plugin?.let { ifSingle(it) } ?: audience.sendFailure("No plugin found")
             }
 
             else -> {
@@ -177,61 +169,6 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
             exactMatches.size > 1 -> SearchResolution.AmbiguousExact(exactMatches)
             exactOnly || ranked.isEmpty() -> SearchResolution.NotFound
             else -> SearchResolution.Results(ranked)
-        }
-    }
-
-    fun installPlugin(
-        audience: Audience,
-        plugin: Plugin,
-        platform: MarketplacePlatform,
-        targetDirectory: File,
-    ): ActionResponse<LocalPlugin> {
-        if (!Config.isDownloadPlatformEnabled(platform)) {
-            return ActionResponseString(false, "Downloading from ${platform.name} is disabled in config.yml")
-        }
-
-        val platformPlugin = plugin.platform(platform) ?: return ActionResponseString(false, "No platform plugin found")
-        val serverTypes = currentServerTypePreference()
-        val minecraftVersion = currentMinecraftVersion()
-        val latestVersion = platformPlugin.newestCompatibleVersionWithFallback(null, serverTypes, minecraftVersion) {
-            API.getPluginVersions(platformPlugin.platformWithId)?.toList()
-        }
-            ?: return ActionResponseString(false, "No compatible version found on ${platform.displayName}")
-
-        val downloadURL = latestVersion.downloadURL
-        if (downloadURL == null && platform != MarketplacePlatform.POLYMART) {
-            return ActionResponseString(false, "No download URL found on ${platform.displayName}")
-        }
-
-        if (downloadURL != null && !isValidDownload(downloadURL)) {
-            val errorMsg = when {
-                downloadURL.contains("/versions") || downloadURL.contains("/releases") ->
-                    "This plugin uses an external download page instead of a direct download. Please download it manually from: $downloadURL"
-
-                downloadURL.contains("github.com") && !downloadURL.contains("/download") ->
-                    "This appears to be a GitHub page, not a direct download link. Please use the releases download URL instead."
-
-                else ->
-                    "Invalid download URL. The URL does not appear to lead to a JAR file: $downloadURL"
-            }
-            return ActionResponseString(false, errorMsg)
-        }
-
-        val targetMessage = "${plugin.name} from ${platform.name} with ID ${plugin.id}"
-        PortalLogger.log(audience, PortalLogger.Action.INITIATED_INSTALL, targetMessage)
-
-        val newPlugin = plugin.download(
-            false,
-            platform,
-            audience,
-            version = latestVersion,
-        )
-        return if (newPlugin != null) {
-            PortalLogger.log(audience, PortalLogger.Action.INSTALL, targetMessage)
-            ActionResponseString(true, "Installed ${plugin.name} from ${platform.displayName}.", newPlugin)
-        } else {
-            PortalLogger.log(audience, PortalLogger.Action.FAILED_INSTALL, targetMessage)
-            ActionResponseString(false, "Direct download failed")
         }
     }
 

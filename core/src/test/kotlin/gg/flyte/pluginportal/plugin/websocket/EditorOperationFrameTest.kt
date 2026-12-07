@@ -4,13 +4,12 @@ import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.types.ErrorCodes
 import gg.flyte.pluginportal.common.types.PluginActionResponse
 import gg.flyte.pluginportal.common.types.PluginIdentifier
-import gg.flyte.pluginportal.common.types.Version
-import gg.flyte.pluginportal.common.types.VersionDependency
-import gg.flyte.pluginportal.common.types.changeNotes
-import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
-import gg.flyte.pluginportal.common.types.enums.ServerType
-import java.time.Instant
-import java.util.Date
+import gg.flyte.pluginportal.common.v4.ChangeOptions
+import gg.flyte.pluginportal.common.v4.V4Pick
+import gg.flyte.pluginportal.common.v4.V4ProjectRef
+import gg.flyte.pluginportal.common.v4.V4Resolve
+import gg.flyte.pluginportal.common.v4.changeNotes
+import gg.flyte.pluginportal.common.v4.text
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,11 +18,10 @@ import kotlin.test.assertFalse
 class EditorOperationFrameTest {
     private val identifier = PluginIdentifier("MODRINTH", "8VMk6P0I")
 
-    @Test fun `an editor install reply carries the beta notice and dependency hint`() {
-        val beta = Version("5.0.0-beta.2", Date.from(Instant.parse("2026-10-01T00:00:00Z")), "beta", "https://example.com/p.jar",
-            null, null, arrayOf(ServerType.PAPER), null, dependencies = listOf(VersionDependency("3wmN97b8", "Multiverse-Core", "multiverse-core")))
-        val notes = changeNotes("Multiverse-Portals", beta, defaultChannel = true, ignoredMinecraft = false, minecraftVersion = "1.21.11",
-            missingDependencies = listOf("Multiverse-Core"), marketplace = MarketplacePlatform.MODRINTH)!!
+    @Test fun `an editor install reply carries the API's reason and the beta notice`() {
+        val beta = V4Pick("ver_1", "5.0.0-beta.2", "beta", null, "listed", emptyList(), null)
+        val answer = V4Resolve(V4ProjectRef("prj_1", "Multiverse-Portals"), beta, "newest beta build for paper", emptyList(), null)
+        val notes = changeNotes("Multiverse-Portals", beta, answer, ChangeOptions()).text()!!
 
         val frame = JsonParser.parseString(TypedSocketManager.operationFrame("m1", "INSTALL_PLUGIN", identifier, "install",
             PluginActionResponse(true, notes), ErrorCodes.INSTALL_FAILED, "Installation failed")).asJsonObject
@@ -34,7 +32,8 @@ class EditorOperationFrameTest {
         val data = result.getAsJsonObject("data")
         assertEquals("install", data.get("operation").asString)
         assertEquals("8VMk6P0I", data.get("id").asString)
-        assertEquals(notes, data.get("message").asString)
+        assertEquals("5.0.0-beta.2: newest beta build for paper. This plugin has no stable release for your server, so Multiverse-Portals 5.0.0-beta.2 is a beta build.",
+            data.get("message").asString)
     }
 
     @Test fun `a plain success omits the message and a failure keeps the error shape`() {

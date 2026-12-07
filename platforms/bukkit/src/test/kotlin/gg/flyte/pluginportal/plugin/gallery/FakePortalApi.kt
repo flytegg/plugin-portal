@@ -3,9 +3,10 @@ package gg.flyte.pluginportal.plugin.gallery
 import com.google.gson.JsonObject
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import gg.flyte.pluginportal.common.EntryIdMap
-import gg.flyte.pluginportal.common.PlatformId
+import gg.flyte.pluginportal.common.types.PlatformPlugin
 import gg.flyte.pluginportal.common.types.Plugin
+import gg.flyte.pluginportal.common.types.Version
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.GSON
 import java.awt.Color
 import java.awt.image.BufferedImage
@@ -41,6 +42,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     @Volatile var validKey = ""
     @Volatile var networkState: JsonObject = JsonObject()
     @Volatile var identity: JsonObject? = null
+    /** Serves JARs that differ from the hashes /v4 answers with, as a compromised mirror would. */
+    @Volatile var tamperDownloads = false
     /** Every request path, in arrival order, so tests can prove a call did or did not happen. */
     val requests = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
@@ -59,28 +62,49 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
             .associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8) }
         val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
         when {
-            path == "/plugins" -> {
-                val prefix = query["prefix"].orEmpty()
-                val platform = query["platform"]
-                val matches = plugins().filter { it.name.contains(prefix, ignoreCase = true) }
-                    .filter { plugin -> platform == null || plugin.platforms.asList().any { it.platform.name.equals(platform, true) } }
-                exchange.json(mapOf("plugins" to matches, "pagination" to page(matches.size)))
+            path == "/v4/search" -> {
+                val q = query["q"].orEmpty()
+                val matches = plugins().filter { it.name.contains(q, ignoreCase = true) }.take(query["limit"]?.toIntOrNull() ?: 20)
+                exchange.json(mapOf("data" to matches.map { plugin ->
+                    project(plugin) + ("listings" to plugin.platforms.asList().map { "${it.platform.v4}:${it.platformId}" })
+                }, "next" to null))
             }
-            path == "/plugins/platformids" -> {
-                val ids = GSON.fromJson(body, Array<PlatformId>::class.java)
-                exchange.json(plugins().filter { plugin -> ids.any { it.matches(plugin) } })
+            path.startsWith("/v4/projects/") -> {
+                val plugin = find(java.net.URLDecoder.decode(path.removePrefix("/v4/projects/"), Charsets.UTF_8))
+                    ?: return exchange.reply(404, """{"code":"project_not_found","detail":"No plugin matches it.","status":404}""")
+                exchange.json(project(plugin) + ("listings" to plugin.platforms.asList().map { entry -> mapOf(
+                    "marketplace" to entry.platform.v4, "id" to entry.platformId, "name" to plugin.name, "author" to entry.author,
+                    "url" to entry.webpageURL, "downloads" to entry.downloads, "status" to "downloadable",
+                ) }))
             }
-            path == "/plugins/ids" -> {
-                val entries = GSON.fromJson(body, EntryIdMap::class.java)
-                val wanted = entries.modrinth + entries.hangar + entries.spigotmc + entries.polymart
-                exchange.json(wanted.associateWith { id -> plugins().firstOrNull { it.platforms.byEntryId(id) != null } })
+            path == "/v4/resolve" -> {
+                val plugin = find(query["ref"].orEmpty())
+                    ?: return exchange.reply(404, """{"code":"project_not_found","detail":"No plugin matches ${query["ref"]}.","status":404}""")
+                val result = pick(plugin, query["server"].orEmpty(), query["mc"], query["channel"], query["version"], query["from"], query["current"])
+                exchange.json(mapOf("project" to ref(plugin), "pick" to result.pick, "reason" to result.reason, "skipped" to result.skipped) +
+                    (if (query["current"] != null) mapOf("update" to result.update) else emptyMap()))
             }
-            path.startsWith("/versions/platform/") -> {
-                val (platform, id) = path.removePrefix("/versions/platform/").split('/', limit = 2)
-                val versions = plugins().firstNotNullOfOrNull { plugin ->
-                    plugin.platforms.asList().firstOrNull { it.platform.name.equals(platform, true) && it.platformId == id }
-                }?.versions ?: return exchange.reply(404, "{}")
-                exchange.json(mapOf("versions" to versions, "pagination" to page(versions.size)))
+            path == "/v4/updates" -> {
+                val request = com.google.gson.JsonParser.parseString(body).asJsonObject
+                val server = request.get("server").asString
+                val mc = request.get("mc")?.asString
+                exchange.json(mapOf("plugins" to request.getAsJsonArray("plugins").map { it.asJsonObject }.map { installed ->
+                    val current = installed.get("version").asString
+                    val plugin = installed.get("ref")?.asString?.let(::find) ?: installed.get("sha256")?.asString?.let { identify(it)?.first }
+                    if (plugin == null) mapOf("project" to null, "current" to current, "update" to null, "sameMajor" to false, "renumbered" to false, "reason" to "not recognised")
+                    else {
+                        val result = pick(plugin, server, mc, null, null, null, current)
+                        mapOf("project" to ref(plugin), "current" to current, "update" to result.pick,
+                            "sameMajor" to (result.update?.get("sameMajor") ?: false), "renumbered" to false, "reason" to result.reason)
+                    }
+                }))
+            }
+            path == "/v4/identify" -> {
+                val files = com.google.gson.JsonParser.parseString(body).asJsonObject.getAsJsonArray("files").map { it.asJsonObject }
+                exchange.json(mapOf("files" to files.map { file ->
+                    val found = file.get("sha256")?.asString?.let(::identify)
+                    mapOf("project" to found?.let { ref(it.first) }, "version" to found?.let { mapOf("id" to "ver_${it.second}", "number" to it.second) })
+                }))
             }
             path == "/versions/check-update" -> exchange.json(mapOf(
                 "updateAvailable" to true,
@@ -103,13 +127,80 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
             path.startsWith("/icons/") -> exchange.bytes("image/png", icon(path.removePrefix("/icons/").removeSuffix(".png")))
             path.startsWith("/files/") && path.endsWith(".jar") -> {
                 val (name, version) = path.removePrefix("/files/").removeSuffix(".jar").split('/', limit = 2)
-                exchange.bytes("application/java-archive", pluginJar(name, version))
+                exchange.bytes("application/java-archive", pluginJar(name, if (tamperDownloads) "$version-tampered" else version))
             }
             else -> exchange.reply(404, "{}")
         }
     }
 
-    private fun page(total: Int) = mapOf("total" to total, "limit" to 500, "offset" to 0, "hasMore" to false)
+    // ---- /v4: the fake answers the way the API does, from [plugins], so the plugin's commands run unchanged ----
+
+    private val MarketplacePlatform.v4 get() = if (this == MarketplacePlatform.SPIGOTMC) "spigot" else name.lowercase()
+
+    private fun ref(plugin: Plugin) = mapOf("id" to "prj_${plugin.id}", "name" to plugin.name)
+    private fun project(plugin: Plugin): Map<String, Any?> = ref(plugin) + mapOf(
+        "summary" to plugin.sanitisedDescription, "author" to plugin.platforms.best?.author, "icon" to plugin.iconURL,
+        "downloads" to plugin.totalDownloads, "servers" to listOf("bukkit"),
+    )
+
+    /** `prj_<id>`, `marketplace:id`, or a bare name. */
+    private fun find(ref: String): Plugin? = plugins().firstOrNull { plugin ->
+        ref == "prj_${plugin.id}" || ref.equals(plugin.name, true) ||
+            plugin.platforms.asList().any { ref == "${it.platform.v4}:${it.platformId}" }
+    }
+
+    /** The plugin and version whose served JAR has [sha256]. */
+    private fun identify(sha256: String): Pair<Plugin, String>? = plugins().firstNotNullOfOrNull { plugin ->
+        plugin.platforms.asList().flatMap { it.versions }.firstOrNull { hash("SHA-256", pluginJar(plugin.name, it.versionNumber)) == sha256 }
+            ?.let { plugin to it.versionNumber }
+    }
+
+    private class Picked(val pick: Map<String, Any?>?, val reason: String, val skipped: List<Map<String, Any?>>, val update: Map<String, Any?>?)
+
+    private val accepts = mapOf(
+        "paper" to listOf("paper", "spigot", "bukkit"), "purpur" to listOf("purpur", "paper", "spigot", "bukkit"),
+        "spigot" to listOf("spigot", "bukkit"), "bukkit" to listOf("bukkit"), "folia" to listOf("folia"), "velocity" to listOf("velocity"),
+    )
+
+    /** A small stand-in for the API's picker: newest first, with the API's skip reasons and override flags. */
+    private fun pick(plugin: Plugin, server: String, mc: String?, channel: String?, version: String?, from: String?, current: String?): Picked {
+        val entries: List<Pair<PlatformPlugin, Version>> = plugin.platforms.asList().filter { from == null || it.platform.v4 == from }
+            .flatMap { entry -> entry.versions.map { entry to it } }.sortedByDescending { it.second.releasedAt }
+        val running = entries.firstOrNull { it.second.versionNumber == current }?.second
+        val skipped = mutableListOf<Pair<Version, Map<String, Any?>>>()
+        fun skip(v: Version, why: String, override: String? = null) {
+            skipped += v to mapOf("id" to "ver_${v.versionNumber}", "version" to v.versionNumber, "why" to why, "override" to override)
+        }
+        val fits = entries.filter { (_, v) ->
+            val types = v.serverTypes.map { it.name.lowercase() }
+            when {
+                version != null && v.versionNumber != version -> false
+                types.isNotEmpty() && types.none { it in accepts[server].orEmpty() } -> false.also { skip(v, "built for ${types.joinToString("/")}, not $server") }
+                !v.releaseChannel.equals("release", true) && channel != "beta" && version == null -> false.also { skip(v, v.releaseChannel ?: "prerelease", "--channel beta") }
+                mc != null && !v.mcVersions.isNullOrEmpty() && mc !in v.mcVersions!! && version == null -> false.also { skip(v, "not listed for Minecraft $mc", "--force") }
+                else -> true
+            }
+        }.filter { (_, v) -> current == null || (running?.let { v.releasedAt.after(it.releasedAt) } ?: (v.versionNumber != current)) }
+        val chosen = fits.firstOrNull()
+        val newerSkips = skipped.filter { (v, _) ->
+            (chosen == null || v.releasedAt.after(chosen.second.releasedAt)) && (running == null || v.releasedAt.after(running.releasedAt)) && v.versionNumber != current
+        }.map { it.second }
+        if (chosen == null) return Picked(null, if (current != null) "up to date" else "no version fits this server", newerSkips, null)
+
+        val (entry, v) = chosen
+        val jar = pluginJar(plugin.name, v.versionNumber)
+        val source = mapOf("marketplace" to entry.platform.v4, "versionId" to "ver_${v.versionNumber}", "status" to "downloadable",
+            "file" to mapOf("url" to v.downloadURL, "fileName" to "${plugin.name}.jar", "size" to null, "sha1" to null,
+                "sha256" to hash("SHA-256", jar), "sha512" to hash("SHA-512", jar)))
+        val stable = v.releaseChannel.equals("release", true)
+        val pick = mapOf("id" to "ver_${v.versionNumber}", "version" to v.versionNumber, "channel" to if (stable) "stable" else v.releaseChannel,
+            "publishedAt" to null, "mc" to if (mc != null && v.mcVersions.orEmpty().contains(mc)) "listed" else "unknown",
+            "sources" to listOf(source), "download" to source)
+        val update = current?.let { mapOf("sameMajor" to (it.substringBefore('.') == v.versionNumber.substringBefore('.')), "renumbered" to false) }
+        return Picked(pick, "newest ${pick["channel"]} build for $server", newerSkips, update)
+    }
+
+    private fun hash(algorithm: String, bytes: ByteArray) = MessageDigest.getInstance(algorithm).digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun HttpExchange.json(value: Any?) = reply(200, GSON.toJson(value))
     private fun HttpExchange.reply(code: Int, text: String) = bytes("application/json", text.toByteArray(), code)

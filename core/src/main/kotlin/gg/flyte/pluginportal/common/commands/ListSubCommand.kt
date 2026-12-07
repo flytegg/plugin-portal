@@ -2,7 +2,6 @@ package gg.flyte.pluginportal.common.commands
 
 import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import com.google.gson.JsonParser
-import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.Config
@@ -17,7 +16,6 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.runtime.PluginInventory
 import gg.flyte.pluginportal.common.types.LocalPlugin
-import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.util.HashType
 import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.util.async
@@ -98,22 +96,14 @@ class ListSubCommand {
                     .filter { plugin -> plugin.name != PluginPortalBase.plugin.description.name }
             val failedMarketplaceChecks = mutableListOf<Pair<LocalPlugin, String>>()
             val marketplaceUpdates = if (outdated && plugins.isNotEmpty()) {
-                val remotes = API.getAllPluginsByPlatformIds(plugins.map(LocalPlugin::platformWithId))
+                val answers = MarketplacePluginCache.checkUpdates(plugins)
                     ?: return@async audience.sendFailure("Could not check marketplace plugins for updates")
-                plugins.mapNotNull { local ->
-                    val remote = remotes[local.platform]?.get(local.platformId)
-                    if (remote == null) {
-                        failedMarketplaceChecks += local to "Not found in the marketplace"
-                        return@mapNotNull null
-                    }
-                    try {
-                        if (local.targetUpdateVersion(remote, includeCurrent = true) == null) {
-                            failedMarketplaceChecks += local to "No compatible version found"
-                            null
-                        } else local.targetUpdateVersion(remote)?.let { version -> MarketplaceUpdate(local, version) }
-                    } catch (error: Exception) {
-                        failedMarketplaceChecks += local to "Could not check for updates"
-                        null
+                answers.mapNotNull { (local, answer) ->
+                    when {
+                        answer.update != null -> MarketplaceUpdate(local, answer.update.version)
+                        answer.project == null -> null.also { failedMarketplaceChecks += local to "Not found in the marketplace" }
+                        answer.reason != "up to date" -> null.also { failedMarketplaceChecks += local to answer.reason.replaceFirstChar(Char::uppercase) }
+                        else -> null
                     }
                 }
             } else emptyList()
@@ -143,7 +133,7 @@ class ListSubCommand {
             val rows = mutableListOf<Pair<String, () -> Component>>()
             if (outdated) marketplaceUpdates.forEach { update ->
                 rows += "Installed plugins" to {
-                    (if (showDetails) getOutdatedMarketplaceLine(update, true, console) else pluginRow(update.plugin, update.version.versionNumber, console))
+                    (if (showDetails) getOutdatedMarketplaceLine(update, true, console) else pluginRow(update.plugin, update.version, console))
                         .append(restartTag(update.plugin))
                 }
             } else plugins.forEach { plugin ->
@@ -207,7 +197,7 @@ class ListSubCommand {
         line = line
             .append(Component.text(plugin.version, NamedTextColor.RED))
             .appendDark(" → ")
-            .append(Component.text(update.version.versionNumber, NamedTextColor.GREEN))
+            .append(Component.text(update.version, NamedTextColor.GREEN))
 
         if (Config.updateAllExclusion(plugin) != null) line = line.appendDark(" (skipped by updateAll)")
         if (!console) {
@@ -338,11 +328,11 @@ class ListSubCommand {
 
     private data class MarketplaceUpdate(
         val plugin: LocalPlugin,
-        val version: Version,
+        val version: String,
     )
 
     private fun getCompactPluginLine(plugin: LocalPlugin, console: Boolean): Component =
-        pluginRow(plugin, runCatching { plugin.targetUpdateVersion() }.getOrNull()?.versionNumber, console)
+        pluginRow(plugin, MarketplacePluginCache.latestVersionFor(plugin), console)
 
     /**
      * ` - Name 1.0 → 1.1 [Update]`: the installed version on every row, the new version and an
@@ -372,9 +362,9 @@ class ListSubCommand {
     }
 
     private fun getDetailedPluginLine(plugin: LocalPlugin, console: Boolean): Component {
-        val marketplace = MarketplacePluginCache.getCachedPluginById(plugin.platform, plugin.platformId)
-        val targetVersion = marketplace?.let(plugin::targetUpdateVersion)?.versionNumber
-        val status = if (plugin.isUpToDate) "Up to date" else "Update available"
+        val targetVersion = MarketplacePluginCache.latestVersionFor(plugin)
+        val upToDate = targetVersion == null
+        val status = if (upToDate) "Up to date" else "Update available"
 
         var line = Component.text(" - ", NamedTextColor.DARK_GRAY)
             .append(
@@ -388,7 +378,7 @@ class ListSubCommand {
             .append(textSecondary("id="))
             .append(textPrimary(plugin.platformId))
             .append(textDark(" version="))
-            .append(Component.text(plugin.version, if (plugin.isUpToDate) NamedTextColor.GREEN else NamedTextColor.RED))
+            .append(Component.text(plugin.version, if (upToDate) NamedTextColor.GREEN else NamedTextColor.RED))
 
         if (targetVersion != null && targetVersion != plugin.version) {
             line = line
@@ -398,7 +388,7 @@ class ListSubCommand {
 
         line = line
             .append(textDark(" status="))
-            .append(Component.text(status, if (plugin.isUpToDate) NamedTextColor.GRAY else NamedTextColor.AQUA))
+            .append(Component.text(status, if (upToDate) NamedTextColor.GRAY else NamedTextColor.AQUA))
 
         if (!console) {
             line = line.append(Component.text(" ")).append(SharedComponents.getUpdateButton(plugin))

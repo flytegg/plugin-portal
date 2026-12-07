@@ -2,9 +2,6 @@ package gg.flyte.pluginportal.common.commands
 
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.Constants
-import gg.flyte.pluginportal.common.API
-import gg.flyte.pluginportal.common.adapters.DownloadManager
-import gg.flyte.pluginportal.common.adapters.DownloadRequest
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
 import gg.flyte.pluginportal.common.commands.lamp.Features
@@ -18,26 +15,18 @@ import gg.flyte.pluginportal.common.commands.lamp.ReleaseChannelSuggestionProvid
 import gg.flyte.pluginportal.common.commands.lamp.VersionSuggestionProvider
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
-import gg.flyte.pluginportal.common.types.ExactVersionSelection
 import gg.flyte.pluginportal.common.types.InstallChoice
-import gg.flyte.pluginportal.common.types.Unavailable
-import gg.flyte.pluginportal.common.types.Version
-import gg.flyte.pluginportal.common.types.VersionSelection
-import gg.flyte.pluginportal.common.types.choice
-import gg.flyte.pluginportal.common.types.describe
-import gg.flyte.pluginportal.common.types.prereleaseNotice
-import gg.flyte.pluginportal.common.types.minecraftMismatchWarning
-import gg.flyte.pluginportal.common.types.exactCompatibleVersionWithFallback
-import gg.flyte.pluginportal.common.types.selectNewestCompatibleVersion
-import gg.flyte.pluginportal.common.types.whyUnavailable
-import gg.flyte.pluginportal.common.types.withOtherServerTypes
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.util.async
-import gg.flyte.pluginportal.common.util.currentMinecraftVersion
-import gg.flyte.pluginportal.common.util.currentServerTypePreference
-import gg.flyte.pluginportal.common.util.download
 import gg.flyte.pluginportal.common.util.missingDependencies
+import gg.flyte.pluginportal.common.v4.ChangeOptions
+import gg.flyte.pluginportal.common.v4.ChangeResult
+import gg.flyte.pluginportal.common.v4.PluginChanges
+import gg.flyte.pluginportal.common.v4.V4Target
+import gg.flyte.pluginportal.common.v4.changeNotes
+import gg.flyte.pluginportal.common.v4.offeredChoice
+import gg.flyte.pluginportal.common.v4.refusal
 import gg.flyte.pluginportal.common.util.sendMissingDependencies
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
@@ -47,7 +36,6 @@ import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import gg.flyte.pluginportal.plugin.network.ServerTargets
 import gg.flyte.pluginportal.plugin.network.ServerTargetSuggestionProvider
-import java.io.File
 
 @Command("pp", "pluginportal", "ppm")
 class InstallSubCommand {
@@ -94,82 +82,43 @@ class InstallSubCommand {
                         return@async
                     }
 
-//                    val request = DownloadRequest(
-//                        plugin = plugin,
-//                        targetDirectory = File("plugins"),
-//                        versionFilter = channel,
-//                        audience = audience
-//                    )
-
                     if (platform != null && !Config.isDownloadPlatformEnabled(platform)) {
                         audience.sendFailure("Downloading from ${platform.name} is disabled in config.yml")
                         return@async
                     }
 
-                    val targetChannel = channel?.takeIf { it.isNotBlank() }
                     val targetPlatform = platform?.let { plugin.platform(it) } ?: plugin.platforms.bestDownloadable
                     if (targetPlatform == null) {
                         audience.sendFailure("No enabled marketplace offers ${plugin.name}. Check DownloadPlatforms.Disabled in config.yml.")
                         return@async
                     }
 
-                    val runtimeTypes = currentServerTypePreference()
-                    val serverTypes = if (ignoreServerType) runtimeTypes.withOtherServerTypes() else runtimeTypes
-                    val minecraftVersion = if (ignoreMinecraftVersion) null else currentMinecraftVersion()
-                    val exactVersionNumber = versionNumber?.takeIf { it.isNotBlank() }
-                    val requested = InstallChoice(targetChannel, exactVersionNumber, ignoreServerType, ignoreMinecraftVersion)
-                    var fetched: List<Version>? = null
-                    val fetchVersions = { API.getPluginVersions(targetPlatform.platformWithId)?.toList().also { fetched = it } }
-                    val refuse = { reason: Unavailable ->
-                        val message = reason.describe(plugin.name, runtimeTypes, minecraftVersion)
-                        val offer = reason.choice
-                        if (offer == null) audience.sendFailure(message)
-                        else audience.sendFailure(message, offer.lead, (requested + offer).installCommand(targetPlatform.platformId, targetPlatform.platform))
-                    }
-                    val targetVersion = if (exactVersionNumber != null) {
-                        val selection = targetPlatform.exactCompatibleVersionWithFallback(exactVersionNumber, targetChannel, serverTypes, minecraftVersion, fetchVersions)
-
-                        when (selection) {
-                            is ExactVersionSelection.Found -> selection.version
-                            is ExactVersionSelection.Ambiguous -> {
-                                audience.sendFailure("Multiple compatible versions named $exactVersionNumber exist: ${selection.channels.joinToString(", ")}. Rerun with /pp install ${name.quotedArgument()}${targetPlatform.platform.fromArgument()} --channel <channel> --exact --version ${exactVersionNumber.quotedArgument()}.")
-                                return@async
-                            }
-                            ExactVersionSelection.NotFound -> {
-                                refuse((fetched ?: targetPlatform.versions).whyUnavailable(targetChannel, serverTypes, minecraftVersion, exactVersionNumber))
-                                return@async
-                            }
-                        }
-                    } else {
-                        when (val selection = targetPlatform.selectNewestCompatibleVersion(targetChannel, serverTypes, minecraftVersion, fetchVersions)) {
-                            is VersionSelection.Found -> selection.version
-                            is VersionSelection.Refused -> {
-                                refuse(selection.reason)
-                                return@async
-                            }
-                        }
-                    }
-
-                    audience.sendMessage(progress("Installing", plugin.name))
-
-                    val newPlugin = plugin.download(
-                        update = false,
-                        marketplacePlatform = targetPlatform.platform,
-                        audience = audience,
-                        version = targetVersion,
-                        preferredChannel = if (exactVersionNumber != null) targetVersion.releaseChannel else targetChannel,
-                        excludedFromUpdates = exactVersionNumber != null,
+                    val options = ChangeOptions(
+                        channel = channel?.takeIf { it.isNotBlank() },
+                        version = versionNumber?.takeIf { it.isNotBlank() },
+                        ignoreServerType = ignoreServerType,
+                        ignoreMinecraftVersion = ignoreMinecraftVersion,
                     )
-
-//                    val result = DownloadManager.download(request)
-                    
-                    if (newPlugin != null) {
-                        audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.version, newPlugin.platform))
-                        if (ignoreMinecraftVersion) targetVersion.minecraftMismatchWarning(plugin.name, currentMinecraftVersion())?.let(audience::sendWarning)
-                        if (targetChannel == null && exactVersionNumber == null) targetVersion.prereleaseNotice(plugin.name)?.let(audience::sendInfo)
-                        newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)
-                            ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, targetVersion.dependencies.orEmpty(), targetPlatform.platform) }
-                        if (exactVersionNumber != null) audience.sendInfo("${plugin.name} is excluded from updateAll because you installed a specific version.")
+                    val result = PluginChanges.install(V4Target.of(plugin), platform, options) {
+                        audience.sendMessage(progress("Installing", plugin.name))
+                    }
+                    when (result) {
+                        is ChangeResult.Done -> {
+                            val newPlugin = result.plugin
+                            audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.version, newPlugin.platform))
+                            changeNotes(plugin.name, result.pick, result.answer, options).forEach { audience.sendNote(it) }
+                            newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)
+                                ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, emptyList(), targetPlatform.platform) }
+                            if (options.version != null) audience.sendInfo("${plugin.name} is excluded from updateAll because you installed a specific version.")
+                        }
+                        is ChangeResult.Refused -> {
+                            val offer = result.answer.offeredChoice()
+                            val requested = InstallChoice(options.channel, options.version, ignoreServerType, ignoreMinecraftVersion)
+                            if (offer == null) audience.sendFailure(result.answer.refusal())
+                            else audience.sendFailure(result.answer.refusal(), offer.lead, (requested + offer).installCommand(targetPlatform.platformId, targetPlatform.platform))
+                        }
+                        is ChangeResult.Failed -> audience.sendFailure(result.reason)
+                        is ChangeResult.UpToDate, is ChangeResult.AlreadyOn -> audience.sendInfo("${plugin.name} is already installed.")
                     }
                 }
             },

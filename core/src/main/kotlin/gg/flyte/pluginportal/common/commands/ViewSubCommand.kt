@@ -10,6 +10,8 @@ import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.getImageComponent
+import gg.flyte.pluginportal.common.v4.ResolveQuery
+import gg.flyte.pluginportal.common.v4.V4Api
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
 import revxrsal.commands.annotation.*
@@ -47,7 +49,7 @@ class ViewSubCommand {
                             .append(Component.newline()).appendSecondary("/pp install \"${entry.platformId}\"${entry.platform.fromArgument()} --byId")
                     }
                     audience.sendMessage(details.boxed())
-                } else audience.sendMessage(plugin.getImageComponent().boxed())
+                } else audience.sendMessage(plugin.getImageComponent(V4Api.resolve(ResolveQuery(plugin.id)).orNull()).boxed())
             },
             ifMore = {
                 val pageCommand = "/pp view ${name.quotedArgument()}${platform.fromArgument()}${if (exact) " --exact" else ""}"

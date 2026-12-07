@@ -46,13 +46,13 @@ object SharedComponents {
         return (if (restart) message.append(RESTART_TO_APPLY) else message).boxed()
     }
 
-    fun getUpdateBeforeAndAfterComponent(plugin: LocalPlugin, new: Plugin) = Component.text(
+    fun getUpdateBeforeAndAfterComponent(plugin: LocalPlugin, newVersion: String) = Component.text(
         "(",
         NamedTextColor.DARK_GRAY
     )
         .append(Component.text(plugin.version, NamedTextColor.RED))
         .append(Component.text(" → ", NamedTextColor.DARK_GRAY))
-        .append(Component.text(plugin.targetUpdateVersion(new)?.versionNumber ?: "", NamedTextColor.GREEN))
+        .append(Component.text(newVersion, NamedTextColor.GREEN))
         .append(Component.text(")", NamedTextColor.DARK_GRAY))
 
     private fun getInstallButton(name: String, id: String, platform: MarketplacePlatform, installed: Boolean): Component {
@@ -80,10 +80,10 @@ object SharedComponents {
     }
 
     fun getUpdateButton(plugin: LocalPlugin): TextComponent {
-        if (plugin.isUpToDate) return getUpToDateButton(plugin)
-        val marketplace = MarketplacePluginCache.getCachedPluginById(plugin.platform, plugin.platformId) ?: return getUpToDateButton(plugin)
+        // The API's answer from the last update check; no answer reads as up to date.
+        val latest = MarketplacePluginCache.latestVersionFor(plugin) ?: return getUpToDateButton(plugin)
         return button("Update",
-            getUpdateBeforeAndAfterComponent(plugin, marketplace).append(
+            getUpdateBeforeAndAfterComponent(plugin, latest).append(
                 Component.text(
                     "\nClick here to update ${plugin.name}",
                     NamedTextColor.GRAY

@@ -1,24 +1,35 @@
 package gg.flyte.pluginportal.common.types
 
 import com.google.gson.JsonObject
-import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.logging.PortalLogger
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
-import gg.flyte.pluginportal.common.managers.LocalPluginCache.installUpdate
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.managers.PluginModificationManager
-import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.ActionResponseString
-import gg.flyte.pluginportal.common.util.currentMinecraftVersion
-import gg.flyte.pluginportal.common.util.currentServerTypePreference
-import gg.flyte.pluginportal.common.util.download
 import gg.flyte.pluginportal.common.util.missingDependencies
 import gg.flyte.pluginportal.common.util.networkDependencyHint
+import gg.flyte.pluginportal.common.v4.ChangeOptions
+import gg.flyte.pluginportal.common.v4.ChangeResult
+import gg.flyte.pluginportal.common.v4.InstallOutcome
+import gg.flyte.pluginportal.common.v4.PluginChanges
+import gg.flyte.pluginportal.common.v4.ResolveQuery
+import gg.flyte.pluginportal.common.v4.V4Answer
+import gg.flyte.pluginportal.common.v4.V4Api
+import gg.flyte.pluginportal.common.v4.V4Installer
+import gg.flyte.pluginportal.common.v4.V4Resolve
+import gg.flyte.pluginportal.common.v4.V4Target
+import gg.flyte.pluginportal.common.v4.changeNotes
+import gg.flyte.pluginportal.common.v4.failureMessage
+import gg.flyte.pluginportal.common.v4.marketplaceOf
+import gg.flyte.pluginportal.common.v4.offeredChoice
+import gg.flyte.pluginportal.common.v4.refusal
+import gg.flyte.pluginportal.common.v4.text
+import gg.flyte.pluginportal.common.v4.v4Name
 import net.kyori.adventure.audience.Audience
 
 class SocketActions {
@@ -40,53 +51,17 @@ class SocketActions {
         
         val plugin = MarketplacePluginCache.getOrFetchPluginById(marketplacePlatform, id)
             ?: return@SocketAction PluginActionResponse(false, "Plugin not found")
-
-        val platformPlugin = plugin.platform(marketplacePlatform)
-            ?: return@SocketAction PluginActionResponse(false, "Plugin not found on $marketplacePlatform")
-        val serverTypes = currentServerTypePreference()
-        val actualMinecraftVersion = currentMinecraftVersion()
-        val ignoreMinecraft = data.get("ignoreMinecraftVersion")?.asBoolean == true
-        val minecraftVersion = if (ignoreMinecraft) null else actualMinecraftVersion
-        val version = if (versionNumber != null) {
-            var fetched: List<Version>? = null
-            val selection = platformPlugin.exactCompatibleVersionWithFallback(versionNumber, channel, serverTypes, minecraftVersion) {
-                API.getPluginVersions(platformPlugin.platformWithId)?.toList().also { fetched = it }
-            }
-
-            when (selection) {
-                is ExactVersionSelection.Found -> selection.version
-                is ExactVersionSelection.Ambiguous ->
-                    return@SocketAction PluginActionResponse(false, "Multiple compatible versions named $versionNumber exist. Select a release channel.")
-                ExactVersionSelection.NotFound ->
-                    return@SocketAction PluginActionResponse(false, (fetched ?: platformPlugin.versions).exactVersionFailure(versionNumber, channel, serverTypes, actualMinecraftVersion))
-            }
-        } else {
-            when (val selection = platformPlugin.selectNewestCompatibleVersion(channel, serverTypes, minecraftVersion) { API.getPluginVersions(platformPlugin.platformWithId)?.toList() }) {
-                is VersionSelection.Found -> selection.version
-                is VersionSelection.Refused -> return@SocketAction refusal(plugin.name, platformPlugin, selection.reason, serverTypes, minecraftVersion)
-            }
-        }
-
-        var failure: String? = null
-        val localPlugin = plugin.download(
-            update = false,
-            marketplacePlatform = marketplacePlatform,
-            audience = Audience.empty(),
-            version = version,
-            preferredChannel = if (versionNumber != null) version.releaseChannel else channel,
-            excludedFromUpdates = versionNumber != null,
-            onFailure = { failure = it },
+        val options = ChangeOptions(
+            channel = channel,
+            version = versionNumber,
+            ignoreMinecraftVersion = data.get("ignoreMinecraftVersion")?.asBoolean == true,
         )
-        val response = ActionResponseString(localPlugin != null, if (localPlugin == null) failure ?: "Installation failed" else null, localPlugin)
-        
-        val errorMessage = if (!response.success) {
-            PortalLogger.warn("Install failed for $platform $id: ${response.error ?: "unknown error"}")
-            response.error ?: "Installation failed"
-        } else null
-        val notes = localPlugin?.let {
-            changeNotes(plugin.name, version, versionNumber == null && channel == null, ignoreMinecraft, actualMinecraftVersion, it.missingDependencies(), marketplacePlatform)
+        when (val result = PluginChanges.install(V4Target.of(plugin), marketplacePlatform, options)) {
+            is ChangeResult.Done -> PluginActionResponse(true, notes(plugin.name, result, options, marketplacePlatform))
+            is ChangeResult.Refused -> refusal(result.answer, id, marketplacePlatform)
+            is ChangeResult.Failed -> PluginActionResponse(false, result.reason).also { PortalLogger.warn("Install failed for $platform $id: ${result.reason}") }
+            is ChangeResult.UpToDate, is ChangeResult.AlreadyOn -> PluginActionResponse(false, "Plugin already installed; use Update instead")
         }
-        PluginActionResponse(response.success, errorMessage ?: notes)
     }
 
     val uninstall = SocketAction("uninstall") { data: JsonObject ->
@@ -119,45 +94,18 @@ class SocketActions {
         val localPlugin = LocalPluginCache.find { it.platformId == id && it.platform == marketplacePlatform }
             ?: return@SocketAction PluginActionResponse(false, "Plugin not installed")
         if (!Config.isDownloadPlatformEnabled(marketplacePlatform)) return@SocketAction PluginActionResponse(false, "Downloading from this marketplace is disabled")
-        val remote = MarketplacePluginCache.getOrFetchPluginById(marketplacePlatform, id)
-            ?: return@SocketAction PluginActionResponse(false, "Plugin not found")
-        val platformPlugin = remote.platform(marketplacePlatform)
-            ?: return@SocketAction PluginActionResponse(false, "Plugin not found on this marketplace")
-        val versionNumber = data.get("version")?.asString?.takeIf { it.isNotBlank() }
-        val channel = data.get("channel")?.asString?.takeIf { it.isNotBlank() } ?: localPlugin.preferredChannel
-        val ignoreServerType = data.get("ignoreServerType")?.asBoolean == true
-        val types = currentServerTypePreference().let { if (ignoreServerType) it.withOtherServerTypes() else it }
-        val actualMinecraft = currentMinecraftVersion()
-        val ignoreMinecraft = data.get("ignoreMinecraftVersion")?.asBoolean == true
-        val minecraft = if (ignoreMinecraft) null else actualMinecraft
-        val selected = if (versionNumber != null) {
-            var fetched: List<Version>? = null
-            when (val selection = platformPlugin.exactCompatibleVersionWithFallback(versionNumber, channel, types, minecraft) { API.getPluginVersions(platformPlugin.platformWithId)?.toList().also { fetched = it } }) {
-                is ExactVersionSelection.Found -> selection.version
-                is ExactVersionSelection.Ambiguous -> return@SocketAction PluginActionResponse(false, "Version is ambiguous; select a channel")
-                ExactVersionSelection.NotFound -> return@SocketAction PluginActionResponse(false, (fetched ?: platformPlugin.versions).exactVersionFailure(versionNumber, channel, types, actualMinecraft))
-            }
-        } else if (data.has("channel") || ignoreMinecraft || ignoreServerType) {
-            when (val selection = platformPlugin.selectNewestCompatibleVersion(channel, types, minecraft) { API.getPluginVersions(platformPlugin.platformWithId)?.toList() }) {
-                is VersionSelection.Found -> selection.version
-                is VersionSelection.Refused -> return@SocketAction refusal(remote.name, platformPlugin, selection.reason, types, minecraft, update = true)
-            }
-        } else localPlugin.targetUpdateVersion(remote)
-            ?: return@SocketAction localPlugin.whyNoCompatibleUpdate(remote)
-                ?.let { reason -> refusal(remote.name, platformPlugin, reason, types, minecraft, update = true) }
-            ?: PluginActionResponse(true, "Plugin is already up to date", needsRestart = false)
-        if (localPlugin.matchesVersion(selected)) return@SocketAction PluginActionResponse(true, "Plugin is already up to date", needsRestart = false)
-            
-        // Use the built-in update method from LocalPluginCache
-        val response = localPlugin.installUpdate(Audience.empty(), marketplacePlugin = remote, targetVersionOverride = selected, preferredChannelOverride = channel, excludedFromUpdatesOverride = versionNumber != null || localPlugin.excludedFromUpdates)
-        val errorMessage = if (!response.success && response is ActionResponseString) {
-            PortalLogger.warn("Update failed for $platform $id: ${response.error ?: "unknown error"}")
-            response.error ?: "Update failed"
-        } else null
-        val notes = response.meta?.let {
-            changeNotes(remote.name, selected, versionNumber == null && channel == null, ignoreMinecraft, actualMinecraft, it.missingDependencies(), marketplacePlatform)
+        val options = ChangeOptions(
+            channel = data.get("channel")?.asString?.takeIf { it.isNotBlank() },
+            version = data.get("version")?.asString?.takeIf { it.isNotBlank() },
+            ignoreServerType = data.get("ignoreServerType")?.asBoolean == true,
+            ignoreMinecraftVersion = data.get("ignoreMinecraftVersion")?.asBoolean == true,
+        )
+        when (val result = PluginChanges.update(localPlugin, options)) {
+            is ChangeResult.Done -> PluginActionResponse(true, notes(localPlugin.name, result, options, marketplacePlatform))
+            is ChangeResult.UpToDate, is ChangeResult.AlreadyOn -> PluginActionResponse(true, "Plugin is already up to date", needsRestart = false)
+            is ChangeResult.Refused -> refusal(result.answer, id, marketplacePlatform, update = true)
+            is ChangeResult.Failed -> PluginActionResponse(false, result.reason).also { PortalLogger.warn("Update failed for $platform $id: ${result.reason}") }
         }
-        PluginActionResponse(response.success, errorMessage ?: notes)
     }
 
     val toggleBlacklist = SocketAction("toggleBlacklist") { data: JsonObject ->
@@ -191,61 +139,42 @@ class SocketActions {
         val localPlugin = LocalPluginCache.find { it.platformId == id && it.platform == marketplacePlatform }
             ?: return@SocketAction PluginActionResponse(false, "Plugin not installed")
 
-        val marketplacePlugin = MarketplacePluginCache.getOrFetchPluginById(localPlugin.platform, localPlugin.platformId)
-            ?: return@SocketAction PluginActionResponse(false, "Plugin not found")
-        val platformPlugin = marketplacePlugin.platform(targetPlatform)
-            ?: return@SocketAction PluginActionResponse(false, "${marketplacePlugin.name} is not available on $targetPlatform")
-        val serverTypes = currentServerTypePreference()
-        val minecraftVersion = currentMinecraftVersion()
-        val version = when (val selection = platformPlugin.selectNewestCompatibleVersion(localPlugin.preferredChannel, serverTypes, minecraftVersion) {
-            API.getPluginVersions(platformPlugin.platformWithId)?.toList()
-        }) {
-            is VersionSelection.Found -> selection.version
-            is VersionSelection.Refused -> return@SocketAction refusal(marketplacePlugin.name, platformPlugin, selection.reason, serverTypes, minecraftVersion)
-        }
-
-        var failure: String? = null
-        val newPlugin = marketplacePlugin.download(
-            update = true,
-            marketplacePlatform = targetPlatform,
-            audience = Audience.empty(),
-            version = version,
-            preferredChannel = localPlugin.preferredChannel,
-            excludedFromUpdates = localPlugin.excludedFromUpdates,
-            onFailure = { failure = it },
-        ) ?: return@SocketAction PluginActionResponse(false, failure?.let { "Platform switch failed: $it" } ?: "Platform switch failed")
-
-        LocalPluginCache.remove(localPlugin)
-        LocalPluginCache.save()
-        DiscordWebhookNotifier.managedPluginPlatformSwitched(localPlugin, newPlugin, platformPlugin.webpageURL)
-        PluginActionResponse(true)
+        val message = switchMarketplace(localPlugin, targetPlatform)
+        PluginActionResponse(message == null, message)
     }
 }
 
-/** Remote results are text: the reason, then the dashboard choice or console command that would install it. */
-private fun refusal(pluginName: String, platformPlugin: PlatformPlugin, reason: Unavailable, serverTypes: List<gg.flyte.pluginportal.common.types.enums.ServerType>, minecraftVersion: String?, update: Boolean = false) =
+/**
+ * Moves [localPlugin] to [target]: the API resolves the version on that marketplace only, and the JAR is staged
+ * as an update. Null on success, else the reason.
+ */
+fun switchMarketplace(localPlugin: LocalPlugin, target: MarketplacePlatform): String? {
+    val options = ChangeOptions(channel = localPlugin.preferredChannel)
+    val answer = when (val resolved = V4Api.resolve(ResolveQuery(localPlugin.ref, channel = options.channel, from = target), options.server)) {
+        is V4Answer.Ok -> resolved.value
+        else -> return resolved.failureMessage()
+    }
+    val pick = answer.pick ?: return "${answer.refusal()} ${localPlugin.name} stays on ${localPlugin.platform.displayName}."
+    if (marketplaceOf(pick.download?.marketplace ?: target.v4Name) != target) {
+        return "${answer.project.name} has no ${target.displayName} download. ${localPlugin.name} stays on ${localPlugin.platform.displayName}."
+    }
+    return when (val outcome = V4Installer.install(V4Target(answer.project.id, answer.project.name), pick, replacing = localPlugin)) {
+        is InstallOutcome.Installed -> null
+        is InstallOutcome.Failed -> "Platform switch failed: ${outcome.reason}"
+    }
+}
+
+/** Remote results are text: the API's reason, then the dashboard choice or console command that would install it. */
+private fun refusal(answer: V4Resolve, platformId: String, marketplace: MarketplacePlatform, update: Boolean = false) =
     PluginActionResponse(false, listOfNotNull(
-        reason.describe(pluginName, serverTypes, minecraftVersion),
-        reason.choice?.networkHint(platformPlugin.platformId, platformPlugin.platform, update),
+        answer.refusal(),
+        answer.offeredChoice()?.networkHint(platformId, marketplace, update),
     ).joinToString(" "))
 
-/**
- * What the local command says after an install or update, as text for the dashboard or proxy:
- * the Minecraft warning, the prerelease notice, then one hint per missing dependency.
- */
-internal fun changeNotes(
-    pluginName: String,
-    version: Version,
-    defaultChannel: Boolean,
-    ignoredMinecraft: Boolean,
-    minecraftVersion: String?,
-    missingDependencies: List<String>,
-    marketplace: MarketplacePlatform,
-): String? =
-    (listOfNotNull(
-        if (ignoredMinecraft) version.minecraftMismatchWarning(pluginName, minecraftVersion) else null,
-        if (defaultChannel) version.prereleaseNotice(pluginName) else null,
-    ) + missingDependencies.map { networkDependencyHint(pluginName, it, version.dependencies.orEmpty(), marketplace) })
+/** What the local command says after an install or update, as one text for the dashboard or proxy. */
+private fun notes(name: String, result: ChangeResult.Done, options: ChangeOptions, marketplace: MarketplacePlatform): String? =
+    (listOfNotNull(changeNotes(name, result.pick, result.answer, options).text()) +
+        result.plugin.missingDependencies().map { networkDependencyHint(name, it, emptyList(), marketplace) })
         .joinToString(" ").ifEmpty { null }
 
 private fun LocalPlugin.missingDependencies(): List<String> =

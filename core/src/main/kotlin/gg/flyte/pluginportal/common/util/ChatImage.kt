@@ -3,7 +3,7 @@ package gg.flyte.pluginportal.common.util
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.types.*
-import gg.flyte.pluginportal.common.types.enums.ServerPlatform
+import gg.flyte.pluginportal.common.v4.V4Resolve
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.event.ClickEvent
@@ -127,9 +127,6 @@ fun createImageGrid(image: BufferedImage, rows: Int, cols: Int): Array<Array<Buf
 
 private const val MAX_DESCRIPTION_LINES = 5
 
-private val DATE_FORMAT = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.ENGLISH)
-private fun formatDate(date: java.util.Date): String = synchronized(DATE_FORMAT) { DATE_FORMAT.format(date) }
-
 fun Plugin.buildMoreTooltip(): Component {
     var tooltip: Component = Component.empty().append(textPrimary("Marketplaces"))
 
@@ -138,69 +135,16 @@ fun Plugin.buildMoreTooltip(): Component {
             .append(textPrimary(platform.platform.displayName)).append(Component.newline())
             .append(textSecondary("Author: ")).append(text(platform.author)).append(Component.newline())
             .append(textSecondary("Downloads: ")).append(text(platform.downloads.format()))
-
-        // Add platform-specific data
-        when (platform) {
-            is ModrinthPlatformEntry -> {
-                tooltip = tooltip.append(Component.newline()).append(textSecondary("Followers: "))
-                    .append(text(platform.followers.format()))
-            }
-
-            is SpigotMCPlatformEntry -> {
-                platform.rating.let { rating ->
-                    tooltip = tooltip.append(Component.newline()).append(textSecondary("Rating: "))
-                        .append(text("${rating.average}/5.0 (${rating.count} reviews)"))
-                }
-            }
-
-            is HangarPlatformEntry -> {
-                tooltip = tooltip.append(Component.newline()).append(textSecondary("Stars: "))
-                    .append(text(platform.stars.format()))
-            }
-
-            is PolymartPlatformEntry -> {
-                platform.reviews.let { reviews ->
-                    tooltip = tooltip.append(Component.newline()).append(textSecondary("Reviews: "))
-                        .append(text("${reviews.stars}/5.0 (${reviews.count} reviews)"))
-                }
-                
-                platform.premium?.let { premium ->
-                    tooltip = tooltip.append(Component.newline()).append(textSecondary("Price: ")).append(
-                        text(
-                            "${premium.price} ${premium.currency}",
-                            NamedTextColor.GOLD
-                        )
-                    ).clickEvent(ClickEvent.openUrl(platform.webpageURL))
-                }
-            }
-        }
-
-        tooltip = tooltip.append(Component.newline()).append(textSecondary("Last Updated: "))
-            .append(text(platform.lastModified?.let(::formatDate) ?: "Unknown"))
-
-        // Add version info with Folia support
-        platform.newestCompatibleVersion(null, currentServerTypePreference(), currentMinecraftVersion())?.let { version ->
-            tooltip = tooltip.append(Component.newline()).append(textSecondary("Latest Version: ")).append(text(version.versionNumber))
-
-            tooltip = tooltip.append(Component.newline()).append(textSecondary("Supports Folia: "))
-            tooltip = tooltip.append(if (ServerPlatform.FOLIA in version.serverPlatforms) text("Yes", NamedTextColor.GREEN) else text("No", NamedTextColor.RED))
-
-            tooltip = tooltip.append(Component.newline()).append(textSecondary("Supports: ${version.supportLabel}"))
-        } ?: run {
-            tooltip = tooltip.append(Component.newline()).append(textSecondary("Latest Version: ")).append(text("No compatible version"))
-        }
     }
 
     return tooltip
 }
 
-fun Plugin.getImageComponent(): Component {
+/** [answer] is the API's `resolve` answer for this server: the version an install would get, and why. */
+fun Plugin.getImageComponent(answer: V4Resolve? = null): Component {
     val description = splitDescriptionIntoLines(sanitisedDescription ?: "", 160, MAX_DESCRIPTION_LINES)
     val localPlugin = LocalPluginCache.fromPlugin(this)
     val installed = localPlugin != null
-    val selectedVersion = platforms.best
-        ?.newestCompatibleVersion(null, currentServerTypePreference(), currentMinecraftVersion())
-    val supportedVersions = selectedVersion?.supportLabel ?: "Unknown"
 
     val image = ChatImage.ImageTextBuilder(iconURL ?: "").setLine(
             0, centerComponentLine(
@@ -213,8 +157,8 @@ fun Plugin.getImageComponent(): Component {
             }
         }.setLine(description.size + 3, textSecondary("Downloads: ${totalDownloads.format()}"))
         .setLine(description.size + 4, textSecondary("Platforms: ${platforms.available.joinToString()}"))
-        .setLine(description.size + 5, textSecondary("Versions: $supportedVersions")
-            .showOnHover(selectedVersion?.supportDetails ?: "Unknown")).setLine(
+        .setLine(description.size + 5, textSecondary("Version: ${answer?.pick?.version ?: "No compatible version"}")
+            .showOnHover(answer?.reason?.replaceFirstChar(Char::uppercase) ?: "Unknown")).setLine(
             11, centerComponentLine(
                 text("").let {
                     if (localPlugin != null) it.append(SharedComponents.getUpdateButton(localPlugin)).append(text(" "))
@@ -230,26 +174,6 @@ fun Plugin.getImageComponent(): Component {
         ).build()
     return image
 }
-
-internal val Version.supportLabel: String
-    get() {
-        val versions = supportedMinecraftVersions.sortedWith(compareBy(
-            { it.split('.')[0].toInt() },
-            { it.split('.')[1].toInt() },
-            { it.split('.').getOrNull(2)?.toInt() ?: 0 },
-        ))
-        return when (versions.size) {
-            0 -> supportDetails
-            1 -> versions.single()
-            else -> "${versions.first()} - ${versions.last()}"
-        }
-    }
-
-internal val Version.supportDetails: String
-    get() = supportedMinecraftVersions.takeIf { it.isNotEmpty() }?.joinToString(", ")
-        ?: serverTypes.joinToString(", ") { it.name.lowercase() }.takeIf { it.isNotBlank() }
-        ?: "Unknown"
-
 
 private fun splitDescriptionIntoLines(description: String, maxLineLengthPixels: Int, maxLines: Int): List<String> {
     val words = description.split(" ")

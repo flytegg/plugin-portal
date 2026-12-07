@@ -2,10 +2,7 @@ package gg.flyte.pluginportal.plugin.commands.recognize
 
 import gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth
 
-import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.Constants
-import gg.flyte.pluginportal.common.Hash
-import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.chat.sendFailure
 import gg.flyte.pluginportal.common.chat.sendInfo
 import gg.flyte.pluginportal.common.chat.sendSuccess
@@ -14,12 +11,13 @@ import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.commands.lamp.ReleaseChannelSuggestionProvider
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
-import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
-import gg.flyte.pluginportal.common.types.LocalPlugin
-import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.HashType
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.util.isPluginPortal
+import gg.flyte.pluginportal.common.v4.JarHashes
+import gg.flyte.pluginportal.common.v4.V4Api
+import gg.flyte.pluginportal.common.v4.V4Identify
+import gg.flyte.pluginportal.common.v4.toLocalPlugin
 import gg.flyte.pluginportal.plugin.PortalApplication
 import gg.flyte.pluginportal.plugin.commands.lamp.PluginJarFilesUnrecognisedSP
 import gg.flyte.pluginportal.plugin.commands.lamp.SafeFileName
@@ -88,62 +86,41 @@ class RecognizeSubCommand {
             if (polymartData != null) {
                 val (productId, title, version) = polymartData
                 logger.info("Found associated polymart data, fetching additional info...")
-                val plugin = API.getPluginByPlatformId(PlatformId(productId, MarketplacePlatform.POLYMART))?.platform(MarketplacePlatform.POLYMART)
+                val project = V4Api.project("polymart:$productId").orNull()
 
-                if (plugin == null) {
+                if (project == null) {
                     logger.info("Lookup failed for polymart plugin $title ($productId). Did not receive a valid response.")
                     return@async audience.sendFailure("No plugin found for $pluginFileName (polymart)")
                 }
 
                 logger.info("Adding Polymart plugin to cache - ID: $productId, Title: $title, Version: $version")
 
-                LocalPluginCache.add(polymartData.getNewLocalPlugin(plugin.entryId, sha256, sha512))
+                LocalPluginCache.add(polymartData.getNewLocalPlugin(project.id, sha256, sha512))
                 LocalPluginCache.save()
 
                 return@async audience.sendSuccess("Found Polymart plugin: $title v$version")
             }
 
-            val recognized = API.recognizePlugins(listOf(Hash(sha256, sha512)))?.get(sha256)
-            val recognizedPlugin = recognized?.plugin
+            val hashes = JarHashes(sha256, sha512)
+            val identified = V4Identify.identify(listOf(hashes))
+                ?: return@async audience.sendFailure("Could not reach the Plugin Portal catalog. Try again later.")
+            val local = identified[hashes]?.toLocalPlugin(hashes, channel?.takeIf { it.isNotBlank() })
 
-            if (recognized == null || recognizedPlugin == null) {
+            if (local == null) {
                 logger.info("Unable to find a match for '$pluginFileName'")
                 return@async audience.sendFailure("No plugin found for $pluginFileName")
             }
 
-            val platformPlugin = recognizedPlugin.platforms.best ?: return@async audience.sendFailure("Could not find an available platform")
-            val version = recognized.version
-                ?: platformPlugin.newestCompatibleVersion(null, gg.flyte.pluginportal.common.util.currentServerTypePreference(), gg.flyte.pluginportal.common.util.currentMinecraftVersion())?.versionNumber
-                ?: return@async audience.sendFailure("No compatible version found for ${recognizedPlugin.name}")
-
-            logger.info("Adding $platformPlugin plugin to cache ${platformPlugin.platformId} ${recognizedPlugin.name}")
-
-            LocalPluginCache.add(
-                LocalPlugin(
-                    platformPlugin.entryId,
-                    platformPlugin.platformId,
-                    recognizedPlugin.name,
-                    version,
-                    platformPlugin.platform,
-                    sha256,
-                    sha512,
-                    System.currentTimeMillis(),
-                    preferredChannel = channel?.takeIf { it.isNotBlank() },
-                )
-            )
+            logger.info("Adding ${local.platform} plugin to cache ${local.platformId} ${local.name}")
+            LocalPluginCache.add(local)
 
             LocalPluginCache.save()
             // instantly rename file
             // Never replace another JAR that already has this name; the plugin is tracked by hash either way.
-            File(pluginFile.parentFile, recognizedPlugin.getFullDownloadedName(platformPlugin.platform))
+            File(pluginFile.parentFile, "[PP] ${local.name.replace(Regex("[/\\\\]"), "")} (${local.platform}).jar")
                 .takeUnless(File::exists)?.let(pluginFile::renameTo)
 
-            async {
-                // Load into the marketplace cache.
-                MarketplacePluginCache.getOrFetchPluginById(platformPlugin.platform, platformPlugin.platformId)
-            }
-
-            audience.sendSuccess("Found plugin: ${recognizedPlugin.name} from ${platformPlugin.platform}.")
+            audience.sendSuccess("Found plugin: ${local.name} from ${local.platform}.")
         }
     }
 }

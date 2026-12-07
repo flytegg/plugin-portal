@@ -8,8 +8,6 @@ object DownloadManager {
     
     init {
         // Register adapters in priority order
-        registerAdapter(PolymartAdapter())
-        registerAdapter(StandardMarketplaceAdapter())
         registerAdapter(CustomURLAdapter())
     }
     

@@ -1,0 +1,163 @@
+package gg.flyte.pluginportal.common.v4
+
+import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.Constants
+import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
+import gg.flyte.pluginportal.common.managers.LocalPluginCache.managedFiles
+import gg.flyte.pluginportal.common.managers.PluginModificationManager
+import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
+import gg.flyte.pluginportal.common.types.LocalPlugin
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.util.HashType
+import gg.flyte.pluginportal.common.util.download
+import java.io.File
+import java.net.URL
+
+/** The project a pick belongs to, as far as the installer needs it. */
+class V4Target(
+    val projectId: String,
+    val name: String,
+    /** The listing ID on each marketplace, from the project or search answer. Fetched on demand when empty. */
+    listings: Map<MarketplacePlatform, String> = emptyMap(),
+    private val listingUrls: Map<MarketplacePlatform, String?> = emptyMap(),
+) {
+    private var loaded: V4Project? = null
+    private val listings = listings.toMutableMap()
+
+    private fun load(): V4Project? = loaded ?: V4Api.project(projectId).orNull()?.also { project ->
+        loaded = project
+        project.listings.orEmpty().forEach { listing -> marketplaceOf(listing.marketplace)?.let { listings.putIfAbsent(it, listing.id) } }
+    }
+
+    fun listingId(marketplace: MarketplacePlatform): String? = listings[marketplace] ?: load()?.let { listings[marketplace] }
+
+    /** The listing page when the caller already knew it; never asks the API. */
+    fun knownListingUrl(marketplace: MarketplacePlatform): String? = listingUrls[marketplace] ?: loaded?.listings.orEmpty()
+        .firstOrNull { marketplaceOf(it.marketplace) == marketplace }?.url
+
+    fun listingUrl(marketplace: String?): String? {
+        val platform = marketplace?.let(::marketplaceOf)
+        platform?.let { listingUrls[it] }?.let { return it }
+        val listing = load()?.listings.orEmpty()
+        return (listing.firstOrNull { it.marketplace == marketplace } ?: listing.firstOrNull())?.url
+    }
+
+    companion object {
+        fun of(plugin: gg.flyte.pluginportal.common.types.Plugin) = V4Target(
+            plugin.id, plugin.name,
+            plugin.platforms.asList().associate { it.platform to it.platformId },
+            plugin.platforms.asList().associate { it.platform to it.webpageURL },
+        )
+
+        fun of(project: V4Project) = V4Target(
+            project.id, project.name,
+            project.listings.orEmpty().mapNotNull { l -> marketplaceOf(l.marketplace)?.let { it to l.id } }.toMap(),
+            project.listings.orEmpty().mapNotNull { l -> marketplaceOf(l.marketplace)?.let { it to l.url } }.toMap(),
+        )
+    }
+}
+
+sealed interface InstallOutcome {
+    data class Installed(val plugin: LocalPlugin) : InstallOutcome
+    /** [reason] is one or two sentences for chat, the dashboard and the console alike. */
+    data class Failed(val reason: String) : InstallOutcome
+}
+
+/** Downloads exactly what the API picked, checks it against the answer's hash, and tracks it. */
+object V4Installer {
+    /**
+     * [replacing] is the installed plugin for an update or marketplace switch: the new JAR is staged in the
+     * update folder under the installed file name, which Spigot's update folder needs.
+     */
+    fun install(
+        target: V4Target,
+        pick: V4Pick,
+        replacing: LocalPlugin? = null,
+        preferredChannel: String? = replacing?.preferredChannel,
+        excludedFromUpdates: Boolean = replacing?.excludedFromUpdates ?: false,
+    ): InstallOutcome = PluginModificationManager.exclusive { installExclusive(target, pick, replacing, preferredChannel, excludedFromUpdates) }
+
+    private fun installExclusive(
+        target: V4Target,
+        pick: V4Pick,
+        replacing: LocalPlugin?,
+        preferredChannel: String?,
+        excludedFromUpdates: Boolean,
+    ): InstallOutcome {
+        val plan = when (val plan = planDownload(pick)) {
+            is DownloadPlan.Fetch -> plan
+            is DownloadPlan.Refused -> return InstallOutcome.Failed(plan.reason)
+            is DownloadPlan.Manual -> return InstallOutcome.Failed(manualDownload(target, pick, plan.marketplace))
+        }
+
+        // The source the API chose names the marketplace; a source without one (GitHub) keeps the tracked listing.
+        val sourcePlatform = marketplaceOf(plan.marketplace)
+        val platform = sourcePlatform ?: replacing?.platform ?: target.anyListing()?.first
+            ?: return InstallOutcome.Failed("${target.name} has no marketplace listing Plugin Portal can track.")
+        // The tracked listing when the source is unchanged; otherwise the project's listing on the new marketplace.
+        val platformId = replacing?.platformId?.takeIf { replacing.platform == platform }
+            ?: target.listingId(platform)
+            ?: return InstallOutcome.Failed("Could not find ${target.name}'s ${platform.displayName} listing.")
+        if (!Config.isDownloadPlatformEnabled(platform)) {
+            return InstallOutcome.Failed("${target.name} ${pick.version} downloads from ${platform.displayName}, which DownloadPlatforms.Disabled in config.yml turns off.")
+        }
+
+        val replaced = replacing ?: LocalPluginCache.find { it.projectId == target.projectId }
+        val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
+        val fileName = installedName ?: "[PP] ${target.name.replace(UNSAFE_NAME, "")} ($platform).jar"
+        val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
+        if (jar.exists()) {
+            val sha256 = HashType.SHA256.hash(jar)
+            val ownedHere = LocalPluginCache.any { owner ->
+                owner.sha256.equals(sha256, true) && (owner === replacing || owner.projectId == target.projectId ||
+                    (owner.platform == platform && owner.platformId == platformId))
+            }
+            if (!ownedHere) return InstallOutcome.Failed("${jar.name} is already there and isn't tracked. Rename or remove it first.")
+        }
+        if (replacing == null && replaced != null) return InstallOutcome.Failed("This plugin is already installed")
+
+        var failure: String? = null
+        val file = download(URL(plan.url), jar, null, expectedSha256 = plan.sha256, expectedSha512 = plan.sha512, onFailure = { failure = it })
+            ?: return InstallOutcome.Failed(failure ?: "Download failed")
+
+        LocalPluginCache.removeIf { plugin ->
+            plugin === replacing || plugin.projectId == target.projectId || (plugin.platform == platform && plugin.platformId == platformId)
+        }
+        val installed = LocalPlugin(
+            entryId = target.projectId,
+            platformId = platformId,
+            name = replacing?.name ?: target.name,
+            version = pick.version,
+            platform = platform,
+            sha256 = HashType.SHA256.hash(file),
+            sha512 = HashType.SHA512.hash(file),
+            installedAt = System.currentTimeMillis(),
+            preferredChannel = preferredChannel,
+            excludedFromUpdates = excludedFromUpdates,
+            projectId = target.projectId,
+            versionId = pick.download?.versionId ?: pick.id,
+        )
+        LocalPluginCache.add(installed)
+        LocalPluginCache.save()
+
+        val link = target.knownListingUrl(platform)
+        if (replacing == null) DiscordWebhookNotifier.managedPluginInstalled(installed, link)
+        else if (replacing.platform != platform) DiscordWebhookNotifier.managedPluginPlatformSwitched(replacing, installed, link)
+        else DiscordWebhookNotifier.managedPluginUpdated(replacing, installed, link = link)
+        return InstallOutcome.Installed(installed)
+    }
+
+    private fun V4Target.anyListing(): Pair<MarketplacePlatform, String>? =
+        MarketplacePlatform.entries.firstNotNullOfOrNull { platform -> listingId(platform)?.let { platform to it } }
+
+    private val UNSAFE_NAME = Regex("[/\\\\]")
+}
+
+/** Said when the API picked a version but has no direct download for it. */
+fun manualDownload(target: V4Target, pick: V4Pick, marketplace: String?): String {
+    val url = target.listingUrl(marketplace)
+    return "${target.name} ${pick.version} has no direct download. Download it from ${url ?: "its marketplace page"}, " +
+        "put it in the plugins folder, then run /${runCatching { PluginPortalBase.plugin.commandName }.getOrDefault("pp")} recognize."
+}

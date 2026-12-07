@@ -1,0 +1,113 @@
+package gg.flyte.pluginportal.common.v4
+
+import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
+import gg.flyte.pluginportal.common.types.InstallChoice
+import gg.flyte.pluginportal.common.types.LocalPlugin
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+
+/** What an install or update did. Local commands, the editor and network operations all show these. */
+sealed interface ChangeResult {
+    data class Done(val plugin: LocalPlugin, val answer: V4Resolve, val pick: V4Pick) : ChangeResult
+    /** The API picked nothing: its reason and skipped versions say why. */
+    data class Refused(val answer: V4Resolve) : ChangeResult
+    data class UpToDate(val answer: V4Resolve) : ChangeResult
+    /** `--version` names the build that is already installed. */
+    data class AlreadyOn(val pick: V4Pick) : ChangeResult
+    data class Failed(val reason: String) : ChangeResult
+}
+
+/** Options the user can give install and update. The API applies them; the plugin only passes them on. */
+data class ChangeOptions(
+    val channel: String? = null,
+    val version: String? = null,
+    val ignoreServerType: Boolean = false,
+    val ignoreMinecraftVersion: Boolean = false,
+) {
+    val server: V4Server get() = V4Server.current(ignoreServerType, ignoreMinecraftVersion)
+}
+
+object PluginChanges {
+    /** Resolves and installs [target]; [from] keeps the download on one marketplace. */
+    fun install(target: V4Target, from: MarketplacePlatform?, options: ChangeOptions, onInstalling: () -> Unit = {}): ChangeResult {
+        val query = ResolveQuery(ref = target.projectId, channel = options.channel, version = options.version, from = from)
+        val answer = when (val resolved = V4Api.resolve(query, options.server)) {
+            is V4Answer.Ok -> resolved.value
+            else -> return ChangeResult.Failed(resolved.failureMessage())
+        }
+        val pick = answer.pick ?: return ChangeResult.Refused(answer)
+        onInstalling()
+        val outcome = V4Installer.install(
+            target, pick,
+            preferredChannel = if (options.version != null) pick.channel else options.channel,
+            excludedFromUpdates = options.version != null,
+        )
+        return when (outcome) {
+            is InstallOutcome.Installed -> ChangeResult.Done(outcome.plugin, answer, pick)
+            is InstallOutcome.Failed -> ChangeResult.Failed(outcome.reason)
+        }
+    }
+
+    /**
+     * Asks the API for [local]'s update and installs it. With `--version` or [reinstall] the API is asked for
+     * a version to install rather than an update, so it may name the running one.
+     */
+    fun update(local: LocalPlugin, options: ChangeOptions, reinstall: Boolean = false, onInstalling: () -> Unit = {}): ChangeResult {
+        val channel = options.channel ?: local.preferredChannel
+        val asUpdate = options.version == null && !reinstall
+        val query = ResolveQuery(ref = local.ref, channel = channel, version = options.version, current = local.version.takeIf { asUpdate })
+        val answer = when (val resolved = V4Api.resolve(query, options.server)) {
+            is V4Answer.Ok -> resolved.value
+            is V4Answer.Problem -> return ChangeResult.Failed("Could not find ${local.name} in the catalog: ${resolved.detail}")
+            is V4Answer.Failed -> return ChangeResult.Failed(resolved.failureMessage())
+        }
+        val pick = answer.pick ?: return if (answer.reason == "up to date" && answer.skipped.isNullOrEmpty()) ChangeResult.UpToDate(answer)
+            else ChangeResult.Refused(answer)
+        if (options.version != null && !reinstall && isInstalledFile(local, pick)) return ChangeResult.AlreadyOn(pick)
+        onInstalling()
+
+        val outcome = V4Installer.install(
+            V4Target(answer.project.id, answer.project.name), pick, replacing = local,
+            preferredChannel = if (options.version != null) pick.channel else channel,
+            excludedFromUpdates = options.version != null || local.excludedFromUpdates,
+        )
+        return when (outcome) {
+            is InstallOutcome.Installed -> ChangeResult.Done(outcome.plugin, answer, pick)
+            is InstallOutcome.Failed -> ChangeResult.Failed(outcome.reason).also { ServerTelemetryManager.recordManagedPluginUpdateFailed() }
+        }
+    }
+
+    /** Installs an update the API already offered, as updateAll does with `POST /v4/updates` answers. */
+    fun installOffered(local: LocalPlugin, project: V4ProjectRef, pick: V4Pick): InstallOutcome =
+        V4Installer.install(V4Target(project.id, project.name), pick, replacing = local).also {
+            if (it is InstallOutcome.Failed) ServerTelemetryManager.recordManagedPluginUpdateFailed()
+        }
+
+    /** The pick's file is the installed file: same hash, or the same catalog version when the answer has no hash. */
+    internal fun isInstalledFile(local: LocalPlugin, pick: V4Pick): Boolean {
+        val file = pick.download?.file
+        file?.sha512?.let { return it.equals(local.sha512, ignoreCase = true) }
+        file?.sha256?.let { return it.equals(local.sha256, ignoreCase = true) }
+        return local.versionId != null && local.versionId == (pick.download?.versionId ?: pick.id)
+    }
+}
+
+/** The opt-in the plugin can offer for a refusal, as an install option. */
+fun V4Resolve.offeredChoice(): InstallChoice? = when (offeredOverride()?.second) {
+    "--ignoreMinecraftVersion" -> InstallChoice(ignoreMinecraftVersion = true)
+    "--channel beta" -> InstallChoice(channel = "beta")
+    else -> null
+}
+
+/** One line said after an install or update; a warning when the build may not load. */
+data class ChangeNote(val text: String, val warning: Boolean = false)
+
+/** After an install: the API's reason, then the Minecraft and prerelease warnings that apply. */
+fun changeNotes(name: String, pick: V4Pick, answer: V4Resolve, options: ChangeOptions): List<ChangeNote> = listOfNotNull(
+    ChangeNote("${pick.version}: ${answer.reason}."),
+    if (options.ignoreMinecraftVersion) ChangeNote("$name ${pick.version} was installed without the Minecraft version check. It may not load; check the console after a restart.", warning = true) else null,
+    if (options.channel == null && options.version == null && pick.channel != "stable")
+        ChangeNote("This plugin has no stable release for your server, so $name ${pick.version} is a ${pick.channel} build.") else null,
+)
+
+/** The notes as one line of text, for the dashboard and proxies. */
+fun List<ChangeNote>.text(): String? = joinToString(" ") { it.text }.ifEmpty { null }

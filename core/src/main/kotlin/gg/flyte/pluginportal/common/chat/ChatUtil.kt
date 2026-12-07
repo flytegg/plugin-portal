@@ -78,6 +78,7 @@ fun Audience.sendFailure(msg: String) = send(Status.FAILURE, msg)
 fun Audience.sendInfo(msg: String) = send(Status.INFO, msg)
 fun Audience.sendSuccess(msg: String) = send(Status.SUCCESS, msg)
 fun Audience.sendWarning(msg: String) = send(Status.WARNING, msg)
+fun Audience.sendNote(note: gg.flyte.pluginportal.common.v4.ChangeNote) = if (note.warning) sendWarning(note.text) else sendInfo(note.text)
 
 fun progress(action: String, target: String): Component =
     textSecondary("$action ").appendPrimary(target).appendSecondary("...")

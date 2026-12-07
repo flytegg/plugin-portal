@@ -3,6 +3,11 @@ package gg.flyte.pluginportal.plugin.commands
 import gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth
 
 import gg.flyte.pluginportal.common.API
+import gg.flyte.pluginportal.common.v4.ChangeOptions
+import gg.flyte.pluginportal.common.v4.ChangeResult
+import gg.flyte.pluginportal.common.v4.PluginChanges
+import gg.flyte.pluginportal.common.v4.V4Target
+import gg.flyte.pluginportal.common.v4.refusal
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.chat.*
@@ -115,19 +120,14 @@ class ImportSubCommand {
                             continue
                         }
 
-                        val response = MarketplacePluginCache.installPlugin(
-                            audience,
-                            plugin,
-                            platform,
-                            Constants.INSTALL_DIRECTORY
-                        )
-
-                        if (response.success) {
-                            audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, response.meta?.version, platform, restart = false))
-                            successCount++
-                        } else {
-                            response.alertFailure(audience)
-                            failCount++
+                        when (val result = PluginChanges.install(V4Target.of(plugin), platform, ChangeOptions())) {
+                            is ChangeResult.Done -> {
+                                audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, result.plugin.version, platform, restart = false))
+                                successCount++
+                            }
+                            is ChangeResult.Refused -> { audience.sendFailure(result.answer.refusal()); failCount++ }
+                            is ChangeResult.Failed -> { audience.sendFailure(result.reason); failCount++ }
+                            is ChangeResult.UpToDate, is ChangeResult.AlreadyOn -> skipCount++
                         }
 
                         // Add delay between installations
