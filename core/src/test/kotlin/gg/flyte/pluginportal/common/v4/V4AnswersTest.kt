@@ -122,9 +122,11 @@ class V4AnswersTest {
 
     @Test
     fun `projects become chat entries per marketplace, with the project as their entry`() {
-        val project = V4Project("prj_DzpiPpG2St7w", "LuckPerms", "Permissions", "lucko", null, 11990208, listOf("bukkit"), listOf(
-            V4Listing("spigot", "28140", "LuckPerms", "Luck", "https://www.spigotmc.org/resources/28140", 9075203, "downloadable"),
-            V4Listing("modrinth", "Vebnzrzj", "LuckPerms", "lucko", null, 3214416, "downloadable"),
+        val project = V4Project("prj_DzpiPpG2St7w", "LuckPerms", "Permissions", "lucko", null, 11990208, listOf("paper"), listings = listOf(
+            V4Listing("spigot", "28140", "LuckPerms", "Luck", "https://www.spigotmc.org/resources/28140", 9075203, "downloadable",
+                rating = V4Rating(1087, 4.7), updatedAt = "2026-08-06T19:38:34.000Z"),
+            V4Listing("modrinth", "Vebnzrzj", "LuckPerms", "lucko", null, 3214416, "downloadable", summary = "Modrinth summary", followers = 1790),
+            V4Listing("polymart", "3630", "LuckPerms", "x", null, 1, "premium", price = V4Price(4.99, "USD")),
             V4Listing("github", "LuckPerms/LuckPerms", "LuckPerms", "lucko", null, 0, "downloadable"),
         )).toPlugin()
 
@@ -132,10 +134,23 @@ class V4AnswersTest {
         assertEquals("28140", project.platform(MarketplacePlatform.SPIGOTMC)?.platformId)
         assertEquals("Luck", project.platform(MarketplacePlatform.SPIGOTMC)?.author)
         assertEquals("Vebnzrzj", project.platform(MarketplacePlatform.MODRINTH)?.platformId)
-        assertEquals(listOf(MarketplacePlatform.MODRINTH, MarketplacePlatform.SPIGOTMC), project.platforms.available)
+        assertEquals(listOf(MarketplacePlatform.MODRINTH, MarketplacePlatform.SPIGOTMC, MarketplacePlatform.POLYMART), project.platforms.available)
 
-        val summary = V4ProjectSummary("prj_1", "Essentials", null, "md", null, 5, null, listOf("hangar:EssentialsX", "broken")).toPlugin()
-        assertEquals("EssentialsX", summary.platform(MarketplacePlatform.HANGAR)?.platformId)
-        assertEquals(listOf(MarketplacePlatform.HANGAR), summary.platforms.available)
+        // Each listing keeps its own stats for the view hover.
+        val spigot = project.platforms.spigotmc!!
+        assertEquals(gg.flyte.pluginportal.common.types.SpigotMCRating(1087, 4.7), spigot.rating)
+        assertEquals(java.time.Instant.parse("2026-08-06T19:38:34Z"), spigot.lastModified?.toInstant())
+        assertEquals("Permissions", spigot.description)
+        assertEquals(1790, project.platforms.modrinth!!.followers)
+        assertEquals("Modrinth summary", project.platforms.modrinth!!.description)
+        assertEquals(gg.flyte.pluginportal.common.types.PolymartPremium(4.99, "USD"), project.platforms.polymart!!.premium)
+
+        // Search and project lookups return this same object inside a cursor list.
+        val list = assertIs<V4Answer.Ok<V4ProjectList>>(answerOf(200,
+            """{"object":"list","url":"/v4/search","data":[{"id":"prj_1","name":"X","downloads":1,"listings":[{"marketplace":"hangar","id":"X","downloads":1,"status":"downloadable","stars":12}]}],"hasMore":true,"nextCursor":"2.abc"}""",
+            V4ProjectList::class.java)).value
+        assertTrue(list.hasMore)
+        assertEquals("2.abc", list.nextCursor)
+        assertEquals(12, list.data.single().toPlugin().platforms.hangar!!.stars)
     }
 }

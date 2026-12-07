@@ -69,9 +69,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
                 val matches = plugins().filter { it.name.contains(q, ignoreCase = true) }
                     .filter { plugin -> query["marketplace"] == null || plugin.platforms.asList().any { it.platform.v4 == query["marketplace"] } }
                     .take(query["limit"]?.toIntOrNull() ?: 20)
-                exchange.json(mapOf("data" to matches.map { plugin ->
-                    project(plugin) + ("listings" to plugin.platforms.asList().map { "${it.platform.v4}:${it.platformId}" })
-                }, "next" to null))
+                exchange.json(list(path, matches.map(::fullProject)))
             }
             path.startsWith("/v4/projects/") && path.endsWith("/versions") -> {
                 val plugin = find(java.net.URLDecoder.decode(path.removePrefix("/v4/projects/").removeSuffix("/versions"), Charsets.UTF_8))
@@ -81,19 +79,16 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
                 val versions = plugin.platforms.asList().filter { it.platform.v4 !in excluded(query["exclude"]) }
                     .flatMap { entry -> entry.versions.map { entry to it } }.sortedByDescending { it.second.releasedAt }
                     .distinctBy { it.second.versionNumber }
-                exchange.json(mapOf("data" to versions.map { (entry, v) -> mapOf(
+                exchange.json(list(path, versions.map { (entry, v) -> mapOf(
                     "id" to "ver_${v.versionNumber}", "version" to v.versionNumber, "channel" to v.releaseChannel, "publishedAt" to null,
                     "marketplaces" to listOf(entry.platform.v4), "mc" to "unknown",
                     "skip" to skips[v.versionNumber]?.let { mapOf("why" to it["why"], "override" to it["override"]) },
-                ) }, "next" to null))
+                ) }))
             }
             path.startsWith("/v4/projects/") -> {
                 val plugin = find(java.net.URLDecoder.decode(path.removePrefix("/v4/projects/"), Charsets.UTF_8))
                     ?: return exchange.reply(404, """{"code":"project_not_found","detail":"No plugin matches it.","status":404}""")
-                exchange.json(project(plugin) + ("listings" to plugin.platforms.asList().map { entry -> mapOf(
-                    "marketplace" to entry.platform.v4, "id" to entry.platformId, "name" to plugin.name, "author" to entry.author,
-                    "url" to entry.webpageURL, "downloads" to entry.downloads, "status" to "downloadable",
-                ) }))
+                exchange.json(fullProject(plugin))
             }
             path == "/v4/resolve" -> {
                 val plugin = find(query["ref"].orEmpty())
@@ -158,6 +153,18 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     // ---- /v4: the fake answers the way the API does, from [plugins], so the plugin's commands run unchanged ----
 
     private val MarketplacePlatform.v4 get() = if (this == MarketplacePlatform.SPIGOTMC) "spigot" else name.lowercase()
+
+    /** The API's cursor list; the fake always answers in one page. */
+    private fun list(url: String, data: List<Any?>) = mapOf("object" to "list", "url" to url, "data" to data, "hasMore" to false, "nextCursor" to null)
+
+    /** The Project object search and `/v4/projects/{ref}` both return, with full listings. */
+    private fun fullProject(plugin: Plugin) = project(plugin) + ("listings" to plugin.platforms.asList().map { entry -> mapOf(
+        "marketplace" to entry.platform.v4, "id" to entry.platformId, "name" to plugin.name, "author" to entry.author,
+        "url" to entry.webpageURL, "downloads" to entry.downloads, "status" to "downloadable",
+        "summary" to entry.description, "icon" to entry.iconURL,
+        "followers" to (entry as? gg.flyte.pluginportal.common.types.ModrinthPlatformEntry)?.followers,
+        "updatedAt" to entry.lastModified?.toInstant()?.toString(),
+    ) })
 
     private fun ref(plugin: Plugin) = mapOf("id" to "prj_${plugin.id}", "name" to plugin.name)
     private fun project(plugin: Plugin): Map<String, Any?> = ref(plugin) + mapOf(

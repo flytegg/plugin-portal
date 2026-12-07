@@ -17,20 +17,6 @@ import java.net.URLEncoder
 
 // Answers from /v4, field for field. The API decides; the plugin reads these and acts on them.
 
-data class V4ProjectSummary(
-    val id: String,
-    val name: String,
-    val summary: String?,
-    val author: String?,
-    val icon: String?,
-    val downloads: Long,
-    val servers: List<String>?,
-    /** `marketplace:id`, such as `modrinth:Vebnzrzj`. */
-    val listings: List<String>?,
-)
-
-data class V4SearchPage(val data: List<V4ProjectSummary>, val next: String?)
-
 data class V4Listing(
     val marketplace: String,
     val id: String,
@@ -40,7 +26,24 @@ data class V4Listing(
     val downloads: Long,
     /** "downloadable", "external" (author's site only) or "premium" (paid). */
     val status: String,
+    val summary: String? = null,
+    val icon: String? = null,
+    /** Modrinth followers. */
+    val followers: Long? = null,
+    /** Hangar stars. */
+    val stars: Long? = null,
+    /** SpigotMC rating. */
+    val rating: V4Rating? = null,
+    /** Polymart reviews. */
+    val reviews: V4Reviews? = null,
+    /** Set when the listing is paid. */
+    val price: V4Price? = null,
+    val updatedAt: String? = null,
 )
+
+data class V4Rating(val count: Long, val average: Double)
+data class V4Reviews(val count: Long, val stars: Double)
+data class V4Price(val amount: Double, val currency: String)
 
 data class V4Project(
     val id: String,
@@ -50,8 +53,13 @@ data class V4Project(
     val icon: String?,
     val downloads: Long,
     val servers: List<String>?,
+    val latestVersionAt: String? = null,
     val listings: List<V4Listing>?,
 )
+
+/** A cursor list: `{ object: "list", url, data, hasMore, nextCursor }`. Pass [nextCursor] as `startingAfter`. */
+data class V4ProjectList(val data: List<V4Project>, val hasMore: Boolean, val nextCursor: String?)
+data class V4VersionList(val data: List<V4ListedVersion>, val hasMore: Boolean, val nextCursor: String?)
 
 data class V4ProjectRef(val id: String, val name: String)
 
@@ -107,7 +115,6 @@ data class V4ListedVersion(
 )
 
 data class V4VersionSkip(val why: String, val override: String?)
-data class V4VersionPage(val data: List<V4ListedVersion>, val next: String?)
 
 data class V4InstalledPlugin(
     val ref: String? = null,
@@ -272,7 +279,7 @@ object V4Api {
         get() = runCatching { PluginPortalBase.plugin.description.version }.getOrDefault("dev")
 
     /** [marketplace] keeps projects listed there. */
-    fun search(q: String, server: V4Server? = V4Server.current(), limit: Int = 50, marketplace: MarketplacePlatform? = null): V4Answer<V4SearchPage> =
+    fun search(q: String, server: V4Server? = V4Server.current(), limit: Int = 50, marketplace: MarketplacePlatform? = null): V4Answer<V4ProjectList> =
         get(searchUrl(baseUrl(), q, server, limit, marketplace), server ?: V4Server.current())
 
     /** [ref]: `prj_…`, `marketplace:id`, an old 24-character ID or a slug. */
@@ -283,7 +290,7 @@ object V4Api {
         get(resolveUrl(baseUrl(), query, server, excluded()), server)
 
     /** `GET /v4/projects/{ref}/versions`: the first page, newest first, each with why it doesn't fit this server. */
-    fun versions(ref: String, channel: String? = null, server: V4Server = V4Server.current(), limit: Int = 100): V4Answer<V4VersionPage> =
+    fun versions(ref: String, channel: String? = null, server: V4Server = V4Server.current(), limit: Int = 100): V4Answer<V4VersionList> =
         get(versionsUrl(baseUrl(), ref, server, channel, excluded(), limit), server)
 
     /** One request for every installed plugin, split only past the API's limit of [MAX_UPDATES]. */

@@ -10,41 +10,36 @@ import gg.flyte.pluginportal.common.types.PolymartRating
 import gg.flyte.pluginportal.common.types.SpigotMCPlatformEntry
 import gg.flyte.pluginportal.common.types.SpigotMCRating
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.types.PolymartPremium
+import java.time.Instant
 import java.util.Date
 
 /**
- * A v4 project in the shape the chat views already draw. Listings become marketplace entries; the
- * entry ID is the project ID. Versions stay empty: which version to install is a `resolve` answer.
+ * A v4 project in the shape the chat views already draw. Each listing becomes a marketplace entry with its own
+ * stats; the entry ID is the project ID. Versions stay empty: which version to install is a `resolve` answer.
  */
-fun V4Project.toPlugin(): Plugin = plugin(id, name, downloads, listings.orEmpty().map { listing ->
-    Entry(listing.marketplace, listing.id, listing.author ?: author, listing.downloads)
-}, summary, icon)
-
-fun V4ProjectSummary.toPlugin(): Plugin = plugin(id, name, downloads, listings.orEmpty().mapNotNull { listing ->
-    val marketplace = listing.substringBefore(':', "")
-    val id = listing.substringAfter(':', "")
-    if (marketplace.isEmpty() || id.isEmpty()) null else Entry(marketplace, id, author, 0)
-}, summary, icon)
-
-private data class Entry(val marketplace: String, val id: String, val author: String?, val downloads: Long)
-
-private fun plugin(projectId: String, name: String, downloads: Long, entries: List<Entry>, summary: String?, icon: String?): Plugin {
-    // One entry per marketplace the plugin knows; GitHub listings have none and stay out of the chat views.
-    val byMarketplace = entries.mapNotNull { entry -> marketplaceOf(entry.marketplace)?.let { it to entry } }
+fun V4Project.toPlugin(): Plugin {
+    val byMarketplace = listings.orEmpty().mapNotNull { listing -> marketplaceOf(listing.marketplace)?.let { it to listing } }
         .distinctBy { it.first }.toMap()
+    fun Long.int() = coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
     fun entry(platform: MarketplacePlatform): PlatformPlugin? {
-        val e = byMarketplace[platform] ?: return null
-        val author = e.author ?: ""
-        val count = e.downloads.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val l = byMarketplace[platform] ?: return null
+        val author = l.author ?: this.author ?: ""
+        val summary = l.summary ?: summary
+        val icon = l.icon ?: icon
+        val updated = l.updatedAt?.let { runCatching { Date.from(Instant.parse(it)) }.getOrNull() }
         return when (platform) {
-            MarketplacePlatform.MODRINTH -> ModrinthPlatformEntry(projectId, platform, e.id, author, summary, icon, count, null, emptyList(), 0, Date(0))
-            MarketplacePlatform.HANGAR -> HangarPlatformEntry(projectId, platform, e.id, author, summary, icon, count, null, emptyList(), 0)
-            MarketplacePlatform.SPIGOTMC -> SpigotMCPlatformEntry(projectId, platform, e.id, author, summary, icon, count, null, emptyList(), SpigotMCRating(0, 0.0))
-            MarketplacePlatform.POLYMART -> PolymartPlatformEntry(projectId, platform, e.id, author, summary, icon, count, null, emptyList(), PolymartRating(0, 0.0), null)
+            MarketplacePlatform.MODRINTH -> ModrinthPlatformEntry(id, platform, l.id, author, summary, icon, l.downloads.int(), updated, emptyList(), (l.followers ?: 0).int(), Date(0))
+            MarketplacePlatform.HANGAR -> HangarPlatformEntry(id, platform, l.id, author, summary, icon, l.downloads.int(), updated, emptyList(), (l.stars ?: 0).int())
+            MarketplacePlatform.SPIGOTMC -> SpigotMCPlatformEntry(id, platform, l.id, author, summary, icon, l.downloads.int(), updated, emptyList(),
+                SpigotMCRating(l.rating?.count?.int() ?: 0, l.rating?.average ?: 0.0))
+            MarketplacePlatform.POLYMART -> PolymartPlatformEntry(id, platform, l.id, author, summary, icon, l.downloads.int(), updated, emptyList(),
+                PolymartRating(l.reviews?.count?.int() ?: 0, l.reviews?.stars ?: 0.0), l.price?.let { PolymartPremium(it.amount, it.currency) })
         }
     }
+    // GitHub listings have no entry and stay out of the chat views.
     return Plugin(
-        projectId, name, downloads.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+        id, name, downloads.int(),
         Platforms(
             entry(MarketplacePlatform.MODRINTH) as ModrinthPlatformEntry?,
             entry(MarketplacePlatform.SPIGOTMC) as SpigotMCPlatformEntry?,
