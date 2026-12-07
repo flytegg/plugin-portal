@@ -156,6 +156,23 @@ class JarDownloadTest {
     }
 
     @Test
+    fun `without a hash the file must come from an allowed HTTPS host, checked after redirects`() {
+        val cdn = serve("/cdn.jar" to body(paperJar))
+        val api = serve("/download" to redirect("$cdn/cdn.jar"))
+        val staged = File(root, "unhashed.jar")
+        val refused = assertFailsWith<IllegalArgumentException> {
+            downloadJar(URL("$api/download"), staged, listOf(ServerType.PAPER), unhashedHosts = setOf("cdn.modrinth.com"))
+        }
+        assertTrue("127.0.0.1 is not a known marketplace host" in refused.message.orEmpty(), refused.message)
+        assertFalse(staged.exists())
+
+        // With a hash the content is what counts, wherever it is served from.
+        val sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(paperJar).joinToString("") { "%02x".format(it) }
+        downloadJar(URL("$api/download"), staged, listOf(ServerType.PAPER), expectedSha256 = sha256, unhashedHosts = setOf("cdn.modrinth.com"))
+        assertContentEquals(paperJar, staged.readBytes())
+    }
+
+    @Test
     fun `the development API URL is ignored without the development flag`() {
         val previous = System.setProperty("pluginportal.apiUrl", "http://127.0.0.1:9")
         try {

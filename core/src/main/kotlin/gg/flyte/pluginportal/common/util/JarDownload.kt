@@ -14,8 +14,19 @@ internal fun downloadStatusFailure(host: String, status: Int): String = when (st
     else -> "$host returned HTTP $status for the download."
 }
 
-/** Validate before publishing, so a failed transfer never corrupts an installed JAR. */
-fun downloadJar(url: URL, destination: File, serverTypes: List<ServerType>, expectedSha256: String? = null, apiKey: String? = null, expectedSha512: String? = null): File {
+/**
+ * Validate before publishing, so a failed transfer never corrupts an installed JAR. With [unhashedHosts] and no
+ * expected hash, the URL that finally serves the file, after redirects, must be HTTPS on one of those hosts.
+ */
+fun downloadJar(
+    url: URL,
+    destination: File,
+    serverTypes: List<ServerType>,
+    expectedSha256: String? = null,
+    apiKey: String? = null,
+    expectedSha512: String? = null,
+    unhashedHosts: Set<String>? = null,
+): File {
     require(url.protocol == "https" || (java.lang.Boolean.getBoolean("pluginportal.dev") && url.protocol == "http")) { "Downloads require HTTPS" }
     require(!Files.isSymbolicLink(destination.toPath())) { "Refusing a symbolic-link destination" }
     destination.absoluteFile.parentFile.mkdirs()
@@ -40,6 +51,11 @@ fun downloadJar(url: URL, destination: File, serverTypes: List<ServerType>, expe
                 }
                 val status = connection.responseCode
                 require(status == 200) { downloadStatusFailure(location.host, status) }
+                if (unhashedHosts != null && expectedSha256 == null && expectedSha512 == null) {
+                    require(location.protocol == "https" && location.host.lowercase() in unhashedHosts) {
+                        "The catalog has no checksum for this file and ${location.host} is not a known marketplace host."
+                    }
+                }
                 val limit = 256L * 1024 * 1024
                 require(connection.contentLengthLong <= limit) { "Plugin exceeds the 256 MiB limit" }
                 connection.inputStream.use { input ->
