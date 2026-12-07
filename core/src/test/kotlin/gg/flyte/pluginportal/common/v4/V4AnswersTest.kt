@@ -33,10 +33,12 @@ class V4AnswersTest {
 
     @Test
     fun `a file without any hash downloads only over HTTPS from a marketplace host`() {
-        for (url in listOf("https://cdn.modrinth.com/data/x/a.jar", "https://github.com/o/r/releases/download/v1/a.jar", "https://api.spiget.org/v2/resources/1/download")) {
+        for (url in listOf("https://cdn.modrinth.com/data/x/a.jar", "https://hangarcdn.papermc.io/a.jar", "https://api.spiget.org/v2/resources/1/download")) {
             assertIs<DownloadPlan.Fetch>(planDownload(pick(source("modrinth", url))), url)
         }
-        for (url in listOf("https://example.com/a.jar", "http://cdn.modrinth.com/a.jar", "https://cdn.modrinth.com.evil.test/a.jar")) {
+        // GitHub release assets carry a digest, so a GitHub file without one is not trusted.
+        for (url in listOf("https://example.com/a.jar", "http://cdn.modrinth.com/a.jar", "https://cdn.modrinth.com.evil.test/a.jar",
+            "https://github.com/o/r/releases/download/v1/a.jar")) {
             assertIs<DownloadPlan.Refused>(planDownload(pick(source("modrinth", url))), url)
         }
     }
@@ -97,6 +99,25 @@ class V4AnswersTest {
         // No hash in the answer: the catalog version decides, never the version string.
         assertTrue(PluginChanges.isInstalledFile(local, pick(source("spigot", "https://api.spiget.org/x"))))
         assertFalse(PluginChanges.isInstalledFile(local.copy(versionId = null), pick(source("spigot", "https://api.spiget.org/x"))))
+    }
+
+    @Test
+    fun `dependencies the catalog knows become exact installs, matched by the depend name`() {
+        val answer = V4Resolve(V4ProjectRef("prj_p", "Multiverse-Portals"), null, "x", emptyList(), null, listOf(
+            V4Dependency("Multiverse-Core", V4ProjectRef("prj_core", "Multiverse-Core")),
+            V4Dependency("Vault", null),
+        ))
+        val known = answer.knownDependencies()
+        assertEquals(gg.flyte.pluginportal.common.util.DependencyHint("Multiverse-Core", "/pp install Multiverse-Core", "/pp install prj_core --byId", install = true),
+            gg.flyte.pluginportal.common.util.dependencyHint("multiverse-core", known, null, "pp"))
+        assertFalse(gg.flyte.pluginportal.common.util.dependencyHint("Vault", known, null, "pp").install)
+    }
+
+    @Test
+    fun `version completion lists versions that fit first, each group newest first`() {
+        fun v(number: String, skip: String? = null) = V4ListedVersion("ver_$number", number, "stable", null, listOf("modrinth"), "listed", skip?.let { V4VersionSkip(it, null) })
+        assertEquals(listOf("2.1", "2.0", "3.0", "2.2-beta"),
+            listOf(v("3.0", "not listed for Minecraft 1.21.4"), v("2.2-beta", "beta"), v("2.1"), v("2.0")).suggestions())
     }
 
     @Test

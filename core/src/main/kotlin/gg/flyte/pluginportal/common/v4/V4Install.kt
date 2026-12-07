@@ -1,8 +1,8 @@
 package gg.flyte.pluginportal.common.v4
 
-import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.managers.LEGACY_ENTRY_ID_PREFIX
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.managedFiles
@@ -24,12 +24,21 @@ class V4Target(
     private val listingUrls: Map<MarketplacePlatform, String?> = emptyMap(),
 ) {
     private var loaded: V4Project? = null
+    private var lookedUp = false
     private val listings = listings.toMutableMap()
 
-    private fun load(): V4Project? = loaded ?: V4Api.project(projectId).orNull()?.also { project ->
-        loaded = project
-        project.listings.orEmpty().forEach { listing -> marketplaceOf(listing.marketplace)?.let { listings.putIfAbsent(it, listing.id) } }
+    /** The project's full listings, asked of the API at most once. */
+    private fun load(): V4Project? {
+        if (lookedUp) return loaded
+        lookedUp = true
+        return V4Api.project(projectId).orNull()?.also { project ->
+            loaded = project
+            project.listings.orEmpty().forEach { listing -> marketplaceOf(listing.marketplace)?.let { listings.putIfAbsent(it, listing.id) } }
+        }
     }
+
+    /** Whether [local] tracks this project: by project ID, or for records 3.x wrote, by one of the project's listings. */
+    fun tracks(local: LocalPlugin): Boolean = local.projectId == projectId || listingId(local.platform) == local.platformId
 
     fun listingId(marketplace: MarketplacePlatform): String? = listings[marketplace] ?: load()?.let { listings[marketplace] }
 
@@ -100,11 +109,8 @@ object V4Installer {
         val platformId = replacing?.platformId?.takeIf { replacing.platform == platform }
             ?: target.listingId(platform)
             ?: return InstallOutcome.Failed("Could not find ${target.name}'s ${platform.displayName} listing.")
-        if (!Config.isDownloadPlatformEnabled(platform)) {
-            return InstallOutcome.Failed("${target.name} ${pick.version} downloads from ${platform.displayName}, which DownloadPlatforms.Disabled in config.yml turns off.")
-        }
-
-        val replaced = replacing ?: LocalPluginCache.find { it.projectId == target.projectId }
+        // Every resolve and updates call excludes the marketplaces config.yml turns off, so the source is enabled.
+        val replaced = replacing ?: LocalPluginCache.find(target::tracks)
         val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
         val fileName = installedName ?: "[PP] ${target.name.replace(UNSAFE_NAME, "")} ($platform).jar"
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
@@ -119,14 +125,17 @@ object V4Installer {
         if (replacing == null && replaced != null) return InstallOutcome.Failed("This plugin is already installed")
 
         var failure: String? = null
-        val file = download(URL(plan.url), jar, null, expectedSha256 = plan.sha256, expectedSha512 = plan.sha512, onFailure = { failure = it })
+        val file = download(URL(plan.url), jar, null, expectedSha256 = plan.sha256, expectedSha512 = plan.sha512,
+            unhashedHosts = UNHASHED_HOSTS, onFailure = { failure = it })
             ?: return InstallOutcome.Failed(failure ?: "Download failed")
 
         LocalPluginCache.removeIf { plugin ->
-            plugin === replacing || plugin.projectId == target.projectId || (plugin.platform == platform && plugin.platformId == platformId)
+            plugin === replacing || target.tracks(plugin) || (plugin.platform == platform && plugin.platformId == platformId)
         }
         val installed = LocalPlugin(
-            entryId = target.projectId,
+            // 3.x reads entryId; one it resolves itself keeps a rollback working. The project ID has its own field.
+            entryId = replacing?.entryId?.takeIf { replacing.platform == platform && replacing.platformId == platformId }
+                ?: legacyEntryId(platform, platformId),
             platformId = platformId,
             name = replacing?.name ?: target.name,
             version = pick.version,
@@ -154,6 +163,10 @@ object V4Installer {
 
     private val UNSAFE_NAME = Regex("[/\\\\]")
 }
+
+/** The entry ID 3.x writes for a listing it has not resolved yet, and resolves itself on load. */
+internal fun legacyEntryId(platform: MarketplacePlatform, platformId: String) =
+    "$LEGACY_ENTRY_ID_PREFIX${platform.name.lowercase()}:$platformId"
 
 /** Said when the API picked a version but has no direct download for it. */
 fun manualDownload(target: V4Target, pick: V4Pick, marketplace: String?): String {

@@ -28,6 +28,8 @@ import gg.flyte.pluginportal.common.v4.failureMessage
 import gg.flyte.pluginportal.common.v4.marketplaceOf
 import gg.flyte.pluginportal.common.v4.offeredChoice
 import gg.flyte.pluginportal.common.v4.refusal
+import gg.flyte.pluginportal.common.v4.knownDependencies
+import gg.flyte.pluginportal.common.v4.skippedText
 import gg.flyte.pluginportal.common.v4.text
 import gg.flyte.pluginportal.common.v4.v4Name
 import net.kyori.adventure.audience.Audience
@@ -102,7 +104,12 @@ class SocketActions {
         )
         when (val result = PluginChanges.update(localPlugin, options)) {
             is ChangeResult.Done -> PluginActionResponse(true, notes(localPlugin.name, result, options, marketplacePlatform))
-            is ChangeResult.UpToDate, is ChangeResult.AlreadyOn -> PluginActionResponse(true, "Plugin is already up to date", needsRestart = false)
+            is ChangeResult.AlreadyOn -> PluginActionResponse(true, "Plugin is already up to date", needsRestart = false)
+            is ChangeResult.UpToDate -> PluginActionResponse(true, listOfNotNull(
+                "Plugin is already up to date.",
+                result.answer.skippedText().ifEmpty { null },
+                result.answer.offeredChoice()?.networkHint(id, marketplacePlatform, update = true),
+            ).joinToString(" "), needsRestart = false)
             is ChangeResult.Refused -> refusal(result.answer, id, marketplacePlatform, update = true)
             is ChangeResult.Failed -> PluginActionResponse(false, result.reason).also { PortalLogger.warn("Update failed for $platform $id: ${result.reason}") }
         }
@@ -174,7 +181,7 @@ private fun refusal(answer: V4Resolve, platformId: String, marketplace: Marketpl
 /** What the local command says after an install or update, as one text for the dashboard or proxy. */
 private fun notes(name: String, result: ChangeResult.Done, options: ChangeOptions, marketplace: MarketplacePlatform): String? =
     (listOfNotNull(changeNotes(name, result.pick, result.answer, options).text()) +
-        result.plugin.missingDependencies().map { networkDependencyHint(name, it, emptyList(), marketplace) })
+        result.plugin.missingDependencies().map { networkDependencyHint(name, it, result.answer.knownDependencies(), marketplace) })
         .joinToString(" ").ifEmpty { null }
 
 private fun LocalPlugin.missingDependencies(): List<String> =

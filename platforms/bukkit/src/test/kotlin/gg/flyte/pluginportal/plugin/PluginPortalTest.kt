@@ -304,14 +304,28 @@ class PluginPortalTest {
     }
 
     @Test
-    fun `--version is typed, not listed, and completing it asks the API nothing`() {
-        TestServer.catalog("Versioned", TestServer.version("Versioned", "2.1"))
-        LocalPluginCache.add(LocalPlugin("e-versioned", "versioned", "Versioned", "2.0", MarketplacePlatform.MODRINTH, "", "", 0))
-        TestServer.api.requests.clear()
-        assertEquals(listOf("(Type a version)"), complete("pp install Versioned --version "))
-        assertEquals(listOf("(Type a version)"), complete("pp update Versioned --version "))
+    fun `--version offers the API's version list, those that fit first, loaded once in the background`() {
+        gg.flyte.pluginportal.common.v4.V4Versions.clear()
+        TestServer.catalog("Versioned",
+            TestServer.version("Versioned", "3.0", minecraft = listOf("1.8.8"), released = 5),
+            TestServer.version("Versioned", "2.2-beta", channel = "beta", released = 4),
+            TestServer.version("Versioned", "2.1", released = 3),
+            TestServer.version("Versioned", "2.0", released = 2),
+        )
+        // Completion never waits: the first calls start the search and the version list in the background.
+        complete("pp install Versioned --version "); TestServer.awaitWorkers()
+        assertEquals(listOf("(Loading versions...)"), complete("pp install Versioned --version "))
         TestServer.awaitWorkers()
-        assertFalse(TestServer.api.requests.any { it.startsWith("/versions/") || it == "/v4/resolve" }, TestServer.api.requests.toString())
+        val loads = TestServer.api.requests.count { it.endsWith("/versions") }
+        assertEquals(1, loads, TestServer.api.requests.toString())
+
+        assertEquals(listOf("2.1", "2.0", "3.0", "2.2-beta"), complete("pp install Versioned --version "))
+        assertEquals(listOf("2.1", "2.0", "2.2-beta"), complete("pp install Versioned --version 2."))
+
+        // update completes the installed plugin by its ref, from the same cached list.
+        LocalPluginCache.add(LocalPlugin("e-versioned", "versioned", "Versioned", "2.0", MarketplacePlatform.MODRINTH, "", "", 0, projectId = "prj_versioned"))
+        assertEquals(listOf("2.1", "2.0", "3.0", "2.2-beta"), complete("pp update Versioned --version "))
+        assertEquals(loads, TestServer.api.requests.count { it.endsWith("/versions") }, "completion reads the cached list")
     }
 
     @Test

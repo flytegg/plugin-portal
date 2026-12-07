@@ -11,6 +11,8 @@ import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.v4.V4Versions
+import gg.flyte.pluginportal.common.v4.suggestions
 import revxrsal.commands.autocomplete.SuggestionProvider
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import revxrsal.commands.node.ExecutionContext
@@ -78,12 +80,33 @@ class MarketplaceSuggestionProvider: CustomSuggestionProvider({ context ->
 class ReleaseChannelSuggestionProvider: CustomSuggestionProvider({ knownChannels })
 
 /**
- * `--version`: a hint only. The API checks the version when the command runs; a version list for
- * completion needs `GET /v4/projects/{ref}/versions`, which the API does not serve yet.
+ * `--version`: the named plugin's versions from the API, those that fit this server first. A miss loads the
+ * list once in the background, so completion never waits.
  */
-class VersionSuggestionProvider: CustomSuggestionProvider({ listOf(TYPE_VERSION) })
+class VersionSuggestionProvider: CustomSuggestionProvider({ context ->
+    val args = context.input().toArgs()
+    val ref = namedRef(args)
+    if (ref == null) emptyList()
+    else V4Versions.cachedOrLoad(ref, flagValue(args, "--channel", "-c"))?.suggestions() ?: listOf(LOADING_VERSIONS)
+})
 
-internal val TYPE_VERSION = completionHint("Type a version")
+internal val LOADING_VERSIONS = completionHint("Loading versions...")
+
+/** The project `install` or `update` would ask the API about, once the plugin is known. */
+private fun namedRef(args: List<String>): String? = when (args.getOrNull(1)?.lowercase()) {
+    "install" -> namedPlugins(args)?.let { plugins ->
+        val marketplace = flagValue(args, "--from", "-F")?.let(MarketplacePlatform::of) ?: args.getOrNull(3)?.let(MarketplacePlatform::of)
+        (plugins.singleOrNull() ?: plugins.firstOrNull { marketplace != null && it.platforms.has(marketplace) })?.id
+    }
+    "update" -> localPlugin(args)?.ref
+    else -> null
+}
+
+/** The value typed after [names], such as `--channel beta`; null without it. */
+private fun flagValue(args: List<String>, vararg names: String): String? {
+    val index = args.indexOfFirst { arg -> names.any { it.equals(arg, ignoreCase = it.startsWith("--")) } }
+    return args.getOrNull(index + 1)?.takeIf { index >= 0 && it.isNotBlank() && !it.startsWith("-") }
+}
 
 /** Search results for the typed plugin name: exact name matches when there are any. Null until the search is cached. */
 private fun namedPlugins(args: List<String>): List<Plugin>? {

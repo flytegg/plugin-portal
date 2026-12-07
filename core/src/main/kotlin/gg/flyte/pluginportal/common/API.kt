@@ -126,16 +126,14 @@ object API {
     /** `GET /v4/search`, drawn as 3.x plugins for the chat views. [platform] keeps projects listed there. */
     fun getPlugins(prefix: String? = null, limit: Int? = 50, platform: MarketplacePlatform? = null): Array<Plugin>? {
         val query = prefix?.takeIf { it.isNotBlank() } ?: return emptyArray()
-        val page = when (val answer = V4Api.search(query.take(100), limit = limit ?: 50)) {
+        val page = when (val answer = V4Api.search(query.take(100), limit = limit ?: 50, marketplace = platform)) {
             is V4Answer.Ok -> answer.value
             else -> {
                 PluginPortalBase.plugin.logger.warning("Plugin search skipped: ${answer.failureMessage()}")
                 return null
             }
         }
-        return page.data.orEmpty().map { it.toPlugin() }
-            .filter { platform == null || it.platforms.has(platform) }
-            .toTypedArray()
+        return page.data.orEmpty().map { it.toPlugin() }.toTypedArray()
     }
 
     /** Plugin Portal's own listing, for its self-update until it moves to `/v4/self`. */

@@ -90,20 +90,21 @@ fun List<VersionDependency>.projectFor(dependency: String): VersionDependency? {
 /** What to show for one missing dependency: the exact install when the marketplace names the project, else a search. */
 data class DependencyHint(val name: String, val label: String, val command: String, val install: Boolean)
 
+/** Without [marketplace], a known project's ID is a v4 ref (`prj_…`) that install takes on its own. */
 fun dependencyHint(dependency: String, known: List<VersionDependency>, marketplace: MarketplacePlatform?, commandName: String): DependencyHint {
-    val project = marketplace?.let { known.projectFor(dependency) }
+    val project = known.projectFor(dependency)
     fun argument(value: String) = if (value.any(Char::isWhitespace)) value.quotedArgument() else value
     if (project == null) return DependencyHint(dependency, "/$commandName search ${argument(dependency)}", "/$commandName search ${argument(dependency)}", install = false)
-    val from = marketplace.fromArgument()
+    val from = marketplace?.fromArgument().orEmpty()
     return DependencyHint(project.name, "/$commandName install ${argument(project.name)}$from",
         "/$commandName install ${argument(project.platformId)}$from --byId", install = true)
 }
 
 /** Dashboard and proxy results are plain text: the project and marketplace when the version lists it, else a search. */
 fun networkDependencyHint(pluginName: String, dependency: String, known: List<VersionDependency>, marketplace: MarketplacePlatform?): String {
-    val project = marketplace?.let { known.projectFor(dependency) }
+    val project = known.projectFor(dependency)
         ?: return "$pluginName needs $dependency. Search for $dependency and install it."
-    return "$pluginName needs ${project.name}. Install ${project.name} from ${marketplace.displayName}."
+    return "$pluginName needs ${project.name}. Install ${project.name}" + (marketplace?.let { " from ${it.displayName}." } ?: ".")
 }
 
 /**

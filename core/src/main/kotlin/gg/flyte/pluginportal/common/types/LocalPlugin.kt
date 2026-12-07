@@ -3,6 +3,7 @@ package gg.flyte.pluginportal.common.types
 import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.v4.V4InstalledPlugin
+import gg.flyte.pluginportal.common.v4.v4Channel
 import gg.flyte.pluginportal.common.v4.v4Name
 
 /**
@@ -36,5 +37,7 @@ data class LocalPlugin(
         sha256 = sha256.takeIf { it.length == 64 },
         sha512 = sha512.takeIf { it.length == 128 },
         version = version,
+        channel = v4Channel(preferredChannel),
+        prefer = platform.v4Name,
     )
 }

@@ -54,14 +54,14 @@ object PluginChanges {
     fun update(local: LocalPlugin, options: ChangeOptions, reinstall: Boolean = false, onInstalling: () -> Unit = {}): ChangeResult {
         val channel = options.channel ?: local.preferredChannel
         val asUpdate = options.version == null && !reinstall
-        val query = ResolveQuery(ref = local.ref, channel = channel, version = options.version, current = local.version.takeIf { asUpdate })
+        val query = ResolveQuery(ref = local.ref, channel = channel, version = options.version, current = local.version.takeIf { asUpdate }, prefer = local.platform)
         val answer = when (val resolved = V4Api.resolve(query, options.server)) {
             is V4Answer.Ok -> resolved.value
             is V4Answer.Problem -> return ChangeResult.Failed("Could not find ${local.name} in the catalog: ${resolved.detail}")
             is V4Answer.Failed -> return ChangeResult.Failed(resolved.failureMessage())
         }
-        val pick = answer.pick ?: return if (answer.reason == "up to date" && answer.skipped.isNullOrEmpty()) ChangeResult.UpToDate(answer)
-            else ChangeResult.Refused(answer)
+        // Skipped newer versions don't make it a refusal: the installed version is current for this server.
+        val pick = answer.pick ?: return if (answer.reason == "up to date") ChangeResult.UpToDate(answer) else ChangeResult.Refused(answer)
         if (options.version != null && !reinstall && isInstalledFile(local, pick)) return ChangeResult.AlreadyOn(pick)
         onInstalling()
 

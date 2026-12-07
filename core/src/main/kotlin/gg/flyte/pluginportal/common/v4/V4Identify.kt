@@ -34,10 +34,11 @@ object V4Identify {
  */
 fun Identified.toLocalPlugin(hashes: JarHashes, preferredChannel: String?, marketplace: MarketplacePlatform? = null): LocalPlugin? {
     val listing = project.listings.orEmpty()
-        .firstOrNull { marketplaceOf(it.marketplace) != null && (marketplace == null || marketplaceOf(it.marketplace) == marketplace) }
+        .filter { marketplaceOf(it.marketplace) != null && (marketplace == null || marketplaceOf(it.marketplace) == marketplace) }
+        .maxByOrNull { it.downloads }
         ?: return null
     return LocalPlugin(
-        entryId = project.id,
+        entryId = legacyEntryId(marketplaceOf(listing.marketplace)!!, listing.id),
         platformId = listing.id,
         name = project.name,
         version = version,

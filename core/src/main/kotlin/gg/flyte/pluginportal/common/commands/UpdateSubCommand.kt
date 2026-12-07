@@ -18,6 +18,7 @@ import gg.flyte.pluginportal.common.v4.V4Resolve
 import gg.flyte.pluginportal.common.v4.changeNotes
 import gg.flyte.pluginportal.common.v4.offeredOverride
 import gg.flyte.pluginportal.common.v4.refusal
+import gg.flyte.pluginportal.common.v4.skippedText
 import net.kyori.adventure.audience.Audience
 import revxrsal.commands.annotation.*
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
@@ -97,7 +98,11 @@ class UpdateSubCommand {
                 changeNotes(localPlugin.name, result.pick, result.answer, options).forEach { audience.sendNote(it) }
                 if (options.version != null) audience.sendInfo("${localPlugin.name} is excluded from updateAll because you installed a specific version.")
             }
-            is ChangeResult.UpToDate -> audience.sendSuccess("Plugin is already up to date")
+            is ChangeResult.UpToDate -> {
+                audience.sendSuccess("Plugin is already up to date")
+                // Newer versions the API skipped for this server, and the opt-in for one when the API names it.
+                if (!result.answer.skipped.isNullOrEmpty()) sendSkippedNewer(audience, localPlugin, result.answer)
+            }
             is ChangeResult.AlreadyOn -> {
                 localPlugin.preferredChannel = result.pick.channel
                 localPlugin.excludedFromUpdates = true
@@ -116,9 +121,16 @@ class UpdateSubCommand {
     private fun sendNoCompatibleUpdate(audience: Audience, localPlugin: LocalPlugin, answer: V4Resolve) {
         val message = answer.refusal(stays = localPlugin.version)
         val flag = answer.offeredOverride()?.second ?: return audience.sendFailure(message)
-        val lead = if (flag == "--ignoreMinecraftVersion") "To update anyway, run: " else "To switch to that channel, run: "
-        audience.sendFailure(message, lead, "/pp update ${localPlugin.platformId.quotedArgument()} --byId $flag")
+        audience.sendFailure(message, overrideLead(flag), "/pp update ${localPlugin.platformId.quotedArgument()} --byId $flag")
     }
+
+    private fun sendSkippedNewer(audience: Audience, localPlugin: LocalPlugin, answer: V4Resolve) {
+        val message = "Newer versions don't fit this server. ${answer.skippedText()}"
+        val flag = answer.offeredOverride()?.second ?: return audience.sendInfo(message)
+        audience.sendInfo(message, overrideLead(flag), "/pp update ${localPlugin.platformId.quotedArgument()} --byId $flag")
+    }
+
+    private fun overrideLead(flag: String) = if (flag == "--ignoreMinecraftVersion") "To update anyway, run: " else "To switch to that channel, run: "
 
     private fun buildUpdateSuggestionSuffix(ignoreOutdated: Boolean, refresh: Boolean, channel: String?, versionNumber: String?, ignoreServerType: Boolean, ignoreMinecraftVersion: Boolean): String {
         val parts = mutableListOf<String>()

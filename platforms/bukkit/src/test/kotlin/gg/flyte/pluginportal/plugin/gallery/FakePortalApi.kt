@@ -42,6 +42,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     @Volatile var validKey = ""
     @Volatile var networkState: JsonObject = JsonObject()
     @Volatile var identity: JsonObject? = null
+    /** The last `POST /v4/updates` body, so tests can read what the plugin sent. */
+    @Volatile var lastUpdates: JsonObject? = null
     /** Serves JARs that differ from the hashes /v4 answers with, as a compromised mirror would. */
     @Volatile var tamperDownloads = false
     /** Every request path, in arrival order, so tests can prove a call did or did not happen. */
@@ -64,10 +66,26 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
         when {
             path == "/v4/search" -> {
                 val q = query["q"].orEmpty()
-                val matches = plugins().filter { it.name.contains(q, ignoreCase = true) }.take(query["limit"]?.toIntOrNull() ?: 20)
+                val matches = plugins().filter { it.name.contains(q, ignoreCase = true) }
+                    .filter { plugin -> query["marketplace"] == null || plugin.platforms.asList().any { it.platform.v4 == query["marketplace"] } }
+                    .take(query["limit"]?.toIntOrNull() ?: 20)
                 exchange.json(mapOf("data" to matches.map { plugin ->
                     project(plugin) + ("listings" to plugin.platforms.asList().map { "${it.platform.v4}:${it.platformId}" })
                 }, "next" to null))
+            }
+            path.startsWith("/v4/projects/") && path.endsWith("/versions") -> {
+                val plugin = find(java.net.URLDecoder.decode(path.removePrefix("/v4/projects/").removeSuffix("/versions"), Charsets.UTF_8))
+                    ?: return exchange.reply(404, """{"code":"project_not_found","detail":"No plugin matches it.","status":404}""")
+                val fit = pick(plugin, query["server"].orEmpty(), query["mc"], query["channel"], null, null, null, excluded(query["exclude"]))
+                val skips = fit.skipped.associateBy { it["version"] }
+                val versions = plugin.platforms.asList().filter { it.platform.v4 !in excluded(query["exclude"]) }
+                    .flatMap { entry -> entry.versions.map { entry to it } }.sortedByDescending { it.second.releasedAt }
+                    .distinctBy { it.second.versionNumber }
+                exchange.json(mapOf("data" to versions.map { (entry, v) -> mapOf(
+                    "id" to "ver_${v.versionNumber}", "version" to v.versionNumber, "channel" to v.releaseChannel, "publishedAt" to null,
+                    "marketplaces" to listOf(entry.platform.v4), "mc" to "unknown",
+                    "skip" to skips[v.versionNumber]?.let { mapOf("why" to it["why"], "override" to it["override"]) },
+                ) }, "next" to null))
             }
             path.startsWith("/v4/projects/") -> {
                 val plugin = find(java.net.URLDecoder.decode(path.removePrefix("/v4/projects/"), Charsets.UTF_8))
@@ -80,20 +98,24 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
             path == "/v4/resolve" -> {
                 val plugin = find(query["ref"].orEmpty())
                     ?: return exchange.reply(404, """{"code":"project_not_found","detail":"No plugin matches ${query["ref"]}.","status":404}""")
-                val result = pick(plugin, query["server"].orEmpty(), query["mc"], query["channel"], query["version"], query["from"], query["current"])
-                exchange.json(mapOf("project" to ref(plugin), "pick" to result.pick, "reason" to result.reason, "skipped" to result.skipped) +
+                val result = pick(plugin, query["server"].orEmpty(), query["mc"], query["channel"], query["version"], query["from"], query["current"],
+                    excluded(query["exclude"]), query["prefer"])
+                exchange.json(mapOf("project" to ref(plugin), "pick" to result.pick, "reason" to result.reason, "skipped" to result.skipped,
+                    "dependencies" to result.pick?.let { dependencies(plugin.name) }.orEmpty()) +
                     (if (query["current"] != null) mapOf("update" to result.update) else emptyMap()))
             }
             path == "/v4/updates" -> {
                 val request = com.google.gson.JsonParser.parseString(body).asJsonObject
                 val server = request.get("server").asString
                 val mc = request.get("mc")?.asString
+                lastUpdates = request
+                val exclude = request.getAsJsonArray("exclude")?.map { it.asString }.orEmpty()
                 exchange.json(mapOf("plugins" to request.getAsJsonArray("plugins").map { it.asJsonObject }.map { installed ->
                     val current = installed.get("version").asString
                     val plugin = installed.get("ref")?.asString?.let(::find) ?: installed.get("sha256")?.asString?.let { identify(it)?.first }
                     if (plugin == null) mapOf("project" to null, "current" to current, "update" to null, "sameMajor" to false, "renumbered" to false, "reason" to "not recognised")
                     else {
-                        val result = pick(plugin, server, mc, null, null, null, current)
+                        val result = pick(plugin, server, mc, installed.get("channel")?.asString, null, null, current, exclude, installed.get("prefer")?.asString)
                         mapOf("project" to ref(plugin), "current" to current, "update" to result.pick,
                             "sameMajor" to (result.update?.get("sameMajor") ?: false), "renumbered" to false, "reason" to result.reason)
                     }
@@ -155,6 +177,13 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
             ?.let { plugin to it.versionNumber }
     }
 
+    private fun excluded(value: String?): List<String> = value?.split(',')?.filter(String::isNotBlank).orEmpty()
+
+    /** `depend:` of the served JAR, with the catalog project when one has that name. */
+    private fun dependencies(name: String) = JAR_DEPENDENCIES[name].orEmpty().map { dependency ->
+        mapOf("name" to dependency, "project" to plugins().firstOrNull { it.name == dependency }?.let(::ref))
+    }
+
     private class Picked(val pick: Map<String, Any?>?, val reason: String, val skipped: List<Map<String, Any?>>, val update: Map<String, Any?>?)
 
     private val accepts = mapOf(
@@ -163,9 +192,15 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     )
 
     /** A small stand-in for the API's picker: newest first, with the API's skip reasons and override flags. */
-    private fun pick(plugin: Plugin, server: String, mc: String?, channel: String?, version: String?, from: String?, current: String?): Picked {
-        val entries: List<Pair<PlatformPlugin, Version>> = plugin.platforms.asList().filter { from == null || it.platform.v4 == from }
-            .flatMap { entry -> entry.versions.map { entry to it } }.sortedByDescending { it.second.releasedAt }
+    private fun pick(
+        plugin: Plugin, server: String, mc: String?, channel: String?, version: String?, from: String?, current: String?,
+        exclude: List<String> = emptyList(), prefer: String? = null,
+    ): Picked {
+        // Newest first; the same version on several marketplaces goes to [prefer], as the API does.
+        val entries: List<Pair<PlatformPlugin, Version>> = plugin.platforms.asList()
+            .filter { (from == null || it.platform.v4 == from) && it.platform.v4 !in exclude }
+            .flatMap { entry -> entry.versions.map { entry to it } }
+            .sortedWith(compareByDescending<Pair<PlatformPlugin, Version>> { it.second.releasedAt }.thenBy { it.first.platform.v4 != prefer })
         val running = entries.firstOrNull { it.second.versionNumber == current }?.second
         val skipped = mutableListOf<Pair<Version, Map<String, Any?>>>()
         fun skip(v: Version, why: String, override: String? = null) {

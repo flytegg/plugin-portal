@@ -7,6 +7,8 @@ import gg.flyte.pluginportal.common.types.Platforms
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.types.enums.ServerType
+import gg.flyte.pluginportal.common.types.HangarPlatformEntry
+import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.util.currentServerTypePreference
 import gg.flyte.pluginportal.plugin.TestServer.api
 import gg.flyte.pluginportal.plugin.TestServer.catalog
@@ -185,6 +187,84 @@ class ManagedPluginsTest {
         assertEquals(listOf("1.0"), jars("Fixture").values.toList(), "nothing is staged")
     }
 
+    /** One project on Modrinth and Hangar; [versions] maps each marketplace to its version numbers, newest first. */
+    private fun twoMarketplaces(name: String, modrinth: List<String>, hangar: List<String>): Plugin {
+        fun versions(numbers: List<String>) = numbers.mapIndexed { index, number -> version(name, number, released = 2_000_000_000_000 - index) }
+        val id = name.lowercase()
+        TestServer.fixtures.removeIf { it.name == name }
+        return Plugin(id, name, 0, Platforms(
+            ModrinthPlatformEntry("m-$id", MarketplacePlatform.MODRINTH, id, "fixture", null, null, 0, null, versions(modrinth), 0, Date(0)),
+            null,
+            HangarPlatformEntry("h-$id", MarketplacePlatform.HANGAR, "H$id", "fixture", null, null, 0, null, versions(hangar), 0),
+            null,
+        ), Date(0), Date(0)).also { TestServer.fixtures += it }
+    }
+
+    @Test
+    fun `an update stays on the tracked marketplace when it has the same version, and never uses a turned-off one`() {
+        twoMarketplaces("Twin", modrinth = listOf("1.0"), hangar = listOf("1.0"))
+        console("pp install Twin --from hangar")
+        assertEquals(MarketplacePlatform.HANGAR, records("Twin").single().platform)
+
+        twoMarketplaces("Twin", modrinth = listOf("1.1", "1.0"), hangar = listOf("1.1", "1.0"))
+        premium()
+        console("pp updateAll")
+        val sent = api.lastUpdates!!.getAsJsonArray("plugins").map { it.asJsonObject }.single { it.get("ref").asString == "prj_twin" }
+        assertEquals("hangar", sent.get("prefer").asString)
+        assertEquals("1.1", records("Twin").single().version)
+        assertEquals(MarketplacePlatform.HANGAR, records("Twin").single().platform, "same version on both: the tracked marketplace wins")
+
+        // Hangar turned off: the API is told, and the update comes from Modrinth.
+        twoMarketplaces("Twin", modrinth = listOf("1.2", "1.1", "1.0"), hangar = listOf("1.2", "1.1", "1.0"))
+        PortalApplication.runtime.config.set("DownloadPlatforms.Disabled", listOf("HANGAR"))
+        try {
+            api.requests.clear()
+            console("pp update Twin")
+            assertEquals(MarketplacePlatform.MODRINTH, records("Twin").single().platform)
+            assertEquals("1.2", records("Twin").single().version)
+        } finally {
+            PortalApplication.runtime.config.set("DownloadPlatforms.Disabled", emptyList<String>())
+        }
+    }
+
+    @Test
+    fun `updates send each plugin's saved channel`() {
+        catalog("Beta", version("Beta", "2.0-beta", channel = "beta"), version("Beta", "1.0", released = 1))
+        console("pp install Beta --channel beta")
+        catalog("Stable", version("Stable", "1.0"))
+        console("pp install Stable")
+        premium()
+        console("pp updateAll")
+        val sent = api.lastUpdates!!.getAsJsonArray("plugins").map { it.asJsonObject }.associateBy { it.get("ref").asString }
+        assertEquals("beta", sent.getValue("prj_beta").get("channel").asString)
+        assertFalse(sent.getValue("prj_stable").has("channel"))
+    }
+
+    @Test
+    fun `a dashboard install of a project tracked from another marketplace by 3_x is refused`() {
+        twoMarketplaces("Legacy3", modrinth = listOf("1.0"), hangar = listOf("1.0"))
+        // What 3.x wrote: no project ID, tracked on Hangar.
+        LocalPluginCache.add(LocalPlugin("legacy:hangar:Hlegacy3", "Hlegacy3", "Legacy3", "1.0", MarketplacePlatform.HANGAR, "a", "b", 0))
+        val action = com.google.gson.JsonObject().apply { addProperty("platform", "MODRINTH"); addProperty("id", "legacy3") }
+
+        val refused = gg.flyte.pluginportal.common.types.SocketActions().install.run(action)
+
+        assertFalse(refused.success, refused.message)
+        assertTrue("already installed" in refused.message!!, refused.message)
+        assertEquals(emptyList<String>(), downloads())
+    }
+
+    @Test
+    fun `an install keeps a 3_x readable entry ID and names a missing dependency's exact project`() {
+        catalog("Multiverse-Core", version("Multiverse-Core", "5.0"))
+        catalog("Multiverse-Portals", version("Multiverse-Portals", "5.0"))
+        val reply = text(console("pp install Multiverse-Portals"))
+        val installed = records("Multiverse-Portals").single()
+        assertEquals("legacy:modrinth:multiverse-portals", installed.entryId)
+        assertEquals("prj_multiverse-portals", installed.projectId)
+        assertTrue("/pp install prj_multiverse-core --byId" in reply, reply)
+    }
+
     @Test
     fun `every install command offered after a refusal pastes into the real parser and installs`() {
         // Its only stable build is for another Minecraft version; the beta fits this server.
@@ -263,9 +343,10 @@ class ManagedPluginsTest {
             addProperty("platform", "MODRINTH"); addProperty("id", "crossremote")
             if (ignoreServerType) addProperty("ignoreServerType", true)
         }
+        // Nothing newer fits, so the plugin is up to date; the message names the build the API skipped.
         val refused = gg.flyte.pluginportal.common.types.SocketActions().update.run(action(false))
-        assertFalse(refused.success, refused.message)
-        assertTrue("built for" in refused.message!!, refused.message)
+        assertTrue(refused.success && !refused.needsRestart, refused.message)
+        assertTrue("up to date" in refused.message!! && "built for" in refused.message!!, refused.message)
         assertEquals("1.0", records("Crossremote").single().version)
 
         val updated = gg.flyte.pluginportal.common.types.SocketActions().update.run(action(true))

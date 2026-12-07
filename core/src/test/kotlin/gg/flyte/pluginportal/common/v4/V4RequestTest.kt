@@ -23,12 +23,14 @@ class V4RequestTest {
     fun `resolve sends the server, Minecraft and Java version, and the user's options under the API's names`() {
         val url = resolveUrl("https://api.example/some/path?x=1", ResolveQuery(
             ref = "spigot:28140", channel = "alpha", version = "5.4.1 beta", from = MarketplacePlatform.SPIGOTMC, current = "5.4.0",
-        ), paper)
+            prefer = MarketplacePlatform.SPIGOTMC,
+        ), paper, exclude = listOf(MarketplacePlatform.POLYMART, MarketplacePlatform.HANGAR))
 
         assertTrue(url.startsWith("https://api.example/v4/resolve?"), url)
         assertEquals(mapOf(
             "ref" to "spigot:28140", "server" to "paper", "mc" to "1.21.4", "java" to "21",
             "channel" to "beta", "version" to "5.4.1 beta", "from" to "spigot", "current" to "5.4.0",
+            "prefer" to "spigot", "exclude" to "hangar,polymart",
         ), params(url))
         assertFalse("+" in url, "spaces must be %20, not +: $url")
     }
@@ -49,14 +51,16 @@ class V4RequestTest {
     }
 
     @Test
-    fun `updates sends every installed plugin by ref, with its hashes and version`() {
+    fun `updates sends every installed plugin by ref, with its hashes, version, channel and tracked marketplace`() {
         val legacy = LocalPlugin("legacy:spigotmc:28140", "28140", "LuckPerms", "5.4.100", MarketplacePlatform.SPIGOTMC,
-            "a".repeat(64), "b".repeat(128), 0)
-        val current = legacy.copy(platformId = "Vebnzrzj", platform = MarketplacePlatform.MODRINTH, projectId = "prj_DzpiPpG2St7w",
+            "a".repeat(64), "b".repeat(128), 0, preferredChannel = "alpha")
+        val current = legacy.copy(platformId = "Vebnzrzj", platform = MarketplacePlatform.MODRINTH, projectId = "prj_DzpiPpG2St7w", preferredChannel = null,
             sha256 = "not-a-hash", sha512 = "")
 
-        val body = JsonParser.parseString(updatesBody(paper, listOf(legacy.toInstalled(), current.toInstalled()))).asJsonObject
+        val body = JsonParser.parseString(updatesBody(paper, listOf(legacy.toInstalled(), current.toInstalled()),
+            exclude = listOf(MarketplacePlatform.SPIGOTMC))).asJsonObject
 
+        assertEquals(listOf("spigot"), body.getAsJsonArray("exclude").map { it.asString })
         assertEquals("paper", body.get("server").asString)
         assertEquals("1.21.4", body.get("mc").asString)
         assertEquals(21, body.get("java").asInt)
@@ -65,9 +69,26 @@ class V4RequestTest {
         assertEquals("a".repeat(64), first.get("sha256").asString)
         assertEquals("b".repeat(128), first.get("sha512").asString)
         assertEquals("5.4.100", first.get("version").asString)
+        assertEquals("beta", first.get("channel").asString)
+        assertEquals("spigot", first.get("prefer").asString)
         assertEquals("prj_DzpiPpG2St7w", second.get("ref").asString)
         // A malformed stored hash would fail the API's validation for the whole request.
         assertFalse(second.has("sha256") || second.has("sha512"), second.toString())
+        assertFalse(second.has("channel"), "no saved channel means the request's")
+        assertEquals("modrinth", second.get("prefer").asString)
+    }
+
+    @Test
+    fun `the versions list asks for this server and leaves out turned-off marketplaces`() {
+        val url = versionsUrl("http://localhost:3001", "prj_1", paper, "release", listOf(MarketplacePlatform.SPIGOTMC), 500)
+        assertTrue(url.startsWith("http://localhost:3001/v4/projects/prj_1/versions?"), url)
+        assertEquals(mapOf("server" to "paper", "mc" to "1.21.4", "java" to "21", "channel" to "stable", "exclude" to "spigot", "limit" to "100"), params(url))
+    }
+
+    @Test
+    fun `nothing turned off sends no exclude`() {
+        assertFalse("exclude" in resolveUrl("http://localhost:3001", ResolveQuery("prj_1"), paper))
+        assertFalse(JsonParser.parseString(updatesBody(paper, emptyList())).asJsonObject.has("exclude"))
     }
 
     @Test

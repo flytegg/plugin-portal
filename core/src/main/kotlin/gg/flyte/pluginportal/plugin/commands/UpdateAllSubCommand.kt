@@ -75,7 +75,7 @@ class UpdateAllSubCommand {
                                 .append(textDark(" not installed: ${step.why}. Run /pp update ${local.platformId.quotedArgument()} --byId"))
                             is UpdateAllStep.Skip -> skip(local.name, step.why)
                             UpdateAllStep.Current -> if (ignoreOutdated) {
-                                val pick = V4Api.resolve(ResolveQuery(local.ref, channel = local.preferredChannel)).orNull()?.pick
+                                val pick = V4Api.resolve(ResolveQuery(local.ref, channel = local.preferredChannel, prefer = local.platform)).orNull()?.pick
                                 if (pick != null) updates[local] = answer.project!! to pick else skip(local.name, "no version fits this server")
                             }
                         }

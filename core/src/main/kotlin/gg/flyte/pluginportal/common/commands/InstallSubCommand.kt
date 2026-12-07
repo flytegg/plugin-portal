@@ -27,6 +27,7 @@ import gg.flyte.pluginportal.common.v4.V4Target
 import gg.flyte.pluginportal.common.v4.changeNotes
 import gg.flyte.pluginportal.common.v4.offeredChoice
 import gg.flyte.pluginportal.common.v4.refusal
+import gg.flyte.pluginportal.common.v4.knownDependencies
 import gg.flyte.pluginportal.common.util.sendMissingDependencies
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
@@ -108,7 +109,7 @@ class InstallSubCommand {
                             audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.version, newPlugin.platform))
                             changeNotes(plugin.name, result.pick, result.answer, options).forEach { audience.sendNote(it) }
                             newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)
-                                ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, emptyList(), targetPlatform.platform) }
+                                ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, result.answer.knownDependencies()) }
                             if (options.version != null) audience.sendInfo("${plugin.name} is excluded from updateAll because you installed a specific version.")
                         }
                         is ChangeResult.Refused -> {

@@ -99,7 +99,8 @@ While the server or proxy still has a removed plugin loaded, the plugin stays in
 
 The Plugin Portal API picks the version and the file. Plugin Portal sends the server type, Minecraft version, Java version and your options, then installs the file in the answer.
 It checks the file against the SHA-512 or SHA-256 in the answer before it stages the JAR, and refuses a file that does not match.
-If the answer has no hash, Plugin Portal downloads only over HTTPS from a marketplace host and records the hashes of the file it got.
+If the answer has no hash, Plugin Portal downloads only over HTTPS from a marketplace host (Modrinth, Hangar or Spiget), checked again after redirects, and records the hashes of the file it got.
+Plugin Portal tells the API which marketplaces `DownloadPlatforms.Disabled` turns off, and the API never picks them. An update stays on the marketplace you track the plugin on when that marketplace has the same version.
 After an install or update, Plugin Portal shows the API's reason for the pick, for example `5.5.71: newest stable build for paper, listed for 1.21.4.`
 If the plugin has no direct download, such as a paid plugin, Plugin Portal names the marketplace page to download it from.
 
@@ -108,7 +109,7 @@ Plugin Portal never installs a build for another server type or another Minecraf
 If no build qualifies, the message gives the API's reason and the skipped versions, and the command for the alternative when there is one.
 After an install, Plugin Portal reads the new JAR's `plugin.yml`, `paper-plugin.yml`, or `velocity-plugin.json`.
 For each required dependency that is not on the server, it shows one line.
-If the marketplace lists the dependency's project, the line gives the exact install, for example `Multiverse-Portals needs Multiverse-Core. Install it: /pp install Multiverse-Core --from modrinth`.
+If the catalog knows the dependency's project, the line gives the exact install, for example `Multiverse-Portals needs Multiverse-Core. Install it: /pp install Multiverse-Core`.
 Otherwise it gives a search, for example `WorldGuard needs WorldEdit. Find it: /pp search WorldEdit`.
 It never installs dependencies on its own and ignores optional ones.
 Click the command to fill it in. The console shows it as text, with the project ID and `--byId` for an exact install.
@@ -128,7 +129,9 @@ Plugin Portal does not save these options. `/pp update <name> --ignoreServerType
 Short forms: `-T` for `--ignoreServerType`, `-M` for `--ignoreMinecraftVersion`, and `-S` for `--servers`.
 
 Use `release`, `beta`, or `alpha` for `--channel`. Case does not matter. The API treats `alpha` like `beta`.
-Tab completion offers all three channels. For `--version`, type the version; tab completion shows `(Type a version)`.
+Tab completion offers all three channels.
+For `--version`, tab completion offers the versions the API lists for the plugin, those that fit this server first.
+While the list loads, it shows `(Loading versions...)`.
 
 ```text
 /pp install P1OZGk5p --from modrinth --byId

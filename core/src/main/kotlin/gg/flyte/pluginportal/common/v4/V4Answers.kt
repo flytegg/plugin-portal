@@ -13,10 +13,11 @@ sealed interface DownloadPlan {
 }
 
 /**
- * Hosts a file without any hash may come from, over HTTPS. Modrinth files have no hashes in the
- * catalog yet; these are the marketplaces' own download hosts, and the computed hashes are recorded.
+ * Hosts a file without any hash may come from, over HTTPS, checked on the first URL and again on the one that
+ * serves the file after redirects. These are the marketplaces' own download hosts; the computed hashes are recorded.
+ * GitHub is left out: its release assets carry a SHA-256 digest, so a GitHub file without a hash is not trusted.
  */
-internal val UNHASHED_HOSTS = setOf("cdn.modrinth.com", "hangarcdn.papermc.io", "api.spiget.org", "github.com", "objects.githubusercontent.com")
+internal val UNHASHED_HOSTS = setOf("cdn.modrinth.com", "hangarcdn.papermc.io", "api.spiget.org", "cdn.spiget.org")
 
 private val SHA256 = Regex("[0-9a-fA-F]{64}")
 private val SHA512 = Regex("[0-9a-fA-F]{128}")
@@ -60,9 +61,19 @@ fun V4Resolve.refusal(stays: String? = null): String {
         stays != null -> "${project.name} $stays stays: ${reason}."
         else -> "No version of ${project.name} fits this server: ${reason}."
     }
-    val skips = skipped.orEmpty().take(3).joinToString(" ") { "${it.version}: ${it.why}." }
+    val skips = skippedText()
     return if (skips.isEmpty()) lead else "$lead $skips"
 }
+
+/**
+ * The picked JAR's dependencies the catalog knows, matched by the name in `depend:`. A hint then installs the
+ * exact project by its v4 ID.
+ */
+fun V4Resolve.knownDependencies(): List<gg.flyte.pluginportal.common.types.VersionDependency> = dependencies.orEmpty()
+    .mapNotNull { dependency -> dependency.project?.let { gg.flyte.pluginportal.common.types.VersionDependency(it.id, it.name, slug = dependency.name) } }
+
+/** The newest skipped versions and why, in the API's words. */
+fun V4Resolve.skippedText(): String = skipped.orEmpty().take(3).joinToString(" ") { "${it.version}: ${it.why}." }
 
 /** What updateAll does with one installed plugin. */
 sealed interface UpdateAllStep {

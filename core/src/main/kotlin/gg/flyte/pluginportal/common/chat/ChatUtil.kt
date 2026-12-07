@@ -98,8 +98,13 @@ fun Audience.sendUnAuthed() = sendMessage(
 private fun Audience.send(status: Status, msg: String) = sendMessage(status(status, msg).boxed())
 
 /** A refusal plus the exact command for the explicit alternative. Click fills it in; the console shows it as text. */
-fun Audience.sendFailure(msg: String, lead: String, command: String) = sendMessage(
-    status(Status.FAILURE, msg)
+fun Audience.sendFailure(msg: String, lead: String, command: String) = sendWithCommand(Status.FAILURE, msg, lead, command)
+
+/** Information plus the exact command for an opt-in, as [sendFailure] shows it. */
+fun Audience.sendInfo(msg: String, lead: String, command: String) = sendWithCommand(Status.INFO, msg, lead, command)
+
+private fun Audience.sendWithCommand(level: Status, msg: String, lead: String, command: String) = sendMessage(
+    status(level, msg)
         .append(Component.newline())
         .append(textSecondary(lead))
         .append(textPrimary(command).suggestCommand(command).showOnHover("Click to fill in this command"))

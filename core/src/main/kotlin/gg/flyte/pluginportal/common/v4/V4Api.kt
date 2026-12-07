@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.common.v4
 
 import com.google.gson.JsonParser
+import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.GSON_COMPACT
@@ -88,7 +89,25 @@ data class V4Resolve(
     val skipped: List<V4Skip>?,
     /** Present when `current` was sent: null means no update. */
     val update: V4UpdateInfo?,
+    /** The picked JAR's required dependencies (`depend:`), with the catalog project when the API knows it. */
+    val dependencies: List<V4Dependency>? = null,
 )
+
+data class V4Dependency(val name: String, val project: V4ProjectRef?)
+
+/** One entry of `GET /v4/projects/{ref}/versions`, newest first; [skip] says why it doesn't fit this server. */
+data class V4ListedVersion(
+    val id: String,
+    val version: String,
+    val channel: String?,
+    val publishedAt: String?,
+    val marketplaces: List<String>?,
+    val mc: String?,
+    val skip: V4VersionSkip?,
+)
+
+data class V4VersionSkip(val why: String, val override: String?)
+data class V4VersionPage(val data: List<V4ListedVersion>, val next: String?)
 
 data class V4InstalledPlugin(
     val ref: String? = null,
@@ -96,6 +115,10 @@ data class V4InstalledPlugin(
     val sha512: String? = null,
     val version: String,
     val pin: String? = null,
+    /** This plugin's channel: `stable` or `beta`. */
+    val channel: String? = null,
+    /** The marketplace the server tracks it on; the API keeps it there when it has the same version. */
+    val prefer: String? = null,
 )
 
 data class V4PluginUpdate(
@@ -159,6 +182,8 @@ data class ResolveQuery(
     val from: MarketplacePlatform? = null,
     /** The running version; the answer is then an update or nothing. */
     val current: String? = null,
+    /** The marketplace the server tracks this plugin on. */
+    val prefer: MarketplacePlatform? = null,
 )
 
 /** The API accepts `stable` or `beta`; every prerelease channel the plugin has known means `beta`. */
@@ -185,7 +210,11 @@ internal fun v4Url(baseUrl: String, path: String, params: List<Pair<String, Stri
 /** One path segment; `:` stays readable, as in `/v4/projects/modrinth:Vebnzrzj`. */
 internal fun projectPath(ref: String): String = "/v4/projects/" + encode(ref).replace("%3A", ":")
 
-internal fun resolveUrl(baseUrl: String, query: ResolveQuery, server: V4Server): String = v4Url(baseUrl, "/v4/resolve", listOf(
+/** Marketplaces turned off in config.yml, as the API's `exclude` list. */
+internal fun excludeParam(exclude: Collection<MarketplacePlatform>): String? =
+    exclude.map { it.v4Name }.distinct().sorted().joinToString(",").ifEmpty { null }
+
+internal fun resolveUrl(baseUrl: String, query: ResolveQuery, server: V4Server, exclude: Collection<MarketplacePlatform> = emptyList()): String = v4Url(baseUrl, "/v4/resolve", listOf(
     "ref" to query.ref,
     "server" to server.type,
     "mc" to server.mc,
@@ -194,18 +223,32 @@ internal fun resolveUrl(baseUrl: String, query: ResolveQuery, server: V4Server):
     "version" to query.version,
     "from" to query.from?.v4Name,
     "current" to query.current,
+    "prefer" to query.prefer?.v4Name,
+    "exclude" to excludeParam(exclude),
 ))
 
-internal fun searchUrl(baseUrl: String, q: String, server: V4Server?, limit: Int): String = v4Url(baseUrl, "/v4/search", listOf(
+internal fun versionsUrl(baseUrl: String, ref: String, server: V4Server, channel: String?, exclude: Collection<MarketplacePlatform>, limit: Int): String =
+    v4Url(baseUrl, projectPath(ref) + "/versions", listOf(
+        "server" to server.type,
+        "mc" to server.mc,
+        "java" to server.java.toString(),
+        "channel" to v4Channel(channel),
+        "exclude" to excludeParam(exclude),
+        "limit" to limit.coerceIn(1, 100).toString(),
+    ))
+
+internal fun searchUrl(baseUrl: String, q: String, server: V4Server?, limit: Int, marketplace: MarketplacePlatform? = null): String = v4Url(baseUrl, "/v4/search", listOf(
     "q" to q,
     "server" to server?.type,
+    "marketplace" to marketplace?.v4Name,
     "limit" to limit.coerceIn(1, 50).toString(),
 ))
 
-internal fun updatesBody(server: V4Server, plugins: List<V4InstalledPlugin>): String = GSON_COMPACT.toJson(mapOf(
+internal fun updatesBody(server: V4Server, plugins: List<V4InstalledPlugin>, exclude: Collection<MarketplacePlatform> = emptyList()): String = GSON_COMPACT.toJson(mapOf(
     "server" to server.type,
     "mc" to server.mc,
     "java" to server.java,
+    "exclude" to exclude.map { it.v4Name }.distinct().sorted().ifEmpty { null },
     "plugins" to plugins,
 ).filterValues { it != null })
 
@@ -220,24 +263,34 @@ object V4Api {
     /** Replaced in tests; production reads the configured API URL. */
     internal var baseUrl: () -> String = HttpInfo::getApiBaseUrl
 
+    /** The marketplaces DownloadPlatforms.Disabled turns off; every resolve and updates call excludes them. */
+    internal var excluded: () -> List<MarketplacePlatform> = {
+        runCatching { Config.getDisabledDownloadPlatforms().toList() }.getOrDefault(emptyList())
+    }
+
     private val pluginVersion: String
         get() = runCatching { PluginPortalBase.plugin.description.version }.getOrDefault("dev")
 
-    fun search(q: String, server: V4Server? = V4Server.current(), limit: Int = 50): V4Answer<V4SearchPage> =
-        get(searchUrl(baseUrl(), q, server, limit), server ?: V4Server.current())
+    /** [marketplace] keeps projects listed there. */
+    fun search(q: String, server: V4Server? = V4Server.current(), limit: Int = 50, marketplace: MarketplacePlatform? = null): V4Answer<V4SearchPage> =
+        get(searchUrl(baseUrl(), q, server, limit, marketplace), server ?: V4Server.current())
 
     /** [ref]: `prj_…`, `marketplace:id`, an old 24-character ID or a slug. */
     fun project(ref: String): V4Answer<V4Project> =
         get(v4Url(baseUrl(), projectPath(ref)), V4Server.current())
 
     fun resolve(query: ResolveQuery, server: V4Server = V4Server.current()): V4Answer<V4Resolve> =
-        get(resolveUrl(baseUrl(), query, server), server)
+        get(resolveUrl(baseUrl(), query, server, excluded()), server)
+
+    /** `GET /v4/projects/{ref}/versions`: the first page, newest first, each with why it doesn't fit this server. */
+    fun versions(ref: String, channel: String? = null, server: V4Server = V4Server.current(), limit: Int = 100): V4Answer<V4VersionPage> =
+        get(versionsUrl(baseUrl(), ref, server, channel, excluded(), limit), server)
 
     /** One request for every installed plugin, split only past the API's limit of [MAX_UPDATES]. */
     fun updates(plugins: List<V4InstalledPlugin>, server: V4Server = V4Server.current()): V4Answer<V4Updates> {
         val answers = mutableListOf<V4PluginUpdate>()
         for (chunk in plugins.chunked(MAX_UPDATES)) {
-            when (val answer = post<V4Updates>(v4Url(baseUrl(), "/v4/updates"), updatesBody(server, chunk), server)) {
+            when (val answer = post<V4Updates>(v4Url(baseUrl(), "/v4/updates"), updatesBody(server, chunk, excluded()), server)) {
                 is V4Answer.Ok -> answers += answer.value.plugins
                 is V4Answer.Problem -> return answer
                 is V4Answer.Failed -> return answer
@@ -246,8 +299,21 @@ object V4Api {
         return V4Answer.Ok(V4Updates(answers))
     }
 
-    fun identify(files: List<Map<String, String>>): V4Answer<V4IdentifyAnswer> =
-        post(v4Url(baseUrl(), "/v4/identify"), GSON_COMPACT.toJson(mapOf("files" to files)), V4Server.current())
+    /** The API's limit on files per identify request. */
+    const val MAX_IDENTIFY = 500
+
+    /** One request per [MAX_IDENTIFY] files; answers come back in the same order. */
+    fun identify(files: List<Map<String, String>>): V4Answer<V4IdentifyAnswer> {
+        val answers = mutableListOf<V4Identified>()
+        for (chunk in files.chunked(MAX_IDENTIFY)) {
+            when (val answer = post<V4IdentifyAnswer>(v4Url(baseUrl(), "/v4/identify"), GSON_COMPACT.toJson(mapOf("files" to chunk)), V4Server.current())) {
+                is V4Answer.Ok -> answers += answer.value.files
+                is V4Answer.Problem -> return answer
+                is V4Answer.Failed -> return answer
+            }
+        }
+        return V4Answer.Ok(V4IdentifyAnswer(answers))
+    }
 
     private inline fun <reified T> get(url: String, server: V4Server): V4Answer<T> = send(url, null, server, T::class.java)
     private inline fun <reified T> post(url: String, body: String, server: V4Server): V4Answer<T> = send(url, body, server, T::class.java)
