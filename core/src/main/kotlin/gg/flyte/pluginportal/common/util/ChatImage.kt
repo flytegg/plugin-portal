@@ -127,6 +127,9 @@ fun createImageGrid(image: BufferedImage, rows: Int, cols: Int): Array<Array<Buf
 
 private const val MAX_DESCRIPTION_LINES = 5
 
+private val DATE_FORMAT = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.ENGLISH)
+private fun formatDate(date: java.util.Date): String = synchronized(DATE_FORMAT) { DATE_FORMAT.format(date) }
+
 fun Plugin.buildMoreTooltip(): Component {
     var tooltip: Component = Component.empty().append(textPrimary("Marketplaces"))
 
@@ -135,6 +138,31 @@ fun Plugin.buildMoreTooltip(): Component {
             .append(textPrimary(platform.platform.displayName)).append(Component.newline())
             .append(textSecondary("Author: ")).append(text(platform.author)).append(Component.newline())
             .append(textSecondary("Downloads: ")).append(text(platform.downloads.format()))
+
+        // Marketplace stats, when the listing has them.
+        when (platform) {
+            is ModrinthPlatformEntry -> if (platform.followers > 0) {
+                tooltip = tooltip.append(Component.newline()).append(textSecondary("Followers: ")).append(text(platform.followers.format()))
+            }
+            is SpigotMCPlatformEntry -> if (platform.rating.count > 0) {
+                tooltip = tooltip.append(Component.newline()).append(textSecondary("Rating: "))
+                    .append(text("${platform.rating.average}/5.0 (${platform.rating.count} reviews)"))
+            }
+            is HangarPlatformEntry -> if (platform.stars > 0) {
+                tooltip = tooltip.append(Component.newline()).append(textSecondary("Stars: ")).append(text(platform.stars.format()))
+            }
+            is PolymartPlatformEntry -> {
+                if (platform.reviews.count > 0) tooltip = tooltip.append(Component.newline()).append(textSecondary("Reviews: "))
+                    .append(text("${platform.reviews.stars}/5.0 (${platform.reviews.count} reviews)"))
+                platform.premium?.let { premium ->
+                    tooltip = tooltip.append(Component.newline()).append(textSecondary("Price: "))
+                        .append(text("${premium.price} ${premium.currency}", NamedTextColor.GOLD))
+                }
+            }
+        }
+        platform.lastModified?.let { updated ->
+            tooltip = tooltip.append(Component.newline()).append(textSecondary("Last Updated: ")).append(text(formatDate(updated)))
+        }
     }
 
     return tooltip
