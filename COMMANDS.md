@@ -97,16 +97,15 @@ While the server or proxy still has a removed plugin loaded, the plugin stays in
 `/pp info` reports how many changes apply after a restart.
 `/pp reload` does not load JARs.
 
-Plugin Portal installs the newest release that has a build for the server software and Minecraft version.
-If that release has separate files, such as a Paper file and a Bukkit file, it picks the file for your server type.
-Folia only gets builds marked for Folia. Folia does not load other plugins.
+The Plugin Portal API picks the version and the file. Plugin Portal sends the server type, Minecraft version, Java version and your options, then installs the file in the answer.
+It checks the file against the SHA-512 or SHA-256 in the answer before it stages the JAR, and refuses a file that does not match.
+If the answer has no hash, Plugin Portal downloads only over HTTPS from a marketplace host and records the hashes of the file it got.
+After an install or update, Plugin Portal shows the API's reason for the pick, for example `5.5.71: newest stable build for paper, listed for 1.21.4.`
+If the plugin has no direct download, such as a paid plugin, Plugin Portal names the marketplace page to download it from.
 
-Without a channel, Plugin Portal installs the newest compatible release. Builds without a channel count as releases.
-If no release is compatible, it installs the newest compatible beta, or else alpha, and says so.
-Updates follow the same rule: a plugin on a release stays on releases, and a beta installed this way updates to a newer beta or to a release.
-`--channel <channel>` installs only from that channel, and updates stay on it.
+Without a channel, the API picks the newest stable build. `--channel beta` (or `alpha`) also allows prereleases, and updates stay on that channel.
 Plugin Portal never installs a build for another server type or another Minecraft version on its own.
-If no build qualifies, the message gives the reason and the command for the alternative.
+If no build qualifies, the message gives the API's reason and the skipped versions, and the command for the alternative when there is one.
 After an install, Plugin Portal reads the new JAR's `plugin.yml`, `paper-plugin.yml`, or `velocity-plugin.json`.
 For each required dependency that is not on the server, it shows one line.
 If the marketplace lists the dependency's project, the line gives the exact install, for example `Multiverse-Portals needs Multiverse-Core. Install it: /pp install Multiverse-Core --from modrinth`.
@@ -116,11 +115,11 @@ Click the command to fill it in. The console shows it as text, with the project 
 
 | Reason | Alternative |
 | --- | --- |
-| `--channel release` was given, but only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> --from modrinth --channel beta --byId`. |
-| Only a build for another server type is compatible, such as a Paper-only build on Spigot. | Add `--ignoreServerType`. The message shows the command. The build may not load. |
-| The builds support only other Minecraft versions. The message lists them. | Add `--ignoreMinecraftVersion`. The message shows the command. Plugin Portal installs the newest build for this server type and warns if it lists other Minecraft versions. |
+| Only a beta or alpha build is compatible. | Install with that channel, for example `/pp install <id> --from modrinth --channel beta --byId`. The message shows the command. |
+| The builds are listed only for other Minecraft versions. | Add `--ignoreMinecraftVersion`. The message shows the command. Plugin Portal warns that the build may not load. |
+| Only a build for another server type is compatible, such as a Paper-only build on Spigot. | Add `--ignoreServerType`. The message names the server type, but does not show the command. The build may not load. |
 
-`--ignoreServerType` accepts builds for other Bukkit-family servers: Paper, Purpur, Pufferfish, Folia, Spigot, and Bukkit.
+`--ignoreServerType` tells the API the server is Purpur, so it accepts builds for Purpur, Paper, Spigot, and Bukkit.
 It never accepts proxy or modded builds, and does nothing on Velocity.
 On Folia, Plugin Portal still refuses a JAR that is not marked as supporting Folia.
 `--ignoreMinecraftVersion` skips only the Minecraft version check. Add `--version <version>` to pick an exact build.
@@ -128,11 +127,8 @@ Marketplaces often list fewer Minecraft versions than a plugin supports, so the 
 Plugin Portal does not save these options. `/pp update <name> --ignoreServerType` or `--ignoreMinecraftVersion` skips the check for one update. `updateAll` keeps both checks.
 Short forms: `-T` for `--ignoreServerType`, `-M` for `--ignoreMinecraftVersion`, and `-S` for `--servers`.
 
-Use `release`, `beta`, or `alpha` for `--channel`. Case does not matter.
-Tab completion offers only the channels that have a build for this server's software and Minecraft version.
-If the version list cannot load, it offers all three.
-For `--version`, tab completion offers the plugin's versions, newest first, with versions that fit this server first.
-It reads a cached version list. While the list loads, it shows `(Loading versions...)`.
+Use `release`, `beta`, or `alpha` for `--channel`. Case does not matter. The API treats `alpha` like `beta`.
+Tab completion offers all three channels. For `--version`, type the version; tab completion shows `(Type a version)`.
 
 ```text
 /pp install P1OZGk5p --from modrinth --byId
@@ -157,12 +153,13 @@ The dashboard's **Install anyway** option bypasses Minecraft-version metadata, l
 It still requires a JAR for the correct server platform.
 The review step records this choice. The choice does not change future compatibility checks.
 
-`--refresh` bypasses the local two-hour marketplace cache.
-It does not force the API scanner to get new upstream data.
-Even when the selected compatible version is current, `--ignoreOutdated` permits a reinstall.
+`--refresh` still parses. Every update asks the API, which refreshes stale marketplace data itself.
+Even when the installed version is current, `--ignoreOutdated` permits a reinstall.
 It does not bypass compatibility.
 
-`updateAll` uses exclusions and each plugin's saved channel.
+`updateAll` checks every tracked plugin in one request and uses exclusions.
+It installs only updates that the API marks as within the same major version.
+It lists other updates with the command to install each one, for example a new major version.
 It reports excluded plugins, unavailable compatible versions, lookup failures, and download failures.
 One failed check does not stop checks for the other plugins.
 It does not update external plugins. Use `/pp external updateAll` for those plugins.
@@ -184,7 +181,7 @@ These commands require a Premium key and `pluginportal.manage.recognize`.
 /pp recognizeAll [--channel <name>]
 ```
 
-Recognition identifies files in `plugins/` by their hashes or supported Voxel Shop metadata.
+Recognition identifies files in `plugins/` by their hashes, in one request to the API, or by supported Voxel Shop metadata.
 A partial filename must match one JAR.
 Plugin Portal tracks recognized files and can rename them to its managed filename format.
 Recognition skips Plugin Portal, tracked files, and configured external files.
@@ -292,7 +289,7 @@ Before you share a support dump link, review the dump.
 | Path in `plugins/PluginPortal/` | Purpose |
 | --- | --- |
 | `config.yml` | Stores authentication, feature flags, disabled platforms, `updateAll` exclusions, telemetry, and webhook options. |
-| `plugins.json` | Records tracked marketplace plugins, versions, channels, and exclusions from bulk updates. |
+| `plugins.json` | Records tracked marketplace plugins, versions, channels, and exclusions from bulk updates. 4.0 adds each plugin's catalog project and version IDs and still reads files written by 3.x. |
 | `external-plugins.yml` | Defines external sources and update policies. |
 | `external-plugins-state.json` | Records installed and staged external versions, hashes, and check results. |
 

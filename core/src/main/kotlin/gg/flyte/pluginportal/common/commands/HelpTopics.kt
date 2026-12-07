@@ -84,7 +84,7 @@ val helpTopics: List<CommandHelp> = listOf(
             from, channel,
             HelpOption("--version", "<version>", "Install an exact version", "An exact version is excluded from updateAll."),
             byId, exact,
-            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts builds for other Bukkit-family servers. They may not load. Not with --servers.", advanced = true),
+            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts Purpur, Paper, Spigot and Bukkit builds. They may not load. Not with --servers.", advanced = true),
             HelpOption("--ignoreMinecraftVersion", text = "Skip the version check", note = "Short form -M. Installs the newest build for this server type, whatever Minecraft version it lists. Add --version to pick one.", advanced = true),
             page(advanced = true).copy(text = "Show more matches"),
             servers("Install on"),
@@ -99,12 +99,12 @@ val helpTopics: List<CommandHelp> = listOf(
     CommandHelp(
         "update", "Update a plugin", "Update one tracked plugin.", "<plugin>",
         options = listOf(
-            HelpOption("--refresh", text = "Bypass the local cache", note = "Skips the local marketplace cache, not the API scanner. Local only."),
+            HelpOption("--refresh", text = "Kept for 3.x", note = "Every update asks the API, which refreshes stale marketplace data itself. Local only."),
             channel.copy(note = "Channels: release, beta or alpha."),
             HelpOption("--version", "<version>", "Pick an exact version", "An exact version is excluded from updateAll."),
-            HelpOption("--ignoreOutdated", text = "Reinstall this version", note = "Reinstalls the selected compatible version. Local only."),
+            HelpOption("--ignoreOutdated", text = "Reinstall", note = "Reinstalls the version the API picks, even when it is the installed one. Local only."),
             byId,
-            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts builds for other Bukkit-family servers. They may not load.", advanced = true),
+            HelpOption("--ignoreServerType", text = "Allow other server types", note = "Short form -T. Accepts Purpur, Paper, Spigot and Bukkit builds. They may not load.", advanced = true),
             HelpOption("--ignoreMinecraftVersion", text = "Skip the version check", note = "Short form -M. Updates to the newest build for this server type, whatever Minecraft version it lists. updateAll keeps the check.", advanced = true),
             servers("Update on"),
         ),
@@ -148,6 +148,7 @@ val helpTopics: List<CommandHelp> = listOf(
         options = listOf(HelpOption("--ignoreOutdated", text = "Reinstall current versions")),
         notes = listOf(
             "Premium. Restart to apply updates.",
+            "Installs only updates within the same major version; lists the rest with their update command.",
             "Excluded plugins are skipped. See /pp blacklist.",
             "Names in UpdateAll.Exclude in config.yml are skipped too.",
             "External plugins use /pp external updateAll.",
