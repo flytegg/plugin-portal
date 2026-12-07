@@ -27,6 +27,7 @@ class V4LiveApiTest {
     private val live: String? = System.getenv("PLUGINPORTAL_LIVE_API")
     private val paper = V4Server("paper", "1.21.4", 21)
     private val previous = V4Api.baseUrl
+    private val previousExcluded = V4Api.excluded
     @TempDir lateinit var root: File
 
     @BeforeEach fun point() {
@@ -34,7 +35,7 @@ class V4LiveApiTest {
         V4Api.baseUrl = { live!! }
     }
 
-    @AfterEach fun restore() { V4Api.baseUrl = previous }
+    @AfterEach fun restore() { V4Api.baseUrl = previous; V4Api.excluded = previousExcluded }
 
     @Test
     fun `search, project, resolve, download with hash check, identify and updates all answer from v4`() {
@@ -75,6 +76,23 @@ class V4LiveApiTest {
         assertIs<UpdateAllStep.Report>(updateAllStep(updates[1]), updates[1].toString())
         assertEquals(UpdateAllStep.Current, updateAllStep(updates[2]), updates[2].toString())
         assertEquals(UpdateAllStep.Skip("not recognised"), updateAllStep(updates[3]))
+
+        // Turned-off marketplaces never come back; the tracked one wins a tie.
+        V4Api.excluded = { listOf(MarketplacePlatform.MODRINTH) }
+        try {
+            val excluded = assertIs<V4Answer.Ok<V4Resolve>>(V4Api.resolve(ResolveQuery(project.id), paper)).value
+            assertTrue(excluded.pick?.sources.orEmpty().none { it.marketplace == "modrinth" }, excluded.toString())
+            val listed = assertIs<V4Answer.Ok<V4VersionPage>>(V4Api.versions(project.id, server = paper, limit = 5)).value.data
+            // The versions list still names excluded marketplaces (an API gap, reported); it must answer.
+            assertTrue(listed.isNotEmpty(), listed.toString())
+        } finally { V4Api.excluded = { emptyList() } }
+        val preferred = assertIs<V4Answer.Ok<V4Resolve>>(V4Api.resolve(ResolveQuery(project.id, prefer = MarketplacePlatform.SPIGOTMC), paper)).value
+        println("prefer spigot: ${preferred.pick?.download?.marketplace} ${preferred.pick?.version}; dependencies ${preferred.dependencies}")
+        assertTrue(preferred.dependencies != null, "resolve returns dependencies")
+        val versions = assertIs<V4Answer.Ok<V4VersionPage>>(V4Api.versions(project.id, server = paper, limit = 10)).value.data
+        println("versions: ${versions.suggestions().take(5)}")
+        // The list shows the raw number ("v5.5.71-bukkit"), which resolve's version= also takes; pick.version is cleaned.
+        assertTrue(versions.any { pick.version in it.version && it.skip == null }, versions.toString())
 
         // Nothing newer than the running version: no pick, and the API says why.
         val current = assertIs<V4Answer.Ok<V4Resolve>>(V4Api.resolve(ResolveQuery(project.id, current = pick.version), paper)).value
