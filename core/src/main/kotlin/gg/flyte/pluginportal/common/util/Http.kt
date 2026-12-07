@@ -172,8 +172,8 @@ private fun Plugin.downloadExclusive(
     return newPlugin
 }
 
-fun download(url: URL, destination: File, audience: Audience?, authCreds: AuthCreds? = null, expectedSha256: String? = null, onFailure: (String) -> Unit = {}): File? = runCatching {
-    downloadJar(url, destination, currentServerTypePreference(), expectedSha256, authCreds?.mclKey)
+fun download(url: URL, destination: File, audience: Audience?, authCreds: AuthCreds? = null, expectedSha256: String? = null, onFailure: (String) -> Unit = {}, expectedSha512: String? = null): File? = runCatching {
+    downloadJar(url, destination, currentServerTypePreference(), expectedSha256, authCreds?.mclKey, expectedSha512)
 }.onFailure {
     val reason = downloadFailureReason(it)
     logger.warning("Plugin download failed: $reason")

@@ -139,6 +139,23 @@ class JarDownloadTest {
     }
 
     @Test
+    fun `a SHA-512 from the API must match before the JAR is staged`() {
+        val base = serve("/paper.jar" to body(paperJar))
+        val staged = File(root, "update.jar")
+        fun sha512(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-512").digest(bytes).joinToString("") { "%02x".format(it) }
+
+        val refused = assertFailsWith<IllegalArgumentException> {
+            downloadJar(URL("$base/paper.jar"), staged, listOf(ServerType.PAPER), expectedSha512 = sha512(velocityJar))
+        }
+        assertEquals("Downloaded JAR checksum does not match", refused.message)
+        assertFalse(staged.exists())
+        assertEquals(emptyList(), root.list()!!.toList(), "temporary files were left behind")
+
+        downloadJar(URL("$base/paper.jar"), staged, listOf(ServerType.PAPER), expectedSha512 = sha512(paperJar))
+        assertContentEquals(paperJar, staged.readBytes())
+    }
+
+    @Test
     fun `the development API URL is ignored without the development flag`() {
         val previous = System.setProperty("pluginportal.apiUrl", "http://127.0.0.1:9")
         try {

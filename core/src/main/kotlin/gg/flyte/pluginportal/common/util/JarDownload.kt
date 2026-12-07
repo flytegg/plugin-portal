@@ -15,7 +15,7 @@ internal fun downloadStatusFailure(host: String, status: Int): String = when (st
 }
 
 /** Validate before publishing, so a failed transfer never corrupts an installed JAR. */
-fun downloadJar(url: URL, destination: File, serverTypes: List<ServerType>, expectedSha256: String? = null, apiKey: String? = null): File {
+fun downloadJar(url: URL, destination: File, serverTypes: List<ServerType>, expectedSha256: String? = null, apiKey: String? = null, expectedSha512: String? = null): File {
     require(url.protocol == "https" || (java.lang.Boolean.getBoolean("pluginportal.dev") && url.protocol == "http")) { "Downloads require HTTPS" }
     require(!Files.isSymbolicLink(destination.toPath())) { "Refusing a symbolic-link destination" }
     destination.absoluteFile.parentFile.mkdirs()
@@ -62,6 +62,9 @@ fun downloadJar(url: URL, destination: File, serverTypes: List<ServerType>, expe
         require(completed) { "Too many download redirects" }
         val file = temporary.toFile()
         file.requireCompatibleJar(serverTypes)
+        if (expectedSha512 != null) {
+            require(Regex("[0-9a-fA-F]{128}").matches(expectedSha512) && HashType.SHA512.hash(file).equals(expectedSha512, true)) { "Downloaded JAR checksum does not match" }
+        }
         if (expectedSha256 != null) {
             require(Regex("[0-9a-fA-F]{64}").matches(expectedSha256) && HashType.SHA256.hash(file).equals(expectedSha256, true)) { "Downloaded JAR checksum does not match" }
         }
