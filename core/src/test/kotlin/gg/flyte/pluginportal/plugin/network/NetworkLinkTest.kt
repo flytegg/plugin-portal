@@ -11,6 +11,7 @@ class NetworkLinkTest {
     private val scheduled = ArrayDeque<Pair<Long, () -> Unit>>()
     private val responses = ArrayDeque<() -> JsonObject>()
     private val outcomes = mutableListOf<NetworkLink.Outcome>()
+    private val warnings = mutableListOf<String>()
     private val secret = "s".repeat(43)
 
     private fun json(value: String) = JsonParser.parseString(value).asJsonObject
@@ -20,6 +21,7 @@ class NetworkLinkTest {
         { route, body -> calls += route to body; responses.removeFirst()() },
         { delay, task -> scheduled += delay to task },
         development,
+        { warnings += it },
     ) { now }
     private fun runNext(): Long {
         val (delay, task) = scheduled.removeFirst()
@@ -61,6 +63,11 @@ class NetworkLinkTest {
         assertEquals(15_000, runNext())
         assertEquals(15_000, scheduled.single().first)
         assertTrue(outcomes.isEmpty())
+        responses += { throw java.io.IOException("still offline") }
+        runNext()
+        assertEquals(listOf("Checking the link approval failed (IOException: offline). Plugin Portal keeps checking until the code expires."),
+            warnings, "the first failure of a link is logged, the retries are not; a rate limit is not a failure")
+        assertFalse(warnings.single().contains(secret))
     }
 
     @Test fun `denial, lost entitlement and expiry end the request`() {

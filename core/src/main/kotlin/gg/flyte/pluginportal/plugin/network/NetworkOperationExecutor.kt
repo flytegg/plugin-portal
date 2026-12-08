@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.plugin.network
 
 import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.common.types.PluginActionResponse
@@ -66,7 +67,8 @@ internal class NetworkOperationExecutor(
             sendResult(id, result("failed", "Manage Plugin Portal itself with the local upgrade command."))
             return
         }
-        val fingerprint = (canonicalAction(action) ?: return) + ":" + source
+        val fingerprint = (canonicalAction(action) ?: return runtime.logger.warning(
+            "Ignored network operation $id: this Plugin Portal version cannot read its action (${action.get("kind")}).")) + ":" + source
         val expiresAt = operation.get("expiresAt")?.asLong ?: return
         val existing = journal[id]
         if (existing != null) {
@@ -105,10 +107,12 @@ internal class NetworkOperationExecutor(
             sendResult(id, outcome)
             publishInventory()
         } catch (failure: Exception) {
-            runtime.logger.warning("Network operation interrupted: ${failure.javaClass.simpleName} at ${failure.stackTrace.take(5).joinToString()}")
+            val target = listOfNotNull(action.get("platform")?.asString, action.get("id")?.asString).joinToString(" ")
+            runtime.logger.log(java.util.logging.Level.WARNING,
+                "Network operation $id (${action.get("kind")?.asString} $target) was interrupted: ${failure.logText()}", failure)
             val outcome = result("unknown", "Operation interrupted; inspect installed files before retrying.")
             entry.add("result", outcome)
-            runCatching { saveJournal() }
+            runCatching { saveJournal() }.onFailure { runtime.logger.warning("Saving the network operation journal failed: ${it.logText()}") }
             sendResult(id, outcome)
         }
     }

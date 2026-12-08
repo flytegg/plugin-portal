@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.plugin.network
 
 import com.google.gson.JsonObject
+import gg.flyte.pluginportal.common.logging.logText
 import java.net.URI
 
 /**
@@ -12,6 +13,7 @@ internal class NetworkLink(
     /** Runs the task after the delay in milliseconds, off the server thread. */
     private val schedule: (Long, () -> Unit) -> Unit,
     private val development: Boolean = System.getProperty("pluginportal.dev", "false").toBoolean(),
+    private val warn: (String) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     class Pending internal constructor(val userCode: String, val verificationUrl: String, val expiresAt: Long,
@@ -30,6 +32,8 @@ internal class NetworkLink(
     private var pending: Pending? = null
     private var onOutcome: ((Outcome) -> Unit)? = null
     private var generation = 0L
+    /** Polls retry through blips; the first unexpected failure of each link is logged. */
+    private var pollFailureLogged = false
 
     @get:Synchronized val current: Pending? get() = pending?.takeIf { it.expiresAt > clock() }
 
@@ -38,6 +42,7 @@ internal class NetworkLink(
         current?.let { return it }
         val created = parse(request("link", body))
         pending = created
+        pollFailureLogged = false
         onOutcome = outcome
         val id = ++generation
         schedule(created.intervalSeconds * 1000) { poll(id) }
@@ -62,9 +67,10 @@ internal class NetworkLink(
                 403 -> return finish(id, Outcome.Failed("The approving account has no active hosted-network purchase"))
                 400 -> return finish(id, Outcome.Failed("The network service rejected the link request"))
                 429 -> link.intervalSeconds = minOf(60, link.intervalSeconds + 5)
+                else -> pollFailed("HTTP ${failure.status}: ${failure.message}")
             }
             null
-        } catch (_: Exception) { null } // Network blip: try again until the code expires.
+        } catch (failure: Exception) { null.also { pollFailed(failure.logText()) } } // Network blip: try again until the code expires.
         if (response != null) when (response.get("status")?.takeIf { it.isJsonPrimitive }?.asString) {
             "approved" -> return finish(id, Outcome.Approved(response))
             "denied" -> return finish(id, Outcome.Denied)
@@ -72,6 +78,12 @@ internal class NetworkLink(
             else -> response.get("interval")?.takeIf { it.isJsonPrimitive }?.asLong?.takeIf { it in 1..60 }?.let { link.intervalSeconds = it }
         }
         synchronized(this) { if (generation == id) schedule(link.intervalSeconds * 1000) { poll(id) } }
+    }
+
+    private fun pollFailed(cause: String) {
+        if (pollFailureLogged) return
+        pollFailureLogged = true
+        warn("Checking the link approval failed ($cause). Plugin Portal keeps checking until the code expires.")
     }
 
     private fun finish(id: Long, outcome: Outcome) {

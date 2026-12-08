@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.plugin.network
 
+import gg.flyte.pluginportal.common.logging.logText
 import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.PluginPortalBase
@@ -267,7 +268,11 @@ object ServerTargets {
     private fun work(actor: PortalCommandActor, task: () -> Unit) {
         PortalApplication.runtime.executor.execute {
             try { task() }
-            catch (failure: Exception) { actor.audience.sendFailure(failure.message ?: "Server request failed") }
+            catch (failure: Exception) {
+                // check/require failures and refused requests are the user's answer; anything else is a fault worth a log line.
+                if (failure !is IllegalStateException && failure !is IllegalArgumentException) PortalApplication.runtime.logger.log(java.util.logging.Level.WARNING, "Network command failed: ${failure.logText()}", failure)
+                actor.audience.sendFailure(failure.message ?: "Server request failed")
+            }
         }
     }
 }

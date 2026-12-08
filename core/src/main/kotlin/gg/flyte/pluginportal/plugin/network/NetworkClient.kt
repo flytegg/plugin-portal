@@ -3,6 +3,7 @@ package gg.flyte.pluginportal.plugin.network
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.runtime.ListenAddress
 import gg.flyte.pluginportal.common.runtime.LoggedScheduledExecutor
 import gg.flyte.pluginportal.common.runtime.PluginInventory
@@ -32,7 +33,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
     private val store = NetworkStateStore(runtime.dataFolder)
     private val clock = ServerClock({ runtime.logger.warning(it) })
     private val link = NetworkLink({ route, body -> request(route, body, authenticated = false) },
-        { delay, task -> scheduler.schedule(task, delay, TimeUnit.MILLISECONDS) }, clock = clock::now)
+        { delay, task -> scheduler.schedule(task, delay, TimeUnit.MILLISECONDS) }, clock = clock::now, warn = runtime.logger::warning)
     private val executor = NetworkOperationExecutor(runtime, store, { nodeId }, { closed.get() },
         { inventory() }, { id, result -> sendResult(id, result) }, { publishInventory() }, now = clock::now)
     @Volatile private var identity: JsonObject? = null
@@ -47,6 +48,8 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         else -> "offline"
     }
     private var retrySeconds = 2L
+    /** The last connection problem logged; a retry that fails the same way stays quiet. */
+    @Volatile private var loggedError: String? = null
     private val generation = AtomicLong(0)
     private data class CachedState(val nodeId: String, val receivedAt: Long, val value: JsonObject)
     @Volatile private var cachedState: CachedState? = null
@@ -68,10 +71,10 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
             executor.load()
             identity = store.readIdentity()
             if (identity != null) scheduler.execute { connect() }
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             status = "Network files could not be loaded; linking is disabled until they are repaired"
             lastError = status
-            runtime.logger.warning(status)
+            runtime.logger.warning("$status (${failure.logText()})")
             ready = false
             return
         }
@@ -97,7 +100,10 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         )
         return link.start(body) { outcome ->
             val result = if (outcome is NetworkLink.Outcome.Approved) try { completeLink(outcome.identity); outcome }
-                catch (_: Exception) { NetworkLink.Outcome.Failed("The link response was invalid") }
+                catch (failure: Exception) {
+                    runtime.logger.warning("Saving the approved network link failed: ${failure.logText()}")
+                    NetworkLink.Outcome.Failed("The link response was invalid")
+                }
                 else outcome
             onOutcome(result)
         }
@@ -135,8 +141,10 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         // Offline, or an older API without this route: the local unlink still happens.
         val result = when {
             identity == null -> Unlink.NOT_LINKED
-            runCatching { request("unlink", JsonObject()) }.isSuccess -> Unlink.DISCONNECTED
-            else -> Unlink.LOCAL_ONLY
+            else -> runCatching { request("unlink", JsonObject()) }.fold({ Unlink.DISCONNECTED }) {
+                runtime.logger.warning("Telling the network service about the unlink failed (${it.logText()}); unlinked locally only.")
+                Unlink.LOCAL_ONLY
+            }
         }
         identity = null
         socket?.close(1000, "Local disconnect")
@@ -223,6 +231,8 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
                     retrySeconds = 2
                     lastError = null
                     status = "Connected"
+                    if (loggedError != null) runtime.logger.info("Network connection restored.")
+                    loggedError = null
                     publishInventory(webSocket)
                 }
                 override fun onMessage(webSocket: PortalHttp.TextSocket, text: String) {
@@ -245,15 +255,20 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
                             }
                             else -> error("Invalid message")
                         }
-                    } catch (_: Exception) { webSocket.close(1008, "Invalid relay message") }
+                    } catch (failure: Exception) {
+                        runtime.logger.warning("Dropped an invalid relay message: ${failure.logText()}")
+                        webSocket.close(1008, "Invalid relay message")
+                    }
                 }
-                override fun onClosed(webSocket: PortalHttp.TextSocket, code: Int, reason: String) = reconnect(current, "Connection closed; retrying")
-                override fun onFailure(webSocket: PortalHttp.TextSocket, error: Throwable) = reconnect(current, "Relay connection failed; retrying")
+                override fun onClosed(webSocket: PortalHttp.TextSocket, code: Int, reason: String) =
+                    reconnect(current, "Connection closed; retrying", "code $code${reason.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""}")
+                override fun onFailure(webSocket: PortalHttp.TextSocket, error: Throwable) = reconnect(current, "Relay connection failed; retrying", error.logText())
             }, transport)
             scheduler.schedule({ if (current == generation.get()) connect() }, maxOf(1, expiresAt - clock.now() - 60_000), TimeUnit.MILLISECONDS)
             scheduler.schedule({ if (current == generation.get()) heartbeat(current) }, 30, TimeUnit.SECONDS)
         } catch (failure: Exception) {
-            reconnect(current, if (failure is NetworkLink.RequestException) failure.message!! else "Could not connect to the network service; retrying")
+            if (failure is NetworkLink.RequestException) reconnect(current, failure.message!!, "HTTP ${failure.status}")
+            else reconnect(current, "Could not connect to the network service; retrying", failure.logText())
         }
     }
     private fun heartbeat(current: Long) {
@@ -262,8 +277,11 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
         publishInventory()
         scheduler.schedule({ heartbeat(current) }, 30, TimeUnit.SECONDS)
     }
-    private fun reconnect(current: Long, error: String) {
+    private fun reconnect(current: Long, error: String, cause: String) {
         if (closed.get() || !generation.compareAndSet(current, current + 1)) return
+        val line = "Network connection: $error ($cause)"
+        if (line != loggedError) runtime.logger.warning(line)
+        loggedError = line
         lastError = error
         status = "Disconnected; retrying"
         // Fence duplicate failure/close callbacks so each session schedules one retry.
