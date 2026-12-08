@@ -255,6 +255,7 @@ class ProxyChatGalleryCapture {
             run("network-install", "Install on several servers: mixed results", "install LuckPerms --servers lobby,survival,creative")
             run("console-network-install", "Console: update on several servers", "update LuckPerms --servers lobby,survival,creative", console = true)
             run("network-target-unknown", "Target a server that does not exist", "install LuckPerms --servers skyblock")
+            run("network-install-no-exact-name", "Install on servers: no plugin has that exact name", "install World --servers lobby")
             run("history", "Recent network operations", "history")
             network.answer = false
             run("refresh-waiting", "Refresh: results still waiting", "refresh --servers lobby", idleMillis = 3_000)

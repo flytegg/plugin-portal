@@ -201,7 +201,9 @@ object ServerTargets {
                     if (ignoreMinecraftVersion) addProperty("ignoreMinecraftVersion", true)
                 }, changesOff)
             } },
-            ifMore = { actor.audience.sendFailure("More than one plugin matches '$name'. Use its exact name or marketplace project ID with --byId.") }, exact = exact,
+            ifMore = { actor.audience.sendFailure("More than one plugin matches '$name'. Use its marketplace project ID with --from and --byId.") },
+            ifFuzzy = { found -> actor.audience.sendFailure("No plugin is named '$name'. Did you mean: ${found.take(3).joinToString(", ") { it.name }}?") },
+            exact = exact,
             // The targets, not this proxy, decide which builds fit; each one's resolve refuses what it cannot load.
             server = null)
     }

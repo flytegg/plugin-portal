@@ -130,6 +130,23 @@ class NetworkCommandsTest {
     }
 
     @Test
+    fun `without a plugin of that exact name a remote install names what it found, not several matches`() {
+        TestServer.catalog("Velocitab", TestServer.version("Velocitab", "1.7.3", types = listOf(ServerType.VELOCITY)))
+        val reply = text(console("pp install Velocit --servers lobby"))
+        assertTrue("Velocitab" in reply && "More than one" !in reply, reply)
+        assertTrue(submitted.isEmpty(), reply)
+    }
+
+    @Test
+    fun `two plugins with the same exact name are more than one match`() {
+        TestServer.catalog("Chunky", TestServer.version("Chunky", "1.4.40"), id = "chunkyone")
+        TestServer.catalog("Chunky", TestServer.version("Chunky", "1.4.10"), id = "chunkytwo")
+        val reply = text(console("pp install Chunky --servers lobby"))
+        assertTrue("More than one" in reply, reply)
+        assertTrue(submitted.isEmpty(), reply)
+    }
+
+    @Test
     fun `a remote install takes a Plugin Portal project ID without --byId`() {
         TestServer.catalog("Chunky", TestServer.version("Chunky", "1.4.40"), id = "2VRe5PGysND9")
         val reply = text(console("pp install prj_2VRe5PGysND9 --servers lobby"))

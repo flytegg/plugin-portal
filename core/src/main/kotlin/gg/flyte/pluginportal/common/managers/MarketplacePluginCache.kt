@@ -146,7 +146,8 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
 
     /**
      * Finds the plugin [name] means. A name search keeps plugins with a build for [server]; pass null when the
-     * plugin is for other servers, whose own resolve decides what fits them.
+     * plugin is for other servers, whose own resolve decides what fits them. [ifMore] gets several plugins with
+     * that exact name, or the search results when none has it; [ifFuzzy] takes the second case when given.
      */
     fun handlePluginSearchFeedback(
         audience: Audience,
@@ -157,6 +158,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         ifMore: (List<Plugin>) -> Unit,
         exact: Boolean = false,
         server: V4Server? = V4Server.current(),
+        ifFuzzy: (List<Plugin>) -> Unit = ifMore,
     ) = async {
         val projectId = isProjectId(name)
         when {
@@ -176,7 +178,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
                     SearchResolution.NotFound -> audience.sendFailure("No plugin matches \"$name\". Try a shorter name or another marketplace.")
                     is SearchResolution.Exact -> ifSingle(resolution.plugin)
                     is SearchResolution.AmbiguousExact -> ifMore(resolution.plugins)
-                    is SearchResolution.Results -> ifMore(resolution.plugins)
+                    is SearchResolution.Results -> ifFuzzy(resolution.plugins)
                 }
             }
         }
