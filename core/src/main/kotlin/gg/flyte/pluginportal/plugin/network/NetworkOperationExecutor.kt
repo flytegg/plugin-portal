@@ -7,6 +7,7 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.common.types.PluginActionResponse
 import gg.flyte.pluginportal.common.types.SocketActions
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.isPluginPortal
 
 /** Serial execution, durable reservations, and recovery are separate from socket transport. */
@@ -135,7 +136,7 @@ internal class NetworkOperationExecutor(
         val kind = action.get("kind").asString
         require(kind in setOf("inventory", "install", "update", "uninstall"))
         if (kind != "inventory") {
-            require(action.get("platform").asString in setOf("MODRINTH", "HANGAR", "SPIGOTMC", "POLYMART"))
+            require(action.get("platform").asString in MarketplacePlatform.entries.map { it.name })
             require(Regex("^[a-zA-Z0-9_.-]{1,100}$").matches(action.get("id").asString))
         }
         action.get("version")?.let { require(it.asString.length in 1..100) }
