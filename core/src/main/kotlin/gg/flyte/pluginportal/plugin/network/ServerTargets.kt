@@ -23,6 +23,11 @@ object ServerTargets {
 
     fun completingTarget(input: String): String? = targetArgument.find(input)?.groupValues?.get(1)
 
+    private val targetFlag = Regex("""(?:^|\s)(?:--servers?|-S)(?=\s|$)""")
+
+    /** Whether the command being typed targets other servers with `--servers`, `--server` or `-S`. */
+    fun targetsOtherServers(input: String) = targetFlag.containsMatchIn(input)
+
     /** Where targets come from; tests swap in a fake network. */
     @Volatile var targets: TargetSource = LiveTargetSource
 

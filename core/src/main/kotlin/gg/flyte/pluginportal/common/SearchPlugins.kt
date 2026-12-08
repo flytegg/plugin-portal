@@ -4,10 +4,22 @@ import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.util.ExpiringCache
 import java.util.concurrent.TimeUnit
 
-object SearchPlugins {
+/** Searches for plugins that fit this server. */
+object SearchPlugins : PluginSearches({ API.getPlugins(it) }) {
+    /** Searches every server type, for commands that target other servers. Its results stay apart from this server's. */
+    val anyServer = PluginSearches { API.getPlugins(it, server = null) }
+
+    override fun clear() {
+        super.clear()
+        anyServer.clear()
+    }
+}
+
+/** Cached catalog searches by name; [fetch] runs one search. */
+open class PluginSearches(val fetch: (String) -> Array<Plugin>?) {
     private val searchCache = ExpiringCache<String, List<Plugin>>(1, TimeUnit.HOURS, maxSize = 1_000)
 
-    fun search(query: String): List<Plugin> = search(query) { API.getPlugins(it) }
+    fun search(query: String): List<Plugin> = search(query, fetch)
 
     /** Failed lookups return an empty list and are not cached, so the next search retries. */
     fun search(query: String, fetch: (String) -> Array<Plugin>?): List<Plugin> {
@@ -20,7 +32,9 @@ object SearchPlugins {
     private val searching = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** Forgets cached results, so the next search asks the API again. */
-    fun clear() = searchCache.clear()
+    open fun clear() {
+        searchCache.clear()
+    }
 
     /**
      * Cached results for [query], or null after starting one search for its first three letters through [run].

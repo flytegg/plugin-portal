@@ -3,6 +3,7 @@ package gg.flyte.pluginportal.plugin
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import gg.flyte.pluginportal.common.runtime.ProxyBackend
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.plugin.TestServer.clicks
@@ -12,6 +13,7 @@ import gg.flyte.pluginportal.plugin.TestServer.text
 import gg.flyte.pluginportal.plugin.network.ResultWatch
 import gg.flyte.pluginportal.plugin.network.ServerTargets
 import gg.flyte.pluginportal.plugin.network.TargetSource
+import net.kyori.adventure.audience.Audience
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -144,6 +146,19 @@ class NetworkCommandsTest {
         val reply = text(console("pp install Chunky --servers lobby"))
         assertTrue("More than one" in reply, reply)
         assertTrue(submitted.isEmpty(), reply)
+    }
+
+    @Test
+    fun `name completion offers what the targets can load once the command targets them`() {
+        TestServer.catalog("Velocitab", TestServer.version("Velocitab", "1.7.3", types = listOf(ServerType.VELOCITY)))
+        val actor = PortalCommandActor(Audience.empty(), "CONSOLE", UUID(0, 0), true) { true }
+        fun complete(input: String): List<String> {
+            ServerTargets.complete(actor, input)
+            TestServer.awaitWorkers() // the first call starts the search
+            return ServerTargets.complete(actor, input)
+        }
+        assertEquals(listOf("Velocitab"), complete("pp install --servers lobby Veloc"))
+        assertEquals(emptyList<String>(), complete("pp install Veloc"), "a local install offers only what this server can load")
     }
 
     @Test

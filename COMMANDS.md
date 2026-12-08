@@ -379,6 +379,7 @@ On a proxy, a server can also use its name from `velocity.toml`.
 The proxy compares addresses: the ports must be equal, and the hosts must be equal or local (`127.0.0.1`, `localhost`, `0.0.0.0`, or empty).
 If more than one server matches, the name does not apply.
 Tab completion for `--servers` lists `all`, the linked servers, then the `velocity.toml` servers that are not linked.
+Type `--servers` before the plugin name, and Tab completion lists plugins for every server type.
 `--server` still works, but help and Tab completion show only `--servers`.
 A server that is not linked cannot be a target. Run `/pp link` in that server's console.
 The proxy never links a server or approves plugin changes on it.

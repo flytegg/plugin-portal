@@ -1,8 +1,9 @@
 package gg.flyte.pluginportal.common.commands.lamp
 
-import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.PluginSearches
 import gg.flyte.pluginportal.common.SearchPlugins
+import gg.flyte.pluginportal.plugin.network.ServerTargets
 import gg.flyte.pluginportal.common.types.knownChannels
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
@@ -24,12 +25,21 @@ abstract class CustomSuggestionProvider(val suggestions: (ExecutionContext<Porta
 
 /** Bukkit completes on the server thread, so a search that is not cached runs in the background. */
 class MarketplacePluginSuggestionProvider : SuggestionProvider<PortalCommandActor> {
-    override fun getSuggestions(context: ExecutionContext<PortalCommandActor>) = pluginNameSuggestions(context.input().toArgs().last())
+    override fun getSuggestions(context: ExecutionContext<PortalCommandActor>) =
+        pluginNameSuggestions(context.input().toArgs().last(), searches = searchesFor(context.input().source()))
 }
 
-internal fun pluginNameSuggestions(searchName: String, fetch: (String) -> Array<Plugin>? = { API.getPlugins(it) }, run: (() -> Unit) -> Unit = ::async): List<String> {
+/** Plugins that fit this server, or of every server type when [input] targets other servers with `--servers`. */
+internal fun searchesFor(input: String): PluginSearches = if (ServerTargets.targetsOtherServers(input)) SearchPlugins.anyServer else SearchPlugins
+
+internal fun pluginNameSuggestions(
+    searchName: String,
+    fetch: ((String) -> Array<Plugin>?)? = null,
+    run: (() -> Unit) -> Unit = ::async,
+    searches: PluginSearches = SearchPlugins,
+): List<String> {
     if (searchName.length <= 2) return listOf(completionHint("Keep typing..."))
-    val plugins = SearchPlugins.cachedOrStart(searchName, fetch, run) ?: return listOf(SEARCHING)
+    val plugins = searches.cachedOrStart(searchName, fetch ?: searches.fetch, run) ?: return listOf(SEARCHING)
     return plugins.map(Plugin::name).filter { it.startsWith(searchName, true) }
 }
 
@@ -112,15 +122,15 @@ private fun flagValue(args: List<String>, vararg names: String): String? {
 private fun namedPlugins(args: List<String>): List<Plugin>? {
     val name = args.getOrNull(2)?.takeIf { it.isNotBlank() } ?: return null
     if (args.any { it.equals("--byId", ignoreCase = true) }) return null
-    val results = cachedSearch(name) ?: return null
+    val results = cachedSearch(name, searchesFor(args.joinToString(" "))) ?: return null
     return results.filter { it.name.equals(name, ignoreCase = true) }
         .ifEmpty { results.filter { it.name.contains(name, ignoreCase = true) } }
         .ifEmpty { results }
 }
 
 /** Cached search results; a miss starts the same search name completion uses, off the server thread. */
-private fun cachedSearch(query: String): List<Plugin>? =
-    if (query.length > 2) SearchPlugins.cachedOrStart(query, { API.getPlugins(it) }, ::async) else SearchPlugins.getCachedSearch(query)
+private fun cachedSearch(query: String, searches: PluginSearches = SearchPlugins): List<Plugin>? =
+    if (query.length > 2) searches.cachedOrStart(query, searches.fetch, ::async) else searches.getCachedSearch(query)
 
 private fun localPlugin(args: List<String>): LocalPlugin? {
     val name = args.getOrNull(2)?.takeIf { it.isNotBlank() } ?: return null
