@@ -29,6 +29,7 @@ import kotlin.test.assertTrue
 class SelfUpdateTest {
     private val release = ed25519()
     private val stranger = ed25519()
+    private val second = ed25519()
     private lateinit var root: File
     private lateinit var server: HttpServer
     private val routes = mutableMapOf<String, (com.sun.net.httpserver.HttpExchange) -> Unit>()
@@ -91,6 +92,8 @@ class SelfUpdateTest {
             good + "x",
             good.replace("\"channel\": \"stable\"", "\"channel\": \"nightly\""),
             good.replace("{", "{\"schema\": 1, ", ),
+            good.replace("\"updated\": \"2026-12-08T00:00:00.000Z\"", "\"updated\": \"yesterday\""),
+            good.replace("\"updated\": \"2026-12-08T00:00:00.000Z\",", ""),
         ).forEach { bad -> runCatching { SelfUpdate.parseManifest(bad) }.onSuccess { error("accepted: $bad") } }
     }
 
@@ -265,6 +268,40 @@ class SelfUpdateTest {
         assertTrue("checks again on the next start" in updater.lastError(), updater.lastError())
     }
 
+    // Replayed manifests
+
+    @Test fun `a signed manifest older than one this install accepted is refused`() {
+        val bytes = jar("new")
+        val host = host("4.0.0").apply { stagingDir.mkdirs() }
+        serve(manifest(listOf(entry("4.0.1", bytes, percent = 0)), updated = "2026-12-08T12:00:00.000Z"), bytes)
+        SelfUpdate(host).check("stable", false)
+
+        // An old manifest from before a pull, still validly signed, offering what was pulled since.
+        serve(manifest(listOf(entry("4.0.1", bytes)), updated = "2026-12-08T11:59:59.999Z"), bytes)
+        val refused = runCatching { SelfUpdate(host).check("stable", false) }.exceptionOrNull()
+        assertTrue(refused is SecurityException && "older than one this server already accepted" in refused.message!!, refused.toString())
+        assertNull(SelfUpdate(host).boot())
+
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+        assertEquals(1, logs.count { "older than one this server already accepted" in it }, logs.toString())
+        assertEquals("2026-12-08T12:00:00Z", File(host.dataFolder, "self-update/manifest-updated").readText())
+    }
+
+    @Test fun `the same manifest signed again is accepted, and a newer one moves the accepted time forward`() {
+        val bytes = jar("new")
+        val host = host("4.0.0").apply { keys = mapOf("release" to release.public, "second" to second.public) }
+        val text = manifest(listOf(entry("4.0.1", bytes)), updated = "2026-12-08T12:00:00.000Z")
+        serve(text, bytes)
+        SelfUpdate(host).check("stable", false)
+
+        serve(text, bytes, signature = sign(text, "second", second.private))
+        assertEquals("4.0.1", SelfUpdate(host).check("stable", false).target.version)
+
+        serve(manifest(listOf(entry("4.0.2", bytes)), updated = "2026-12-09T00:00:00.000Z"), bytes)
+        assertEquals("4.0.2", SelfUpdate(host).check("stable", false).target.version)
+        assertEquals("2026-12-09T00:00:00Z", File(host.dataFolder, "self-update/manifest-updated").readText())
+    }
+
     // Start marker and rollback
 
     @Test fun `the second failed start stages the JAR that last started at once`() {
@@ -411,9 +448,11 @@ class SelfUpdateTest {
     }"""
 
     /** Shaped like renderManifest's output. */
-    private fun manifest(releases: List<String>, bad: List<String> = emptyList(), minSafe: String? = null) = """{
+    private fun manifest(
+        releases: List<String>, bad: List<String> = emptyList(), minSafe: String? = null, updated: String = "2026-12-08T00:00:00.000Z",
+    ) = """{
   "schema": 1,
-  "updated": "2026-12-08T00:00:00.000Z",
+  "updated": "$updated",
   "releases": [
 ${releases.joinToString(",\n")}
   ],

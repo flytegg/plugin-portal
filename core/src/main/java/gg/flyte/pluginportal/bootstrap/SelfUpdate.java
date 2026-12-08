@@ -17,6 +17,8 @@ import java.security.MessageDigest;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -36,8 +38,9 @@ import java.util.regex.Pattern;
  * catches everything, so a release that crashes later (Kotlin, commands, network) can still be replaced.
  *
  * <p>Steps: fetch {@code /v4/self}, check one Ed25519 signature against the keys built into this JAR,
- * parse the manifest, decide, download, check size and SHA-256, and move the JAR into place in one
- * step. The API is never trusted: it only serves bytes the release keys signed.
+ * parse the manifest, refuse one older than the newest this install accepted, decide, download, check size
+ * and SHA-256, and move the JAR into place in one step. The API is never trusted: it only serves bytes the
+ * release keys signed, and can't serve old signed bytes again.
  *
  * <p>Rollback: {@link #enabling} writes a start marker right before the rest of Plugin Portal enables and
  * {@link #started} clears it. The second failed start in a row stages back the JAR that last started:
@@ -129,11 +132,14 @@ public final class SelfUpdate {
         public final List<Release> releases;
         public final Set<String> badVersions;
         public final String minSafeVersion;
+        /** When the release tooling last wrote the manifest. */
+        public final Instant updated;
 
-        Manifest(List<Release> releases, Set<String> badVersions, String minSafeVersion) {
+        Manifest(List<Release> releases, Set<String> badVersions, String minSafeVersion, Instant updated) {
             this.releases = releases;
             this.badVersions = badVersions;
             this.minSafeVersion = minSafeVersion;
+            this.updated = updated;
         }
     }
 
@@ -257,6 +263,7 @@ public final class SelfUpdate {
             throw new SecurityException("the release manifest is not signed by a key this JAR trusts, so it was ignored");
         }
         Manifest manifest = parseManifest(signed.manifest);
+        acceptNewest(manifest.updated);
         lastError = null;
         return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failedVersions(),
                 host.platform, host.minecraft, host.java, host.command));
@@ -485,7 +492,18 @@ public final class SelfUpdate {
         Object min = m.get("minSafeVersion");
         if (min != null && !(min instanceof String)) throw new IllegalArgumentException("bad minSafeVersion");
         if (!m.containsKey("minSafeVersion")) throw new IllegalArgumentException("missing minSafeVersion");
-        return new Manifest(Collections.unmodifiableList(releases), Collections.unmodifiableSet(bad), (String) min);
+        Instant updated = instant(string(m, "updated"));
+        if (updated == null) throw new IllegalArgumentException("bad updated time");
+        return new Manifest(Collections.unmodifiableList(releases), Collections.unmodifiableSet(bad), (String) min, updated);
+    }
+
+    /** An ISO-8601 UTC time such as 2026-12-08T20:22:17.058Z, or null when it isn't one. */
+    private static Instant instant(String text) {
+        try {
+            return Instant.parse(text);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -675,6 +693,20 @@ public final class SelfUpdate {
         } finally {
             Files.deleteIfExists(part.toPath());
         }
+    }
+
+    /**
+     * Refuses a signed manifest older than the newest this install accepted, so an old one can't be served
+     * again to undo a pull. Compares with the stored time only, never the clock; the same time is fine.
+     */
+    private void acceptNewest(Instant updated) throws IOException {
+        File file = new File(stateDir, "manifest-updated");
+        Instant accepted = file.isFile() ? instant(read(file).trim()) : null;
+        if (accepted != null && updated.isBefore(accepted)) {
+            throw new SecurityException("the release manifest (updated " + updated + ") is older than one this server already accepted ("
+                    + accepted + "), so it was ignored");
+        }
+        if (accepted == null || updated.isAfter(accepted)) write(file, updated.toString());
     }
 
     Set<String> failedVersions() throws IOException {
