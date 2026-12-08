@@ -53,7 +53,7 @@ object PluginPortalBase {
                 plugin.logger.info("Enabled authenticated API requests")
             } else {
                 plugin.logger.info("No API key found in config - authenticated API requests not enabled")
-                plugin.logger.info("Use '/pp key set <key>' to add authentication")
+                plugin.logger.info("Use '/${plugin.commandName} key set <key>' to add authentication")
             }
         } catch (e: Exception) {
             plugin.logger.warning("Failed to enable authenticated API requests: ${e.message}")
