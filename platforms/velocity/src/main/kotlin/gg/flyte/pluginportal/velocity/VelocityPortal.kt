@@ -1,15 +1,11 @@
 package gg.flyte.pluginportal.velocity
 
-import com.google.inject.Inject
 import com.velocitypowered.api.command.CommandManager
 import com.velocitypowered.api.command.CommandSource
 import com.velocitypowered.api.command.SimpleCommand
-import com.velocitypowered.api.event.Subscribe
-import com.velocitypowered.api.event.proxy.ProxyInitializeEvent
-import com.velocitypowered.api.event.proxy.ProxyShutdownEvent
-import com.velocitypowered.api.plugin.annotation.DataDirectory
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.proxy.ProxyServer
+import gg.flyte.pluginportal.bootstrap.PortalEntry
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.commands.lamp.CommandAliasAudience
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
@@ -22,30 +18,35 @@ import net.kyori.adventure.identity.Identity
 import net.kyori.adventure.pointer.Pointers
 import net.kyori.adventure.text.Component
 import java.io.File
-import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.logging.Logger
 
-class VelocityPluginPortal @Inject constructor(
+/**
+ * Plugin Portal on Velocity. The plain-Java main class [VelocityPluginPortal] runs the self-update
+ * bootstrap first and only then loads this class by name, so nothing here can stop an update.
+ */
+class VelocityPortal(
     private val proxy: ProxyServer,
-    @DataDirectory private val dataDirectory: Path,
-) {
-    @Subscribe
-    fun initialize(event: ProxyInitializeEvent) {
-        val runtime = VelocityRuntime(proxy, dataDirectory.toFile())
+    private val dataDirectory: File,
+    private val plugin: Any,
+    /** Pending updates existed before the bootstrap ran: the last run ended without a clean shutdown. */
+    private val hadPending: Boolean,
+) : PortalEntry {
+    override fun enable() {
+        val runtime = VelocityRuntime(proxy, dataDirectory)
         // Updates are normally applied on a clean shutdown. A crash or kill leaves them pending: apply them
         // now so the files match what plugins.json records; they load on the next restart.
-        if (runtime.updateDirectory.listFiles { f -> f.extension == "jar" }.orEmpty().isNotEmpty()) {
+        if (hadPending && runtime.updateDirectory.listFiles { f -> f.extension == "jar" }.orEmpty().isNotEmpty()) {
             val failures = StagedUpdates.apply(runtime.updateDirectory, runtime.installDirectory, File(runtime.dataFolder, "backups"))
             failures.forEach { runtime.logger.warning(it) }
             runtime.logger.warning("Applied updates left from the last run. Restart the proxy again to load them.")
         }
         PortalApplication.start(runtime)
-        registerPpv(proxy.commandManager, this)
+        registerPpv(proxy.commandManager, plugin)
     }
 
-    @Subscribe fun shutdown(event: ProxyShutdownEvent) = PortalApplication.stop()
+    override fun disable() = PortalApplication.stop()
 }
 
 /** `ppv <args>` runs the shared `pp <args>` command tree as the console or the player who typed it. */

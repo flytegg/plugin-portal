@@ -1,0 +1,371 @@
+package gg.flyte.pluginportal.bootstrap
+
+import com.sun.net.httpserver.HttpServer
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.PrivateKey
+import java.security.Signature
+import java.util.Base64
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SelfUpdateTest {
+    private val release = ed25519()
+    private val stranger = ed25519()
+    private lateinit var root: File
+    private lateinit var server: HttpServer
+    private val routes = mutableMapOf<String, (com.sun.net.httpserver.HttpExchange) -> Unit>()
+    private val logs = mutableListOf<String>()
+    private val logger = Logger.getAnonymousLogger().apply {
+        useParentHandlers = false
+        addHandler(object : Handler() {
+            override fun publish(record: LogRecord) { logs += record.message }
+            override fun flush() {}
+            override fun close() {}
+        })
+    }
+
+    @BeforeTest fun start() {
+        System.setProperty("pluginportal.dev", "true")
+        root = Files.createTempDirectory("pp-self-update").toFile()
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val route = routes[exchange.requestURI.path]
+            if (route == null) exchange.sendResponseHeaders(404, -1) else route(exchange)
+            exchange.close()
+        }
+        server.start()
+    }
+
+    @AfterTest fun stop() {
+        server.stop(0)
+        root.deleteRecursively()
+    }
+
+    private val base get() = "http://127.0.0.1:${server.address.port}"
+
+    // Signatures
+
+    @Test fun `a manifest signed by a trusted key verifies`() {
+        val text = manifest(listOf(entry("4.0.1", jar("new"))))
+        assertTrue(SelfUpdate.verify(text, listOf(sign(text, "release", release.private)), trusted()))
+    }
+
+    @Test fun `one changed byte breaks the signature`() {
+        val text = manifest(listOf(entry("4.0.1", jar("new"), percent = 100)))
+        val signature = sign(text, "release", release.private)
+        val tampered = text.replace("\"percent\": 100", "\"percent\": 99")
+        assertFalse(SelfUpdate.verify(tampered, listOf(signature), trusted()))
+    }
+
+    @Test fun `a key the JAR doesn't trust is ignored`() {
+        val text = manifest(listOf(entry("4.0.1", jar("new"))))
+        assertFalse(SelfUpdate.verify(text, listOf(sign(text, "release", stranger.private)), trusted()))
+        assertFalse(SelfUpdate.verify(text, listOf(sign(text, "attacker", stranger.private)), trusted()))
+        assertFalse(SelfUpdate.verify(text, listOf(arrayOf("release", "not base64!")), trusted()))
+    }
+
+    @Test fun `the parser refuses anything renderManifest wouldn't write`() {
+        val good = manifest(listOf(entry("4.0.1", jar("new"))))
+        assertEquals("4.0.1", SelfUpdate.parseManifest(good).releases.single().version)
+        listOf(
+            good.replace("\"schema\": 1", "\"schema\": 2"),
+            good.replace("\"size\": ", "\"size\": 1.5, \"x\": "),
+            good + "x",
+            good.replace("\"channel\": \"stable\"", "\"channel\": \"nightly\""),
+            good.replace("{", "{\"schema\": 1, ", ),
+        ).forEach { bad -> runCatching { SelfUpdate.parseManifest(bad) }.onSuccess { error("accepted: $bad") } }
+    }
+
+    // Decisions
+
+    private fun decide(
+        m: SelfUpdate.Manifest, current: String = "4.0.0", channel: String = "stable", auto: Boolean = true,
+        manual: Boolean = false, failed: Set<String> = emptySet(),
+    ) = SelfUpdate.decide(m, current, channel, auto, manual, "install-1", failed, "paper", "1.21.4", 21, "pp")
+
+    private fun parsed(vararg releases: String, bad: List<String> = emptyList(), minSafe: String? = null) =
+        SelfUpdate.parseManifest(manifest(releases.toList(), bad, minSafe))
+
+    @Test fun `a pulled version updates even with automatic updates off, and may move down`() {
+        val m = parsed(entry("4.0.0", jar("a"), percent = 0), entry("4.0.1", jar("b")), bad = listOf("4.0.1"))
+        val d = decide(m, current = "4.0.1", auto = false)
+        assertEquals(SelfUpdate.Action.STAGE, d.action)
+        assertTrue(d.forced)
+        assertEquals("4.0.0", d.target.version)
+    }
+
+    @Test fun `below the minimum safe version updates even with automatic updates off`() {
+        val m = parsed(entry("4.0.1", jar("a"), percent = 0), entry("4.0.2", jar("b"), percent = 0), minSafe = "4.0.1")
+        val d = decide(m, current = "4.0.0", auto = false)
+        assertEquals(SelfUpdate.Action.STAGE, d.action)
+        assertTrue(d.forced)
+        assertEquals("4.0.2", d.target.version)
+    }
+
+    @Test fun `stable installs never get beta, the beta channel gets both`() {
+        val m = parsed(entry("4.1.0-beta.1", jar("b"), channel = "beta"), entry("4.0.1", jar("s")))
+        assertEquals("4.0.1", decide(m).target.version)
+        assertEquals("4.1.0-beta.1", decide(m, channel = "beta").target.version)
+    }
+
+    @Test fun `stable releases cross major versions`() {
+        assertEquals("5.0.0", decide(parsed(entry("5.0.0", jar("five")))).target.version)
+    }
+
+    @Test fun `rollout percent decides by a stable bucket and 0 percent is never offered`() {
+        val bucket = SelfUpdate.bucket("install-1", "4.0.1")
+        assertEquals(bucket, SelfUpdate.bucket("install-1", "4.0.1"))
+        assertNull(decide(parsed(entry("4.0.1", jar("a"), percent = bucket))).target)
+        assertEquals("4.0.1", decide(parsed(entry("4.0.1", jar("a"), percent = bucket + 1))).target.version)
+        // The owner's /pp upgrade skips the gradual rollout, but not a release at 0%.
+        assertEquals("4.0.1", decide(parsed(entry("4.0.1", jar("a"), percent = 1)), manual = true).target.version)
+        assertNull(decide(parsed(entry("4.0.1", jar("a"), percent = 0)), manual = true).target)
+        val spread = (0 until 1000).count { SelfUpdate.bucket("install-$it", "4.0.1") < 25 }
+        assertTrue(spread in 180..320, "25% rollout reached $spread of 1000")
+    }
+
+    @Test fun `automatic updates off only notifies`() {
+        val d = decide(parsed(entry("4.0.1", jar("a"))), auto = false)
+        assertEquals(SelfUpdate.Action.NOTIFY, d.action)
+        assertTrue("/pp upgrade --yes" in d.reason)
+    }
+
+    @Test fun `paused, pulled, locally failed and unfit releases are skipped`() {
+        val m = parsed(
+            entry("4.0.4", jar("a"), paused = true),
+            entry("4.0.3", jar("b")),
+            entry("4.0.2", jar("c"), java = 25),
+            entry("4.0.1", jar("d"), mc = ">=1.22"),
+            bad = listOf("4.0.3"),
+        )
+        val d = decide(m, failed = setOf("4.0.0-x"))
+        assertNull(d.target)
+        assertTrue("needs" in d.reason, d.reason)
+        assertNull(decide(parsed(entry("4.0.1", jar("a"))), failed = setOf("4.0.1")).target)
+    }
+
+    @Test fun `versions compare numerically with prereleases below releases`() {
+        assertTrue(SelfUpdate.compareVersions("4.0.0-beta.10", "4.0.0-beta.2") > 0)
+        assertTrue(SelfUpdate.compareVersions("4.0.0", "4.0.0-rc.1") > 0)
+        assertEquals(0, SelfUpdate.compareVersions("3.7.04", "3.7.4"))
+    }
+
+    // Download and staging
+
+    @Test fun `boot downloads, checks and stages the signed release under the running JAR's name`() {
+        val bytes = jar("new")
+        serve(manifest(listOf(entry("4.0.1", bytes))), bytes)
+        val host = host("4.0.0")
+        File(host.dataFolder, "self-update").mkdirs()
+        File(host.dataFolder, "self-update/healthy").writeText("4.0.0")
+
+        val decision = assertNotNull(SelfUpdate(host).boot())
+
+        assertEquals("4.0.1", decision.target.version)
+        assertContentEquals(bytes, File(host.stagingDir, "PluginPortal.jar").readBytes())
+        assertContentEquals(host.jarFile.readBytes(), File(host.dataFolder, "self-update/previous.jar").readBytes())
+        assertTrue(logs.any { "Staged Plugin Portal 4.0.1" in it }, logs.toString())
+        assertNoPartials(host)
+    }
+
+    @Test fun `a hash mismatch is refused and nothing is staged`() {
+        val bytes = jar("new")
+        val other = bytes.copyOf().also { it[it.size - 1] = (it.last() + 1).toByte() }
+        serve(manifest(listOf(entry("4.0.1", bytes))), other)
+        val host = host("4.0.0")
+
+        val updater = SelfUpdate(host)
+        updater.boot()
+
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+        assertTrue("SHA-256 mismatch" in updater.lastError(), updater.lastError())
+        assertNoPartials(host)
+    }
+
+    @Test fun `a partial download is never staged`() {
+        val bytes = jar("new")
+        serve(manifest(listOf(entry("4.0.1", bytes))), null)
+        routes["/PluginPortal.jar"] = { exchange ->
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.write(bytes, 0, bytes.size / 2)
+        }
+        val host = host("4.0.0")
+
+        val updater = SelfUpdate(host)
+        updater.boot()
+
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+        assertTrue("stopped at" in updater.lastError(), updater.lastError())
+        assertNoPartials(host)
+    }
+
+    @Test fun `a manifest no trusted key signed is ignored`() {
+        val bytes = jar("evil")
+        val text = manifest(listOf(entry("9.9.9", bytes)))
+        serve(text, bytes, signature = sign(text, "release", stranger.private))
+        val host = host("4.0.0")
+
+        val updater = SelfUpdate(host)
+        assertNull(updater.boot())
+
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+        assertTrue("not signed by a key this JAR trusts" in updater.lastError(), updater.lastError())
+    }
+
+    @Test fun `the API being down never throws and leaves the plugin running`() {
+        val host = host("4.0.0").apply { apiBase = "http://127.0.0.1:1" }
+        val updater = SelfUpdate(host)
+        assertNull(updater.boot())
+        assertTrue("checks again on the next start" in updater.lastError(), updater.lastError())
+    }
+
+    // Start marker and rollback
+
+    @Test fun `two starts that never finished restore the JAR that last started`() {
+        val host = host("4.0.1").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val previous = jar("4.0.0")
+        File(state, "previous.jar").writeBytes(previous)
+        File(state, "previous.version").writeText("4.0.0")
+
+        SelfUpdate(host).boot() // crashes after this
+        SelfUpdate(host).boot() // crashes again
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+        SelfUpdate(host).boot()
+
+        assertContentEquals(previous, File(host.stagingDir, "PluginPortal.jar").readBytes())
+        assertEquals("4.0.1", File(state, "failed-versions").readText().trim())
+        assertTrue(logs.any { "failed to start twice in a row. Restored 4.0.0" in it }, logs.toString())
+    }
+
+    @Test fun `a clean start clears the marker`() {
+        val host = host("4.0.1").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        File(state, "previous.version").writeText("4.0.0")
+
+        repeat(3) { SelfUpdate(host).apply { boot(); started() } }
+
+        assertFalse(File(state, "start-marker").exists())
+        assertEquals("4.0.1", File(state, "healthy").readText())
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+    }
+
+    @Test fun `Velocity moves its own staged JAR into place`() {
+        val host = host("4.0.0", applyOwnPending = true).apply { keys = emptyMap() }
+        val staged = jar("staged")
+        host.stagingDir.mkdirs()
+        File(host.stagingDir, "PluginPortal.jar").writeBytes(staged)
+
+        SelfUpdate(host).boot()
+
+        assertContentEquals(staged, host.jarFile.readBytes())
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+    }
+
+    // Fixtures
+
+    private fun host(version: String, applyOwnPending: Boolean = false): SelfUpdate.Host {
+        val plugins = File(root, "plugins").apply { mkdirs() }
+        val jar = File(plugins, "PluginPortal.jar").apply { writeBytes(jar("running $version")) }
+        return SelfUpdate.Host(
+            logger, File(plugins, "PluginPortal"), jar, File(plugins, if (applyOwnPending) "PluginPortal/pending-updates" else "update"),
+            version, "paper", "1.21.4", "pp", applyOwnPending,
+        ).apply {
+            apiBase = base
+            keys = trusted()
+            java = 21
+        }
+    }
+
+    private fun assertNoPartials(host: SelfUpdate.Host) {
+        val leftovers = host.stagingDir.listFiles().orEmpty().filter { it.name.endsWith(".part") }
+        assertTrue(leftovers.isEmpty(), leftovers.toString())
+    }
+
+    private fun trusted() = mapOf("release" to release.public)
+
+    private fun serve(text: String, jar: ByteArray?, signature: Array<String> = sign(text, "release", release.private)) {
+        val body = """{"manifest":${quote(text)},"signatures":[{"keyId":"${signature[0]}","signature":"${signature[1]}"}]}"""
+        routes["/v4/self"] = { it.respond(body.toByteArray()) }
+        if (jar != null) routes["/PluginPortal.jar"] = { it.respond(jar) }
+    }
+
+    private fun com.sun.net.httpserver.HttpExchange.respond(bytes: ByteArray) {
+        sendResponseHeaders(200, bytes.size.toLong())
+        responseBody.write(bytes)
+    }
+
+    private fun entry(
+        version: String, jar: ByteArray, channel: String = "stable", percent: Int = 100, paused: Boolean = false,
+        java: Int = 17, mc: String = ">=1.18.2",
+    ) = """    {
+      "version": "$version",
+      "channel": "$channel",
+      "url": "BASE/PluginPortal.jar",
+      "sha256": "${sha256(jar)}",
+      "size": ${jar.size},
+      "published": "2026-12-08T00:00:00.000Z",
+      "notes": "Fixes things.",
+      "requires": {
+        "java": $java,
+        "servers": [
+          "paper",
+          "velocity"
+        ],
+        "mc": "$mc"
+      },
+      "rollout": {
+        "percent": $percent,
+        "paused": $paused
+      }
+    }"""
+
+    /** Shaped like renderManifest's output. */
+    private fun manifest(releases: List<String>, bad: List<String> = emptyList(), minSafe: String? = null) = """{
+  "schema": 1,
+  "updated": "2026-12-08T00:00:00.000Z",
+  "releases": [
+${releases.joinToString(",\n")}
+  ],
+  "badVersions": [${bad.joinToString(", ") { "\"$it\"" }}],
+  "minSafeVersion": ${minSafe?.let { "\"$it\"" } ?: "null"}
+}
+""".replace("BASE", base)
+
+    private fun jar(content: String): ByteArray = ByteArrayOutputStream().also { out ->
+        JarOutputStream(out).use { jar ->
+            jar.putNextEntry(JarEntry("plugin.yml")); jar.write("name: PluginPortal\nversion: $content\n".toByteArray())
+            jar.putNextEntry(JarEntry("velocity-plugin.json")); jar.write("""{"id":"pluginportal"}""".toByteArray())
+        }
+    }.toByteArray()
+
+    private fun sign(text: String, keyId: String, key: PrivateKey): Array<String> {
+        val signer = Signature.getInstance("Ed25519").apply { initSign(key); update(text.toByteArray()) }
+        return arrayOf(keyId, Base64.getEncoder().encodeToString(signer.sign()))
+    }
+
+    private fun quote(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun ed25519(): KeyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+}

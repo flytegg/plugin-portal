@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.plugin
 
+import gg.flyte.pluginportal.bootstrap.PortalEntry
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.UpdateNotificationListener
 import gg.flyte.pluginportal.common.commands.lamp.CommandAliasAudience
@@ -17,17 +18,14 @@ import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
 import java.util.UUID
 
-open class PluginPortal : JavaPlugin() {
-    companion object {
-        lateinit var instance: PluginPortal
-        lateinit var pluginPortalJarFile: File
-    }
-
-    override fun onEnable() {
-        instance = this
-        pluginPortalJarFile = resolveLoadedJar(file)
-        PortalApplication.start(BukkitRuntime(this, pluginPortalJarFile))
-        getCommand("pp")!!.apply {
+/**
+ * Plugin Portal on Bukkit, Paper and Folia. The plain-Java main class [PluginPortal] runs the self-update
+ * bootstrap first and only then loads this class by name, so nothing here can stop an update.
+ */
+class BukkitPortal(private val plugin: JavaPlugin, private val jarFile: File) : PortalEntry {
+    override fun enable() {
+        PortalApplication.start(BukkitRuntime(plugin, jarFile))
+        plugin.getCommand("pp")!!.apply {
             setExecutor { sender, _, label, args ->
                 PluginPortalBase.lamp.dispatch(actor(sender, label), "pp " + args.joinToString(" "))
                 true
@@ -36,8 +34,8 @@ open class PluginPortal : JavaPlugin() {
                 gg.flyte.pluginportal.plugin.network.ServerTargets.complete(actor(sender, label), "pp " + args.joinToString(" "))
             }
         }
-        server.pluginManager.registerEvents(UpdateNotificationListener(), this)
-        Metrics(this, 18005)
+        plugin.server.pluginManager.registerEvents(UpdateNotificationListener(), plugin)
+        Metrics(plugin, 18005)
     }
 
     private fun actor(sender: CommandSender, label: String) = PortalCommandActor(
@@ -45,24 +43,13 @@ open class PluginPortal : JavaPlugin() {
         (sender as? Player)?.uniqueId ?: UUID(0, 0), sender is ConsoleCommandSender,
         { permission -> sender.hasPermission(permission) || sender.hasPermission("pluginportal.admin") },
     )
-    fun refreshEntitlement() = PortalApplication.refreshEntitlement()
-    fun isAuthed() = PortalApplication.isAuthed()
-    fun lockedPremiumMessage() = PortalApplication.lockedPremiumMessage()
 
-    override fun onDisable() {
+    override fun disable() {
         PortalApplication.stop()
-    }
-
-    private fun resolveLoadedJar(loaded: File): File {
-        if (loaded.parentFile?.name == ".paper-remapped") {
-            val original = File(loaded.parentFile.parentFile, loaded.name)
-            if (original.exists()) return original
-        }
-        return loaded
     }
 }
 
-private class BukkitRuntime(private val plugin: PluginPortal, override val jarFile: File) : PortalRuntime() {
+private class BukkitRuntime(private val plugin: JavaPlugin, override val jarFile: File) : PortalRuntime() {
     override val dataFolder get() = plugin.dataFolder
     override val logger get() = plugin.logger
     override val description get() = PluginDescription(plugin.name, plugin.description.version, plugin.description.authors)
