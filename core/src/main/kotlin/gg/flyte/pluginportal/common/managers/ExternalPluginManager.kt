@@ -467,7 +467,7 @@ object ExternalPluginManager {
         if (errors.isNotEmpty()) return failure("Configured ${config.id}, but external-plugins.yml has errors: ${errors.joinToString("; ")}")
         return ExternalPluginResult(
             success = true,
-            message = "Configured ${config.id} in external-plugins.yml as ${config.file}; run /pp external install ${config.id} to download it"
+            message = "Configured ${config.id} in external-plugins.yml as ${config.file}; run /${gg.flyte.pluginportal.plugin.PortalApplication.runtime.commandName} external install ${config.id} to download it"
         )
     }
 
@@ -553,7 +553,7 @@ object ExternalPluginManager {
             return failure("Could not verify existing ${config.id}: ${throwable.message ?: throwable::class.simpleName}")
         }
         val expectedHash = artifact.sha256
-            ?: return failure("${relativePath(pluginFile)} already exists; provider did not supply a SHA-256 digest, so use /pp external import to track it explicitly")
+            ?: return failure("${relativePath(pluginFile)} already exists; provider did not supply a SHA-256 digest, so use /${gg.flyte.pluginportal.plugin.PortalApplication.runtime.commandName} external import to track it explicitly")
         val actualHash = HashType.SHA256.hash(pluginFile)
         if (!actualHash.equals(expectedHash, ignoreCase = true)) {
             return failure("${relativePath(pluginFile)} already exists but does not match the latest provider artifact; remove it or use /pp external import to track the existing JAR")

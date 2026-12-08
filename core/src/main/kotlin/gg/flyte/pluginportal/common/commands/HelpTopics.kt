@@ -210,13 +210,13 @@ val helpTopics: List<CommandHelp> = listOf(
         permission = "pluginportal.network",
     ),
     CommandHelp(
-        "link", "Link this server", "Link this server, or show its link status.",
+        "link", "Link to your network", "Link to your network, or show the link status.",
         options = listOf(
             HelpOption("--name", "<name>", "Name it on the network", note = "Defaults to the server folder name."),
             HelpOption("cancel", text = "Cancel the waiting request"),
         ),
         notes = listOf(
-            "Prints a website link and a code. Open the link and approve the server.",
+            "Prints a website link and a code. Open the link and approve it.",
             "Run it again to see the same code. Codes expire after 10 minutes.",
             "Once linked, shows account, network, connection, write approval and restart count.",
             "Console only. Writes start disabled.",
@@ -225,8 +225,8 @@ val helpTopics: List<CommandHelp> = listOf(
         permission = "pluginportal.network",
     ),
     CommandHelp(
-        "unlink", "Disconnect this server", "Disconnect this server from your network.",
-        notes = listOf("Console only. Removes the local credential.", "Revoke the server in your dashboard as well."),
+        "unlink", "Leave your network", "Disconnect from your network.",
+        notes = listOf("Console only. Removes the local credential.", "Revoke it in your dashboard as well."),
         permission = "pluginportal.network",
     ),
     CommandHelp(
