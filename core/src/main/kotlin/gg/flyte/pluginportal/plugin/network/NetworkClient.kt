@@ -64,7 +64,11 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
     private fun identityLabel(key: String) = identity?.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
         ?.asString?.filterNot(Char::isISOControl)?.take(120)?.takeIf { it.isNotBlank() }
     val role get() = identity?.get("role")?.asString
-    private val platform get() = if (ServerType.VELOCITY in runtime.serverTypes) "velocity" else "bukkit"
+    private val platform get() = when {
+        ServerType.VELOCITY in runtime.serverTypes -> "velocity"
+        ServerType.SPONGE in runtime.serverTypes -> "sponge"
+        else -> "bukkit"
+    }
 
     fun start() {
         try {
