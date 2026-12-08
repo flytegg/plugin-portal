@@ -46,6 +46,23 @@ class ArtifactSafetyTest {
         unmarked.requireCompatibleJar(listOf(ServerType.PAPER))
         assertFailsWith<IllegalArgumentException> { paperPlugin.requireCompatibleJar(listOf(ServerType.SPIGOT, ServerType.BUKKIT)) }
     }
+    @Test fun `refuses a jar whose main class needs a newer Java than the server runs`() {
+        fun backend(name: String, classMajor: Int) = File(root, name).also { file ->
+            JarOutputStream(file.outputStream()).use {
+                it.putNextEntry(JarEntry("plugin.yml"))
+                it.write("name: Fixture\nversion: '1'\nmain: test.Plugin\n".toByteArray())
+                it.closeEntry()
+                it.putNextEntry(JarEntry("test/Plugin.class"))
+                it.write(byteArrayOf(0xCA.toByte(), 0xFE.toByte(), 0xBA.toByte(), 0xBE.toByte(), 0, 0, (classMajor shr 8).toByte(), classMajor.toByte()))
+                it.closeEntry()
+            }
+        }
+        val runs = Runtime.version().feature()
+        val failure = assertFailsWith<IllegalArgumentException> { backend("newer.jar", runs + 1 + 44).requireCompatibleJar(listOf(ServerType.PAPER)) }
+        assertEquals("Downloaded JAR needs Java ${runs + 1}, but this server runs Java $runs, so it would not load", failure.message)
+        backend("same.jar", runs + 44).requireCompatibleJar(listOf(ServerType.PAPER))
+        backend("older.jar", 61).requireCompatibleJar(listOf(ServerType.PAPER))
+    }
     @Test fun `graceful proxy stop replaces by identity with a recoverable backup`() {
         val installed = jar(File(root, "plugins/old-name.jar"), true)
         val old = installed.readBytes()

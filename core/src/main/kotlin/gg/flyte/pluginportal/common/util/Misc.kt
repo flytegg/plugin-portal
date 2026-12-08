@@ -61,8 +61,16 @@ fun File.requireCompatibleJar(serverTypes: List<ServerType>) {
         val descriptor = getPluginYML()
         require(descriptor?.get("version") != null) { "Downloaded JAR has no valid plugin descriptor" }
         require(!folia || descriptor?.get("folia-supported") == true) { "Downloaded JAR is not marked as supporting Folia, so Folia would not load it" }
+        val needs = (descriptor?.get("main") as? String)?.let { jar.getJarEntry(it.replace('.', '/') + ".class") }?.let(jar::javaVersionOf)
+        val runs = Runtime.version().feature()
+        require(needs == null || needs <= runs) { "Downloaded JAR needs Java $needs, but this server runs Java $runs, so it would not load" }
     }
 }
+
+/** The Java release a class file needs (class file major version - 44), or null when the entry is not a class file. */
+private fun JarFile.javaVersionOf(entry: JarEntry): Int? = getInputStream(entry).use { it.readNBytes(8) }
+    .takeIf { it.size == 8 && it[0] == 0xCA.toByte() && it[1] == 0xFE.toByte() && it[2] == 0xBA.toByte() && it[3] == 0xBE.toByte() }
+    ?.let { (((it[6].toInt() and 0xFF) shl 8) or (it[7].toInt() and 0xFF)) - 44 }
 /** @return true if the plugin.yml name is a Plugin Portal artifact. */
 val File.isPluginPortal: Boolean get() = (getPluginYML()?.get("name") as? String)?.contains("PluginPortal") == true
 

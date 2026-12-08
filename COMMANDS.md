@@ -99,6 +99,7 @@ While the server or proxy still has a removed plugin loaded, the plugin stays in
 
 The Plugin Portal API picks the version and the file. Plugin Portal sends the server type, Minecraft version, Java version and your options, then installs the file in the answer.
 It checks the file against the SHA-512 or SHA-256 in the answer before it stages the JAR, and refuses a file that does not match.
+It also refuses a JAR that needs a newer Java version than the server runs, because the server would not load it.
 If the answer has no hash, Plugin Portal downloads only over HTTPS from a marketplace host (Modrinth, Hangar or Spiget), checked again after redirects, and records the hashes of the file it got.
 Plugin Portal tells the API which marketplaces `DownloadPlatforms.Disabled` turns off, and the API never picks them. An update stays on the marketplace you track the plugin on when that marketplace has the same version.
 After an install or update, Plugin Portal shows the API's reason for the pick, for example `5.5.71: newest stable build for paper, listed for 1.21.4.`
