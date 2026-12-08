@@ -33,6 +33,9 @@ private val JAR_DEPENDENCIES = mapOf(
     "WorldGuard" to listOf("WorldEdit"),
 )
 
+/** Plugins whose served JAR is a Velocity plugin (velocity-plugin.json) instead of a Bukkit one. */
+private val VELOCITY_PLUGINS = setOf("Velocitab")
+
 class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     private val http = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
     private val relay = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
@@ -265,6 +268,12 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
 
     private fun pluginJar(name: String, version: String): ByteArray = ByteArrayOutputStream().also { bytes ->
         JarOutputStream(bytes).use { jar ->
+            if (name in VELOCITY_PLUGINS) {
+                jar.putNextEntry(JarEntry("velocity-plugin.json").apply { time = 0 }) // same bytes on every request
+                jar.write("""{"id":"${name.lowercase()}","name":"$name","version":"$version","main":"gallery.$name"}""".toByteArray())
+                jar.closeEntry()
+                return@use
+            }
             jar.putNextEntry(JarEntry("plugin.yml").apply { time = 0 }) // same bytes on every request
             val depend = JAR_DEPENDENCIES[name]?.joinToString(prefix = "depend: [", postfix = "]\n").orEmpty()
             jar.write("name: $name\nversion: $version\nmain: gallery.$name\napi-version: '1.21'\n$depend".toByteArray())

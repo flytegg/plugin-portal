@@ -93,9 +93,12 @@ internal fun proxyBackend(name: String, address: java.net.InetSocketAddress): Pr
     return ProxyBackend(name, "$host:${address.port}")
 }
 
-private class VelocityRuntime(private val proxy: ProxyServer, override val dataFolder: File) : PortalRuntime() {
+internal class VelocityRuntime(
+    private val proxy: ProxyServer,
+    override val dataFolder: File,
+    override val jarFile: File = File(VelocityPluginPortal::class.java.protectionDomain.codeSource.location.toURI()),
+) : PortalRuntime() {
     override val logger = Logger.getLogger("PluginPortal")
-    override val jarFile = File(VelocityPluginPortal::class.java.protectionDomain.codeSource.location.toURI())
     override val description get() = PluginDescription("PluginPortal", proxy.pluginManager.getPlugin("pluginportal").get().description.version.orElse("unknown"), listOf("Flyte"))
     override val server get() = ServerDescription(
         "Velocity", proxy.version.version, "", proxy.configuration.isOnlineMode,
