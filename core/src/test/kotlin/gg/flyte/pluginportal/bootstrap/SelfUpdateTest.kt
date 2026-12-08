@@ -197,6 +197,7 @@ class SelfUpdateTest {
 
         assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
         assertTrue("SHA-256 mismatch" in updater.lastError(), updater.lastError())
+        assertEquals(1, logs.count { "SHA-256 mismatch" in it }, logs.toString())
         assertNoPartials(host)
     }
 

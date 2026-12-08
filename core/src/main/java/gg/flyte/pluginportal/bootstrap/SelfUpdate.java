@@ -196,7 +196,13 @@ public final class SelfUpdate {
             if (previousFailedStarts() >= 2 && rollback()) return null;
             Decision decision = check(installedChannel(host.version), false);
             log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
-            if (decision.action == Action.STAGE) stage(decision);
+            if (decision.action == Action.STAGE) {
+                try {
+                    stage(decision);
+                } catch (IOException | RuntimeException alreadyLogged) {
+                    // stage() logged why; the decision stands with nothing staged.
+                }
+            }
             return decision;
         } catch (Throwable t) {
             fail("Could not check for Plugin Portal updates: " + describe(t) + ". Plugin Portal keeps running and checks again on the next start.");
