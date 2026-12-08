@@ -195,7 +195,7 @@ val helpTopics: List<CommandHelp> = listOf(
         example = "import https://mclo.gs/abc123",
     ),
     CommandHelp(
-        "export", "Share your plugin list", "Export tracked plugins, their channels and holds to MCLogs.",
+        "export", "Share your plugin list", "Export tracked plugins to MCLogs.",
         notes = listOf("Premium.", "This is not a server backup.", "External plugins and configuration are not included."),
     ),
     CommandHelp(
