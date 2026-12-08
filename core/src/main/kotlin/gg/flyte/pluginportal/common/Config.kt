@@ -19,11 +19,13 @@ object Config {
     private const val LAST_RUN_VERSION_PATH = "LastRunVersion"
     private val initialized get() = ::plugin.isInitialized
     
-    private var hadConfigBeforeStart = false
+    private var ranBefore = false
 
     fun init(plugin: PortalRuntime) {
         this.plugin = plugin
-        hadConfigBeforeStart = File(plugin.dataFolder, "config.yml").exists()
+        // Every release writes plugins.json on its first start. A config alone can be written before the first
+        // start, for example to add a key, so it does not show that Plugin Portal ran here.
+        ranBefore = File(plugin.dataFolder, "plugins.json").exists()
         plugin.saveDefaultConfig()
         initDiscordWebhook(plugin)
         initPrivacyDefaults(plugin)
@@ -253,14 +255,14 @@ object Config {
         if (stored == current) return null
         plugin.config.set(LAST_RUN_VERSION_PATH, current)
         plugin.saveConfig()
-        return previousRunVersion(stored, current, hadConfigBeforeStart)
+        return previousRunVersion(stored, current, ranBefore)
     }
 
-    /** 3.x and early 4.0 betas did not store a version, so an existing config without one is an upgrade. */
-    internal fun previousRunVersion(stored: String?, current: String, hadConfig: Boolean): String? = when {
+    /** 3.x and early 4.0 betas did not store a version, so an earlier run without one is an upgrade. */
+    internal fun previousRunVersion(stored: String?, current: String, ranBefore: Boolean): String? = when {
         stored == current -> null
         stored != null -> stored
-        hadConfig -> "an earlier version"
+        ranBefore -> "an earlier version"
         else -> null
     }
 
