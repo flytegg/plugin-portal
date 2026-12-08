@@ -45,6 +45,7 @@ public class PluginPortal extends JavaPlugin {
             Throwable cause = t instanceof InvocationTargetException && t.getCause() != null ? t.getCause() : t;
             getLogger().log(Level.SEVERE, "Plugin Portal failed to start: " + cause + ". The self-updater already ran: "
                     + "a fixed release, or the last working JAR after two failed starts, loads on the next restart.", cause);
+            if (selfUpdate != null) selfUpdate.failed();
             getServer().getPluginManager().disablePlugin(this);
             return;
         }

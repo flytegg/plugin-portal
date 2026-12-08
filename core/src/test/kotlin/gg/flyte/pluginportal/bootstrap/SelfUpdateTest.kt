@@ -240,15 +240,46 @@ class SelfUpdateTest {
 
     // Start marker and rollback
 
-    @Test fun `two starts that never finished restore the JAR that last started`() {
+    @Test fun `the second failed start stages the JAR that last started at once`() {
         val host = host("4.0.1").apply { keys = emptyMap() }
         val state = File(host.dataFolder, "self-update").apply { mkdirs() }
         val previous = jar("4.0.0")
         File(state, "previous.jar").writeBytes(previous)
         File(state, "previous.version").writeText("4.0.0")
 
-        SelfUpdate(host).apply { boot(); enabling() } // crashes while enabling
-        SelfUpdate(host).apply { boot(); enabling() } // crashes again
+        SelfUpdate(host).apply { boot(); enabling(); failed() }
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+        SelfUpdate(host).apply { boot(); enabling(); failed() }
+
+        // The next start runs 4.0.0: 4.0.1 never gets a third start.
+        assertContentEquals(previous, File(host.stagingDir, "PluginPortal.jar").readBytes())
+        assertEquals("4.0.1", File(state, "failed-versions").readText().trim())
+        assertTrue(logs.any { "failed to start twice in a row. Restored 4.0.0" in it }, logs.toString())
+    }
+
+    @Test fun `failed starts count only in a row`() {
+        val host = host("4.0.1").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        File(state, "previous.version").writeText("4.0.0")
+
+        SelfUpdate(host).apply { boot(); enabling(); failed() }
+        SelfUpdate(host).apply { boot(); enabling(); started() }
+        SelfUpdate(host).apply { boot(); enabling(); failed() }
+
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+        assertFalse(File(state, "failed-versions").exists())
+    }
+
+    @Test fun `two starts that killed the server while enabling restore the JAR that last started`() {
+        val host = host("4.0.1").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val previous = jar("4.0.0")
+        File(state, "previous.jar").writeBytes(previous)
+        File(state, "previous.version").writeText("4.0.0")
+
+        SelfUpdate(host).apply { boot(); enabling() } // the server dies while enabling
+        SelfUpdate(host).apply { boot(); enabling() } // and again
         assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
         SelfUpdate(host).boot()
 

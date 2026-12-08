@@ -40,8 +40,9 @@ import java.util.regex.Pattern;
  * step. The API is never trusted: it only serves bytes the release keys signed.
  *
  * <p>Rollback: {@link #enabling} writes a start marker right before the rest of Plugin Portal enables and
- * {@link #started} clears it. When two starts in a row never cleared it, {@link #boot} stages back the JAR
- * that last started. A server stopped before Plugin Portal enables (world loading, another plugin) doesn't count.
+ * {@link #started} clears it. The second failed start in a row stages back the JAR that last started:
+ * {@link #failed} does it at once when enabling throws, {@link #boot} on the next start when the server died
+ * while enabling. A server stopped before Plugin Portal enables (world loading, another plugin) doesn't count.
  */
 public final class SelfUpdate {
     /**
@@ -63,6 +64,8 @@ public final class SelfUpdate {
     private static final int READ_TIMEOUT_MS = 15_000;
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern VERSION = Pattern.compile("[0-9A-Za-z.+-]{1,64}");
+    /** Failed starts in a row before the JAR that last started is restored. */
+    static final int FAILED_STARTS_BEFORE_ROLLBACK = 2;
 
     /** What the running platform tells the updater. */
     public static final class Host {
@@ -193,7 +196,8 @@ public final class SelfUpdate {
         try {
             stateDir.mkdirs();
             if (host.applyOwnPending) applyOwnPending();
-            if (previousFailedStarts() >= 2 && rollback()) return null;
+            // A start that killed the server while enabling never reached failed(): catch up on it here.
+            if (unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK && rollback()) return null;
             Decision decision = check(installedChannel(host.version), false);
             log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
             if (decision.action == Action.STAGE) {
@@ -214,9 +218,21 @@ public final class SelfUpdate {
     public void enabling() {
         try {
             stateDir.mkdirs();
-            writeMarker(previousFailedStarts() + 1);
+            writeMarker(unfinishedStarts() + 1);
         } catch (Throwable t) {
             fail("Could not write the Plugin Portal start marker: " + describe(t));
+        }
+    }
+
+    /**
+     * The rest of Plugin Portal threw while enabling. On the second failed start in a row, stages the JAR
+     * that last started right away, so the next start runs it. Never throws.
+     */
+    public void failed() {
+        try {
+            if (unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK) rollback();
+        } catch (Throwable t) {
+            fail("Could not restore the last working Plugin Portal JAR: " + describe(t));
         }
     }
 
@@ -598,7 +614,8 @@ public final class SelfUpdate {
 
     // Local state: start marker, rollback, healthy version, previous JAR
 
-    private int previousFailedStarts() throws IOException {
+    /** Starts of this version in a row that never reached {@link #started}, including one enabling now. */
+    private int unfinishedStarts() throws IOException {
         File marker = new File(stateDir, "start-marker");
         if (!marker.isFile()) return 0;
         String[] lines = read(marker).split("\n");
