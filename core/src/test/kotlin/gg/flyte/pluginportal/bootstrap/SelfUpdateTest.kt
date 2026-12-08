@@ -268,6 +268,28 @@ class SelfUpdateTest {
         assertTrue("checks again on the next start" in updater.lastError(), updater.lastError())
     }
 
+    // Install ID
+
+    @Test fun `a fresh install gets a random install ID once and keeps it`() {
+        val host = host("4.0.0")
+
+        val id = SelfUpdate(host).installId()
+
+        assertTrue(Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}").matches(id), id)
+        assertEquals(id, SelfUpdate(host).installId())
+        assertEquals(id, File(host.dataFolder, "self-update/install-id").readText())
+    }
+
+    @Test fun `an install with a ServerId keeps it as its install ID`() {
+        val host = host("4.0.0")
+        val config = File(host.dataFolder, "config.yml").apply { parentFile.mkdirs() }
+        config.writeText("PluginPortalUpdates:\n  ServerId: 'existing-id'\n")
+
+        assertEquals("existing-id", SelfUpdate(host).installId())
+        config.writeText("PluginPortalUpdates:\n  ServerId: 'changed-later'\n")
+        assertEquals("existing-id", SelfUpdate(host).installId())
+    }
+
     // Replayed manifests
 
     @Test fun `a signed manifest older than one this install accepted is refused`() {

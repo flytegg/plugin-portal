@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -727,10 +728,19 @@ public final class SelfUpdate {
         return !"false".equalsIgnoreCase(configValue("EnabledFeatures", "AUTOMATICALLY_UPDATE_PPP"));
     }
 
-    /** {@code PluginPortalUpdates.ServerId}, or this install's folder when it has none yet. */
+    /**
+     * This install's rollout ID, made once and kept in {@code self-update/install-id}: the install's
+     * {@code PluginPortalUpdates.ServerId} when it has one, so existing installs keep their buckets, or a
+     * random one, so fresh containers with identical paths still spread across buckets.
+     */
     String installId() throws IOException {
-        String id = configValue("PluginPortalUpdates", "ServerId");
-        return id == null || id.isEmpty() ? host.dataFolder.getAbsolutePath() : id;
+        File file = new File(stateDir, "install-id");
+        String id = file.isFile() ? read(file).trim() : "";
+        if (!id.isEmpty()) return id;
+        id = configValue("PluginPortalUpdates", "ServerId");
+        if (id == null || id.isEmpty()) id = UUID.randomUUID().toString();
+        write(file, id);
+        return id;
     }
 
     /** Reads one {@code section: key: value} from config.yml without a YAML library. */
