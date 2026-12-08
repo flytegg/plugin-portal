@@ -46,4 +46,31 @@ class LocalPluginCacheMigrationTest {
         assertTrue(result.plugins[0].hasResolvedEntryId())
         assertTrue(!result.plugins[1].hasResolvedEntryId())
     }
+
+    @Test
+    fun `manual replacement metadata and unresolved state survive cache migration`() {
+        val cache = """
+            [{
+              "entryId": "entry-id",
+              "platformId": "project-id",
+              "name": "Example",
+              "version": "1.0",
+              "platform": "MODRINTH",
+              "sha256": "old-sha256",
+              "sha512": "old-sha512",
+              "installedAt": 1,
+              "descriptorName": "ExamplePlugin",
+              "descriptorMainClass": "example.Main",
+              "descriptorVersion": "1.0.0",
+              "manualUpdateUnresolved": true
+            }]
+        """.trimIndent()
+
+        val result = migrateLocalPluginCache(cache) { error("No entry ID lookup should be needed") }
+
+        assertEquals("ExamplePlugin", result.plugins.single().descriptorName)
+        assertEquals("example.Main", result.plugins.single().descriptorMainClass)
+        assertEquals("1.0.0", result.plugins.single().descriptorVersion)
+        assertTrue(result.plugins.single().manualUpdateUnresolved)
+    }
 }

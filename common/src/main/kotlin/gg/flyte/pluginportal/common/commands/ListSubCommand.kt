@@ -81,6 +81,10 @@ class ListSubCommand {
                 val remotes = API.getAllPluginsByPlatformIds(plugins.map(LocalPlugin::platformWithId))
                     ?: return@async audience.sendFailure("Could not check marketplace plugins for updates")
                 plugins.mapNotNull { local ->
+                    if (local.manualUpdateUnresolved) {
+                        failedMarketplaceChecks += local to "Changed JAR requires administrator confirmation"
+                        return@mapNotNull null
+                    }
                     val remote = remotes[local.platform]?.get(local.platformId)
                     if (remote == null) {
                         failedMarketplaceChecks += local to "Not found in the marketplace"
@@ -385,7 +389,6 @@ class ListSubCommand {
             .listFiles()
             .orEmpty()
             .filter(File::isJarFile)
-            .filterNot(LocalPluginCache::hasManagedDownloadedFile)
             .filterNot { it.name.lowercase() in externalFileNames }
             .mapNotNull { file ->
                 val hash = runCatching { HashType.SHA256.hash(file) }.getOrNull() ?: return@mapNotNull null

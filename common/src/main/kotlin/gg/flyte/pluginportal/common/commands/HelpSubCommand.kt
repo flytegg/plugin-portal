@@ -208,6 +208,11 @@ class HelpSubCommand {
             "Plugin Portal skips itself and managed external files.",
             "An unknown file remains untracked."
         )),
+        "manual-update" to ("/pp manual-update <list | accept | reject>" to listOf(
+            "Review replacement JARs that could not be matched confidently.",
+            "Use /pp manual-update list, then accept or reject a candidate using its hash prefix.",
+            "Rejecting only removes marketplace tracking; it never deletes the JAR."
+        )),
         "editor" to ("/pp editor [status | url | reconnect | stop]" to listOf(
             "Premium: open a temporary browser editor session.",
             "Treat the editor URL as a secret. /pp connect is not supported.",

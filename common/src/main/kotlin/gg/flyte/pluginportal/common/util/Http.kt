@@ -20,6 +20,7 @@ import net.kyori.adventure.text.Component.text
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
 
 private fun Audience?.logFailure(msg: String, consolemsg: String) {
     this?.sendFailure(msg)
@@ -60,8 +61,6 @@ fun Plugin.download(
         )
         return null
     }
-    val targetDir = if (update) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY
-    val jarFile = File(targetDir, getFullDownloadedName(platform))
     val serverTypes = currentServerTypePreference()
     val minecraftVersion = currentMinecraftVersion()
     val version = version
@@ -75,6 +74,17 @@ fun Plugin.download(
             )
             return null
         }
+
+    val targetDir = if (update) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY
+    val fileName = JarNameFormatter.managedDownloadFileName(
+        pluginName = name,
+        source = platform.name,
+        version = version.versionNumber,
+        template = Config.getJarFormatTemplate(platform, platformPlugin.platformId),
+        legacyFileName = getFullDownloadedName(platform),
+        paperRuntime = isPaperRuntime(),
+    )
+    val jarFile = File(targetDir, fileName)
 
     if (!update && LocalPluginCache.hasPlugin(this)) {
         audience.logFailure("This plugin is already installed", "$name is already installed")
@@ -103,11 +113,32 @@ fun Plugin.download(
         return null
     }
 
-    val file = download(
-        URL(downloadUrl),
-        jarFile,
-        audience
-    ) ?: return null
+    if (jarFile.exists()) {
+        audience.logFailure(
+            "A file named ${jarFile.name} already exists; Plugin Portal will not overwrite it.",
+            "Download blocked for $name ($platform ${platformPlugin.platformId}): ${jarFile.absolutePath} already exists."
+        )
+        return null
+    }
+
+    val file = try {
+        Files.createDirectories(targetDir.toPath())
+        val temporaryFile = Files.createTempFile(targetDir.toPath(), ".pluginportal-", ".download").toFile()
+        try {
+            if (download(URL(downloadUrl), temporaryFile, audience) == null) return null
+            Files.move(temporaryFile.toPath(), jarFile.toPath())
+            jarFile
+        } finally {
+            Files.deleteIfExists(temporaryFile.toPath())
+        }
+    } catch (error: Exception) {
+        audience.logFailure(
+            "Could not save ${jarFile.name} without overwriting an existing file.",
+            "Could not save managed plugin JAR ${jarFile.absolutePath}: ${error.message ?: error::class.simpleName}"
+        )
+        return null
+    }
+    val descriptorMetadata = JarPluginMetadataReader.read(file)
 
     LocalPluginCache.removeIf { plugin ->
         plugin.platformId == platformPlugin.platformId || plugin.entryId == platformPlugin.entryId || isParentOf(plugin)
@@ -124,6 +155,9 @@ fun Plugin.download(
         installedAt = System.currentTimeMillis(),
         preferredChannel = preferredChannel ?: version.releaseChannel,
         excludedFromUpdates = excludedFromUpdates,
+        descriptorName = descriptorMetadata?.name,
+        descriptorMainClass = descriptorMetadata?.mainClass,
+        descriptorVersion = descriptorMetadata?.version,
     )
 
     LocalPluginCache.add(newPlugin)

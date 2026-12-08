@@ -24,6 +24,10 @@ private data class StoredLocalPlugin(
     val installedAt: Long,
     val preferredChannel: String? = null,
     val excludedFromUpdates: Boolean = false,
+    val descriptorName: String? = null,
+    val descriptorMainClass: String? = null,
+    val descriptorVersion: String? = null,
+    val manualUpdateUnresolved: Boolean = false,
 )
 
 internal fun migrateLocalPluginCache(
@@ -62,6 +66,10 @@ internal fun migrateLocalPluginCache(
             installedAt = stored.installedAt,
             preferredChannel = stored.preferredChannel,
             excludedFromUpdates = stored.excludedFromUpdates,
+            descriptorName = stored.descriptorName,
+            descriptorMainClass = stored.descriptorMainClass,
+            descriptorVersion = stored.descriptorVersion,
+            manualUpdateUnresolved = stored.manualUpdateUnresolved,
         )
     }
 

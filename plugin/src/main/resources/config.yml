@@ -6,6 +6,28 @@ DownloadPlatforms:
   #   - HANGAR
   Disabled: []
 
+# Managed marketplace JAR names are customized only on Paper-based servers.
+# Available placeholders: {plugin-name}, {source}, and {version} (case-insensitive).
+# The default preserves the existing Plugin Portal naming format.
+jar-format: "[PP] {plugin-name} ({source}).jar"
+
+# Rename recognized managed JARs at startup when their resolved format changes.
+# Set false to keep existing managed JAR filenames unchanged.
+rename-existing-jars: true
+
+# Optional named groups, each with a format and explicit marketplace plugin assignments.
+# Example:
+# jar-format-groups:
+#   QOL:
+#     format: "[PP] QOL {plugin-name} ({source}).jar"
+#     plugins:
+#       - platform: MODRINTH
+#         plugin-id: example-project-id
+#   BASICS:
+#     format: "[PP] BASICS {plugin-name} ({source}).jar"
+#     plugins: []
+jar-format-groups: {}
+
 Telemetry:
   # Sends minimal Plugin Portal startup telemetry to help track compatibility and update health.
   # Includes Plugin Portal version, server software/version, managed plugin count, and a hashed/masked license key when configured.

@@ -19,6 +19,14 @@ fun currentServerTypePreference(): List<ServerType> {
     }
 }
 
+fun isPaperRuntime(): Boolean {
+    if (isFolia()) return true
+
+    val name = runCatching { Bukkit.getName().lowercase() }.getOrDefault("")
+    val version = runCatching { Bukkit.getServer().version.lowercase() }.getOrDefault("")
+    return isPaperServer("$name $version")
+}
+
 fun currentMinecraftVersion(): String? =
     normalizeMinecraftVersion(runCatching { Bukkit.getServer().bukkitVersion }.getOrNull())
         ?: normalizeMinecraftVersion(runCatching { Bukkit.getServer().version }.getOrNull())

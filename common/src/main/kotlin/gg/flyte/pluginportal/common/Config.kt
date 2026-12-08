@@ -2,6 +2,9 @@ package gg.flyte.pluginportal.common
 
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.util.JarFormatGroup
+import gg.flyte.pluginportal.common.util.JarFormatPluginAssignment
+import gg.flyte.pluginportal.common.util.JarNameFormatter
 import org.bukkit.plugin.java.JavaPlugin
 import java.util.*
 
@@ -206,6 +209,71 @@ object Config {
         plugin.config.getStringList(DISABLED_DOWNLOAD_PLATFORMS_PATH)
             .mapNotNull(MarketplacePlatform::of)
             .toSet()
+
+    fun getJarFormatTemplate(platform: MarketplacePlatform, pluginId: String): String {
+        if (!initialized) return JarNameFormatter.LEGACY_FORMAT
+
+        val globalFormat = plugin.config.getString("jar-format")
+            ?.takeIf(String::isNotBlank)
+            ?: JarNameFormatter.LEGACY_FORMAT
+        val groupSection = plugin.config.getConfigurationSection("jar-format-groups")
+        val groups = groupSection?.getKeys(false)?.mapNotNull { groupName ->
+            val section = groupSection.getConfigurationSection(groupName)
+            if (section == null) {
+                plugin.logger.warning("Ignoring invalid jar-format-groups.$groupName: expected a configuration section")
+                return@mapNotNull null
+            }
+
+            val format = section.getString("format")?.takeIf(String::isNotBlank)
+            if (format == null) {
+                plugin.logger.warning("Ignoring jar-format-groups.$groupName: a non-blank format is required")
+                return@mapNotNull null
+            }
+
+            val assignments = section.getMapList("plugins").mapNotNull assignment@{ values ->
+                val assignmentPlatform = values["platform"]?.toString()?.let(MarketplacePlatform::of)
+                val assignedPluginId = values["plugin-id"]?.toString()?.takeIf(String::isNotBlank)
+                if (assignmentPlatform == null || assignedPluginId == null) {
+                    plugin.logger.warning(
+                        "Ignoring invalid plugin assignment in jar-format-groups.$groupName: " +
+                            "both platform and plugin-id are required"
+                    )
+                    return@assignment null
+                }
+                JarFormatPluginAssignment(assignmentPlatform, assignedPluginId)
+            }
+            groupName to JarFormatGroup(format, assignments)
+        }.orEmpty()
+
+        val assignmentOwners = mutableMapOf<Pair<MarketplacePlatform, String>, String>()
+        groups.forEach { (groupName, group) ->
+            group.plugins.forEach { assignment ->
+                val identity = assignment.platform to assignment.pluginId
+                val previousGroup = assignmentOwners.putIfAbsent(identity, groupName)
+                if (previousGroup != null) {
+                    plugin.logger.warning(
+                        "Plugin ${assignment.platform} ${assignment.pluginId} is assigned to both " +
+                            "jar-format-groups.$previousGroup and jar-format-groups.$groupName; " +
+                            "the first group will be used"
+                    )
+                }
+            }
+        }
+
+        return JarNameFormatter.resolveTemplate(platform, pluginId, globalFormat, groups.map { it.second })
+    }
+
+    fun shouldRenameExistingJars(): Boolean =
+        !initialized || plugin.config.getBoolean("rename-existing-jars", true)
+
+    fun getJarName(platform: MarketplacePlatform, pluginId: String, pluginName: String, version: String): String =
+        JarNameFormatter.format(
+            pluginName = pluginName,
+            source = platform.name,
+            version = version,
+            template = getJarFormatTemplate(platform, pluginId),
+            paperRuntime = gg.flyte.pluginportal.common.util.isPaperRuntime()
+        )
 
     fun isDownloadPlatformEnabled(platform: MarketplacePlatform): Boolean =
         platform !in getDisabledDownloadPlatforms()

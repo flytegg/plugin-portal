@@ -19,7 +19,11 @@ data class LocalPlugin(
     val sha512: String,
     val installedAt: Long,
     var preferredChannel: String? = null,
-    var excludedFromUpdates: Boolean = false
+    var excludedFromUpdates: Boolean = false,
+    val descriptorName: String? = null,
+    val descriptorMainClass: String? = null,
+    val descriptorVersion: String? = null,
+    val manualUpdateUnresolved: Boolean = false,
 ) {
     private inner class LocalPluginException(num: Int, msg: String) : Exception("$msg @ $name ($platform $platformId) ($num)")
 
@@ -29,10 +33,11 @@ data class LocalPlugin(
         ?: throw LocalPluginException(1, "Could not retrieve plugin")
 
     val isUpToDate: Boolean get() {
-        return targetUpdateVersion() == null
+        return !manualUpdateUnresolved && targetUpdateVersion() == null
     }
 
     fun targetUpdateVersion(plugin: Plugin = marketplacePlugin, includeCurrent: Boolean = false): Version? {
+        if (manualUpdateUnresolved) return null
         val platformPlugin = plugin.platform(platform) ?: return null
         return targetUpdateVersion(platformPlugin, currentServerTypePreference(), currentMinecraftVersion(), includeCurrent) {
             API.getPluginVersions(platformPlugin.platformWithId)?.toList()
@@ -46,6 +51,7 @@ data class LocalPlugin(
         includeCurrent: Boolean = false,
         fetchVersions: () -> List<Version>?,
     ): Version? {
+        if (manualUpdateUnresolved) return null
         val cachedTarget = platformPlugin.newestCompatibleVersion(preferredChannel, serverTypes, minecraftVersion)
 
         if (
