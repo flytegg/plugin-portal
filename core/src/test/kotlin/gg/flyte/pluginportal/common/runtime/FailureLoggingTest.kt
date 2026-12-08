@@ -43,6 +43,18 @@ class FailureLoggingTest {
     }
 
     @Test
+    fun `a repeating task that throws is logged and keeps running`() {
+        val records = mutableListOf<LogRecord>()
+        val runs = CountDownLatch(3)
+        val logger = captureLogger("failure-logging-test-timer", records)
+        val executor = LoggedScheduledExecutor(1, "test-timer") { logger }
+        executor.scheduleAtFixedRate({ runs.countDown(); error("heartbeat failed") }, 0, 10, TimeUnit.MILLISECONDS)
+        assertTrue(runs.await(5, TimeUnit.SECONDS), "the timer stopped after its first failure")
+        executor.shutdownNow()
+        assertTrue(synchronized(records) { records.first().message }.startsWith("Repeating task on test-timer failed"))
+    }
+
+    @Test
     fun `log text keeps a URL's host and drops its path and query`() {
         val failure = java.io.IOException("Server returned HTTP response code: 403 for URL: https://api.polymart.org/v1/download?token=abc123")
         val text = failure.logText()
