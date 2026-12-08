@@ -8,14 +8,14 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** Velocity has no update folder. Publish staged replacements during graceful shutdown. */
+/** Velocity and Sponge have no update folder. Publish staged replacements during graceful shutdown. */
 object StagedUpdates {
-    fun apply(staging: File, plugins: File, backups: File): List<String> {
+    fun apply(staging: File, plugins: File, backups: File, serverTypes: List<ServerType> = listOf(ServerType.VELOCITY)): List<String> {
         val failures = mutableListOf<String>()
         staging.listFiles { file -> file.isFile && file.extension == "jar" }.orEmpty().forEach { staged ->
             runCatching {
                 require(!Files.isSymbolicLink(staged.toPath())) { "Symbolic-link update" }
-                staged.requireCompatibleJar(listOf(ServerType.VELOCITY))
+                staged.requireCompatibleJar(serverTypes)
                 val metadata = requireNotNull(staged.getPluginYML())
                 val identity = metadata["id"] ?: metadata["name"]
                 require(identity != null) { "Missing plugin identity" }

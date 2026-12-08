@@ -9,6 +9,7 @@ plugins {
 dependencies {
     implementation(project(":platforms:bukkit"))
     implementation(project(":platforms:velocity"))
+    implementation(project(":platforms:sponge"))
 
     // Provided at runtime by the server, proxy or plugin.yml libraries. ProGuard reads them, never bundles them.
     proguardLibraries(libs.spigot.api)
@@ -82,14 +83,17 @@ val verifyUniversalJar by tasks.registering {
     doLast {
         JarFile(artifact.get().asFile).use { jar ->
             listOf(
-                "plugin.yml", "velocity-plugin.json",
+                "plugin.yml", "velocity-plugin.json", "META-INF/sponge_plugins.json",
                 "gg/flyte/pluginportal/plugin/PluginPortal.class",
                 "gg/flyte/pluginportal/velocity/VelocityPluginPortal.class",
+                "gg/flyte/pluginportal/sponge/SpongePluginPortal.class",
             ).forEach { path -> check(jar.getJarEntry(path) != null) { "Missing universal JAR entry: $path" } }
             val bukkit = jar.getInputStream(jar.getJarEntry("plugin.yml")).bufferedReader().use { it.readText() }
             val velocity = jar.getInputStream(jar.getJarEntry("velocity-plugin.json")).bufferedReader().use { it.readText() }
             check(Regex("(?m)^version: ['\"]?${Regex.escape(project.version.toString())}['\"]?\\s*$").containsMatchIn(bukkit)) { "Bukkit descriptor version mismatch" }
             check(Regex("\"version\"\\s*:\\s*\"${Regex.escape(project.version.toString())}\"").containsMatchIn(velocity)) { "Velocity descriptor version mismatch" }
+            val sponge = jar.getInputStream(jar.getJarEntry("META-INF/sponge_plugins.json")).bufferedReader().use { it.readText() }
+            check(Regex("\"version\"\\s*:\\s*\"${Regex.escape(project.version.toString())}\"").containsMatchIn(sponge)) { "Sponge descriptor version mismatch" }
             check(artifact.get().asFile.name == "PluginPortal-${project.version}.jar") { "Universal filename version mismatch" }
             listOf("mclicense.txt", "pluginportal.txt", "network-node.json", "network-operations.json").forEach { path ->
                 check(jar.getJarEntry(path) == null) { "Runtime identity or buyer key present in universal JAR: $path" }

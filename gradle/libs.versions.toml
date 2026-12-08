@@ -16,6 +16,8 @@ shadow-gradle-plugin = { module = "com.gradleup.shadow:shadow-gradle-plugin", ve
 proguard-gradle = { module = "com.guardsquare:proguard-gradle", version.ref = "proguard" }
 spigot-api = { module = "org.spigotmc:spigot-api", version.ref = "spigot" }
 velocity-api = { module = "com.velocitypowered:velocity-api", version = "3.4.0-SNAPSHOT" }
+# Sponge API 18-22 exist only as snapshots; the adapter uses calls unchanged since API 8.
+sponge-api = { module = "org.spongepowered:spongeapi", version = "22.0.0-SNAPSHOT" }
 
 lamp-common = { module = "io.github.revxrsal:lamp.common", version.ref = "lamp" }
 lamp-bukkit = { module = "io.github.revxrsal:lamp.bukkit", version.ref = "lamp" }

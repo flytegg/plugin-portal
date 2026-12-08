@@ -39,3 +39,10 @@
 # Kotlin stdlib bytecode names these JVM typealiases (java.util.concurrent.atomic.*) as classes.
 # Nothing here uses the experimental atomics API, so the referencing code is removed.
 -dontwarn kotlin.concurrent.atomics.**
+
+# Sponge API 22 is Java 25 bytecode, newer than this ProGuard reads, so it is not a library here.
+# The Sponge adapter is our code and kept whole; only its references to Sponge's own classes go unchecked.
+-dontwarn org.spongepowered.**
+-dontwarn org.apache.logging.log4j.**
+-dontwarn com.google.inject.**
+-dontwarn org.apache.maven.artifact.**

@@ -25,6 +25,13 @@ import java.io.File
  * Optional dependencies (softdepend, `required: false`, `optional: true`) are left out.
  */
 fun requiredDependencies(descriptors: Map<String, Map<String, Any>>, serverTypes: List<ServerType>): List<String> {
+    if (ServerType.SPONGE in serverTypes) {
+        return (descriptors[SPONGE_DESCRIPTOR]?.get("dependencies") as? List<*>).orEmpty()
+            .mapNotNull { it as? Map<*, *> }
+            .filter { it["optional"] != true }
+            .mapNotNull { it["id"]?.toString() }
+            .filter { it.lowercase() !in SPONGE_PLATFORM_IDS }
+    }
     if (ServerType.VELOCITY in serverTypes) {
         return (descriptors["velocity-plugin.json"]?.get("dependencies") as? List<*>).orEmpty()
             .mapNotNull { it as? Map<*, *> }
@@ -50,6 +57,9 @@ fun requiredDependencies(descriptors: Map<String, Map<String, Any>>, serverTypes
     }
     return names(descriptors["plugin.yml"]?.get("depend"))
 }
+
+/** Ids Sponge itself provides; plugins name them as dependencies but nothing installs them. */
+private val SPONGE_PLATFORM_IDS = setOf("minecraft", "sponge", "spongeapi", "spongevanilla", "spongeforge", "spongeneo", "forge", "neoforge", "java")
 
 /** Lowercase names a JAR satisfies dependencies with: its name or id and anything it `provides`. */
 fun providedNames(descriptors: Map<String, Map<String, Any>>): Set<String> =

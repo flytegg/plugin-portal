@@ -1,0 +1,16 @@
+{
+  "loader": { "name": "java_plain", "version": "1.0" },
+  "license": "Plugin Portal Source Available License 1.2",
+  "plugins": [
+    {
+      "id": "pluginportal",
+      "name": "PluginPortal",
+      "version": "${version}",
+      "entrypoint": "gg.flyte.pluginportal.sponge.SpongePluginPortal",
+      "description": "Local plugin management",
+      "links": { "homepage": "https://pluginportal.gg" },
+      "contributors": [{ "name": "Flyte" }],
+      "dependencies": [{ "id": "spongeapi", "version": "17.0.0", "load-order": "after", "optional": false }]
+    }
+  ]
+}

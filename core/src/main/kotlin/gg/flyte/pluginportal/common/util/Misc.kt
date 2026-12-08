@@ -19,11 +19,16 @@ fun File.createIfNotExists() = apply {
     parentFile?.mkdirs()
     if (!exists()) createNewFile()
 }
-private val descriptorEntries = listOf("plugin.yml", "paper-plugin.yml", "velocity-plugin.json")
+const val SPONGE_DESCRIPTOR = "META-INF/sponge_plugins.json"
+private val descriptorEntries = listOf("plugin.yml", "paper-plugin.yml", "velocity-plugin.json", SPONGE_DESCRIPTOR)
+
+/** The descriptor this server reads first: Sponge reads only sponge_plugins.json, even in a multi-platform JAR. */
+private fun descriptorOrder() =
+    if (ServerType.SPONGE in currentServerTypePreference()) listOf(SPONGE_DESCRIPTOR) + descriptorEntries.dropLast(1) else descriptorEntries
 
 fun File.getPluginYML(): Map<String, Any>? = runCatching {
     JarFile(this).use { jar ->
-        val descriptor = descriptorEntries.firstNotNullOfOrNull { jar.getJarEntry(it) } ?: return null
+        val descriptor = descriptorOrder().firstNotNullOfOrNull { jar.getJarEntry(it) } ?: return null
         jar.readDescriptor(descriptor)
     }
 }.getOrNull()
@@ -41,7 +46,13 @@ fun File.getPluginDescriptors(): Map<String, Map<String, Any>> = runCatching {
 private fun JarFile.readDescriptor(descriptor: JarEntry): Map<String, Any> = getInputStream(descriptor).use { stream ->
     val text = stream.readNBytes(256 * 1024 + 1)
     require(text.size <= 256 * 1024) { "Plugin descriptor is too large" }
-    if (descriptor.name.endsWith(".json")) {
+    if (descriptor.name == SPONGE_DESCRIPTOR) {
+        // One JAR can hold several Sponge plugins; the first is the one Plugin Portal installs and names.
+        @Suppress("UNCHECKED_CAST")
+        val metadata = GSON.fromJson(String(text, Charsets.UTF_8), Map::class.java) as Map<String, Any>
+        @Suppress("UNCHECKED_CAST")
+        requireNotNull((metadata["plugins"] as? List<*>)?.firstOrNull() as? Map<String, Any>) { "Sponge descriptor lists no plugins" }
+    } else if (descriptor.name.endsWith(".json")) {
         @Suppress("UNCHECKED_CAST")
         GSON.fromJson(String(text, Charsets.UTF_8), Map::class.java) as Map<String, Any>
     } else {
@@ -55,6 +66,7 @@ fun File.requireCompatibleJar(serverTypes: List<ServerType>) {
         val velocity = ServerType.VELOCITY in serverTypes
         val folia = serverTypes.firstOrNull() == ServerType.FOLIA
         val compatible = if (velocity) jar.getJarEntry("velocity-plugin.json") != null
+        else if (ServerType.SPONGE in serverTypes) jar.getJarEntry(SPONGE_DESCRIPTOR) != null
         else jar.getJarEntry("plugin.yml") != null ||
             ((folia || serverTypes.any { it.platform == ServerPlatform.PAPER }) && jar.getJarEntry("paper-plugin.yml") != null)
         require(compatible) { "Downloaded JAR is incompatible with ${serverTypes.first().name.capitaliseFirst()}" }
