@@ -655,10 +655,17 @@ public final class SelfUpdate {
         return true;
     }
 
-    /** Keeps a copy of the running JAR for rollback, but only if this version has started cleanly. */
+    /**
+     * Before staging an update, keeps the installed JAR to roll back to. A version that started cleanly here
+     * replaces the copy. One that hasn't yet keeps an existing copy, and becomes the copy only when there is
+     * none (a fresh install: the JAR the owner installed beats nothing).
+     */
     private void rememberPrevious() throws IOException {
+        if (!host.jarFile.isFile()) return;
         File healthy = new File(stateDir, "healthy");
-        if (!healthy.isFile() || !read(healthy).trim().equals(host.version) || !host.jarFile.isFile()) return;
+        boolean startedHere = healthy.isFile() && read(healthy).trim().equals(host.version);
+        boolean haveCopy = new File(stateDir, "previous.jar").isFile() && new File(stateDir, "previous.version").isFile();
+        if (!startedHere && haveCopy) return;
         stateDir.mkdirs();
         File part = File.createTempFile("previous-", ".part", stateDir);
         try {

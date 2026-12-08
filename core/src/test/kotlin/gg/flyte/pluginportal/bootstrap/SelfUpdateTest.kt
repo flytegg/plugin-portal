@@ -186,6 +186,33 @@ class SelfUpdateTest {
         assertNoPartials(host)
     }
 
+    @Test fun `a fresh install keeps the JAR it was installed with as its rollback copy`() {
+        val bytes = jar("new")
+        serve(manifest(listOf(entry("4.0.1", bytes))), bytes)
+        val host = host("4.0.0") // never started here: no healthy version, no copy
+
+        SelfUpdate(host).boot()
+
+        assertContentEquals(host.jarFile.readBytes(), File(host.dataFolder, "self-update/previous.jar").readBytes())
+        assertEquals("4.0.0", File(host.dataFolder, "self-update/previous.version").readText())
+    }
+
+    @Test fun `a version that never started cleanly keeps the earlier rollback copy`() {
+        val bytes = jar("new")
+        serve(manifest(listOf(entry("4.0.1", bytes))), bytes)
+        val host = host("4.0.0")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val earlier = jar("3.9.0")
+        File(state, "previous.jar").writeBytes(earlier)
+        File(state, "previous.version").writeText("3.9.0")
+
+        SelfUpdate(host).boot()
+
+        assertContentEquals(bytes, File(host.stagingDir, "PluginPortal.jar").readBytes())
+        assertContentEquals(earlier, File(state, "previous.jar").readBytes())
+        assertEquals("3.9.0", File(state, "previous.version").readText())
+    }
+
     @Test fun `a hash mismatch is refused and nothing is staged`() {
         val bytes = jar("new")
         val other = bytes.copyOf().also { it[it.size - 1] = (it.last() + 1).toByte() }
