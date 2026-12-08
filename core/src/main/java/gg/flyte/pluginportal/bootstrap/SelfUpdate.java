@@ -60,7 +60,7 @@ public final class SelfUpdate {
     /** Trusted only with -Dpluginportal.dev=true. Its private key is a local development key. */
     public static final Map<String, String> DEV_KEYS = Map.of("dev-2026", "MCowBQYDK2VwAyEAr2ko0B8ttuORWLqKnH77EvB/G3uTj2RElkI4g5sMhEw=");
 
-    static final String PRODUCTION_API = "https://v3.pluginportal.link";
+    static final String PRODUCTION_API = "https://api.pluginportal.link";
     static final String DEV_API = "http://localhost:3001";
     static final int MAX_MANIFEST_BYTES = 1 << 20;
     static final long MAX_JAR_BYTES = 64L << 20;

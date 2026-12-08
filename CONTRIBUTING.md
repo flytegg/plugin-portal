@@ -21,8 +21,8 @@ core/src/main/kotlin/gg/flyte/pluginportal/common/util/HttpInfo.kt
 
 Release builds use:
 
-- API: `https://v3.pluginportal.link`
-- WebSocket: `wss://v3.pluginportal.link`
+- API: `https://api.pluginportal.link` (`https://v3.pluginportal.link` serves the same API for 3.x installs)
+- WebSocket: `wss://api.pluginportal.link`
 - Dashboard/editor links: `https://pluginportal.link`
 
 Local development uses localhost only when the server starts with:

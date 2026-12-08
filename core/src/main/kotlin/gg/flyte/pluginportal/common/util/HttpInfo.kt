@@ -2,8 +2,8 @@ package gg.flyte.pluginportal.common.util
 
 object HttpInfo {
     private const val API_DEV_URL = "http://localhost:3001"
-    private const val API_PROD_URL = "https://v3.pluginportal.link"
-    private const val SOCKET_PROD_URL = "wss://v3.pluginportal.link"
+    private const val API_PROD_URL = "https://api.pluginportal.link"
+    private const val SOCKET_PROD_URL = "wss://api.pluginportal.link"
 
     fun getSocketBaseUrl(): String {
         return if (isDevelopment()) getApiBaseUrl().replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") else SOCKET_PROD_URL
