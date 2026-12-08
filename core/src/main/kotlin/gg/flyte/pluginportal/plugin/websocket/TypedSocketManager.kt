@@ -4,6 +4,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import gg.flyte.pluginportal.common.logging.PortalLogger
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.types.*
 import gg.flyte.pluginportal.common.util.GSON
@@ -159,7 +160,7 @@ object TypedSocketManager {
                             }
                         }
                     } catch (e: Exception) {
-                        PortalLogger.error("Error processing websocket message: ${e.message ?: e::class.simpleName}")
+                        PortalLogger.error("Could not process an editor message: ${e.logText()}", e)
                     }
                 }
 
@@ -175,7 +176,7 @@ object TypedSocketManager {
                 }
 
                 override fun onFailure(socket: PortalHttp.TextSocket, error: Throwable) {
-                    PortalLogger.error("WebSocket error: ${error.message ?: error.javaClass.simpleName}")
+                    PortalLogger.error("Editor websocket failed: ${error.logText()}")
                     if (isEnabled) {
                         scheduleReconnect()
                     }
@@ -183,12 +184,16 @@ object TypedSocketManager {
             })
 
         } catch (e: Exception) {
-            PortalLogger.error("Failed to connect to websocket: ${e.message ?: e::class.simpleName}")
+            PortalLogger.error("Could not connect the editor websocket: ${e.logText()}")
             if (isEnabled) {
                 scheduleReconnect()
             }
         }
     }
+
+    /** One line with the stack. The payload names the plugin; settings payloads stay out of the log. */
+    private fun logFailed(message: WSMessage<JsonElement>, e: Exception, withPayload: Boolean = true) =
+        PortalLogger.error("Editor ${message.type} failed${if (withPayload) " for ${message.payload}" else ""}: ${e.logText()}", e)
 
     private fun handleTypedMessage(jsonObject: JsonObject) {
         val message = WSMessage(
@@ -272,7 +277,7 @@ object TypedSocketManager {
             sendSuccess(message.id, message.type, plugins)
 
         } catch (e: Exception) {
-            PortalLogger.error("Error handling local plugins query: ${e.message ?: e::class.simpleName}")
+            logFailed(message, e, withPayload = false)
             sendError(message.id, message.type, ErrorCodes.PLUGIN_CACHE_ERROR, "Failed to retrieve local plugins", mapOf("exception" to e.message))
         }
     }
@@ -304,7 +309,7 @@ object TypedSocketManager {
             sendSuccess(message.id, message.type, settings)
 
         } catch (e: Exception) {
-            PortalLogger.error("Error handling settings query: ${e.message ?: e::class.simpleName}")
+            logFailed(message, e, withPayload = false)
             sendError(message.id, message.type, ErrorCodes.INTERNAL_ERROR, "Failed to retrieve settings")
         }
     }
@@ -329,7 +334,7 @@ object TypedSocketManager {
             updateActivity()
             client?.send(operationFrame(message.id, message.type, identifier, "install", actionResponse, ErrorCodes.INSTALL_FAILED, "Installation failed"))
         } catch (e: Exception) {
-            PortalLogger.error("Error handling install: ${e.message ?: e::class.simpleName}")
+            logFailed(message, e)
             sendError(message.id, message.type, ErrorCodes.INSTALL_FAILED, "Failed to install plugin")
         }
     }
@@ -359,7 +364,7 @@ object TypedSocketManager {
                 sendError(message.id, message.type, ErrorCodes.UNINSTALL_FAILED, actionResponse.message ?: "Uninstallation failed")
             }
         } catch (e: Exception) {
-            PortalLogger.error("Error handling uninstall: ${e.message ?: e::class.simpleName}")
+            logFailed(message, e)
             sendError(message.id, message.type, ErrorCodes.UNINSTALL_FAILED, "Failed to uninstall plugin")
         }
     }
@@ -382,7 +387,7 @@ object TypedSocketManager {
             updateActivity()
             client?.send(operationFrame(message.id, message.type, identifier, "update", actionResponse, ErrorCodes.UPDATE_FAILED, "Update failed"))
         } catch (e: Exception) {
-            PortalLogger.error("Error handling update: ${e.message ?: e::class.simpleName}")
+            logFailed(message, e)
             sendError(message.id, message.type, ErrorCodes.UPDATE_FAILED, "Failed to update plugin")
         }
     }
@@ -411,7 +416,7 @@ object TypedSocketManager {
                 sendError(message.id, message.type, ErrorCodes.BLACKLIST_FAILED, actionResponse.message ?: "Blacklist update failed")
             }
         } catch (e: Exception) {
-            PortalLogger.error("Error handling blacklist toggle: ${e.message ?: e::class.simpleName}")
+            logFailed(message, e)
             sendError(message.id, message.type, ErrorCodes.BLACKLIST_FAILED, "Failed to update blacklist")
         }
     }
@@ -447,7 +452,7 @@ object TypedSocketManager {
                 sendError(message.id, message.type, ErrorCodes.PLATFORM_SWITCH_FAILED, actionResponse.message ?: "Platform switch failed")
             }
         } catch (e: Exception) {
-            PortalLogger.error("Error handling platform switch: ${e.message ?: e::class.simpleName}")
+            logFailed(message, e)
             sendError(message.id, message.type, ErrorCodes.PLATFORM_SWITCH_FAILED, "Failed to switch platform")
         }
     }
@@ -493,7 +498,7 @@ object TypedSocketManager {
             }
 
         } catch (e: Exception) {
-            PortalLogger.error("Error updating setting: ${e.message ?: e::class.simpleName}")
+            logFailed(message, e, withPayload = false)
             sendError(message.id, message.type, ErrorCodes.INTERNAL_ERROR, "Failed to update setting")
         }
     }

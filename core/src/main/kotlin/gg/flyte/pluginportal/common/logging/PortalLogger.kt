@@ -27,8 +27,8 @@ object PortalLogger {
         PluginPortalBase.plugin.logger.warning(message)
     }
     
-    fun error(message: String) {
-        PluginPortalBase.plugin.logger.severe(message)
+    fun error(message: String, cause: Throwable? = null) {
+        PluginPortalBase.plugin.logger.log(Level.SEVERE, message, cause)
     }
 
     fun log(initiator: Audience, action: Action, target: String) {
