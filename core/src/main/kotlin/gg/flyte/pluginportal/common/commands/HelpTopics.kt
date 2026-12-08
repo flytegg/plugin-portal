@@ -99,7 +99,7 @@ val helpTopics: List<CommandHelp> = listOf(
     CommandHelp(
         "update", "Update a plugin", "Update one tracked plugin.", "<plugin>",
         options = listOf(
-            HelpOption("--refresh", text = "Kept for 3.x", note = "Every update asks the API, which refreshes stale marketplace data itself. Local only."),
+            HelpOption("--refresh", text = "Kept for 3.x", note = "Every update asks the API. Local only."),
             channel.copy(note = "Channels: release, beta or alpha."),
             HelpOption("--version", "<version>", "Pick an exact version", "An exact version is excluded from updateAll."),
             HelpOption("--ignoreOutdated", text = "Reinstall", note = "Reinstalls the version the API picks, even when it is the installed one. Local only."),

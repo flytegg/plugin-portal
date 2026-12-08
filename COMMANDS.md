@@ -156,7 +156,7 @@ The dashboard's **Install anyway** option bypasses Minecraft-version metadata, l
 It still requires a JAR for the correct server platform.
 The review step records this choice. The choice does not change future compatibility checks.
 
-`--refresh` still parses. Every update asks the API, which refreshes stale marketplace data itself.
+`--refresh` still parses and changes nothing. Every update asks the API, whose catalog checks the marketplaces for new versions every 15 minutes.
 Even when the installed version is current, `--ignoreOutdated` permits a reinstall.
 It does not bypass compatibility.
 

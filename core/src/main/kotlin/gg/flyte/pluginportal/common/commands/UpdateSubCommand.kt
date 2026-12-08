@@ -79,7 +79,7 @@ class UpdateSubCommand {
         ignoreServerType: Boolean,
         ignoreMinecraftVersion: Boolean,
     ) {
-        // --refresh is kept for 3.x scripts: every update already asks the API, which refreshes stale listings itself.
+        // --refresh is kept for 3.x scripts: every update asks the API, whose catalog checks the marketplaces for new versions every 15 minutes.
         val options = ChangeOptions(
             channel = channel?.takeIf { it.isNotBlank() },
             version = versionNumber?.takeIf { it.isNotBlank() },
