@@ -56,9 +56,17 @@ class OnboardingTest {
         return jar to custom
     }
 
+    private fun premium() {
+        api.validKey = "pp_fixture_premium"
+        gg.flyte.pluginportal.common.Config.setApiKey("pp_fixture_premium")
+        assertTrue(PortalApplication.refreshEntitlement())
+    }
+
     @Test
-    fun `tracks exact matches, reports counts and updates, and installs nothing`() {
+    fun `with Premium it tracks exact matches, reports counts and updates, and installs nothing`() {
         val (jar, custom) = handInstalled()
+        premium()
+        api.requests.clear()
         val lines = logs { Onboarding.runAtStartup() }
 
         assertEquals("1.0", LocalPluginCache.single { it.name == "Fixture" }.version)
@@ -84,5 +92,19 @@ class OnboardingTest {
         assertEquals(1, lines.count { "tries again on the next start" in it }, lines.joinToString("\n"))
         assertFalse(PortalApplication.runtime.config.getBoolean("Onboarding.Done", false))
         assertTrue(LocalPluginCache.none { it.name == "Fixture" })
+    }
+
+    @Test
+    fun `without Premium it only counts, tracks nothing, and names Premium`() {
+        val (jar, custom) = handInstalled()
+        val lines = logs { Onboarding.runAtStartup() }
+
+        assertTrue(LocalPluginCache.none { it.name == "Fixture" }, "recognition is Premium: nothing is tracked")
+        assertTrue(jar.isFile && custom.isFile, "nothing is renamed or moved")
+        assertEquals(1, api.requests.count { it.startsWith("/v4/identify") })
+        val summary = lines.joinToString("\n")
+        assertTrue("found 1 of your 2 plugins" in summary, summary)
+        assertTrue("/pp recognizeAll" in summary && "/pp key set" in summary, summary)
+        assertEquals(0 to 2, ServerTelemetryManager.pluginCounts, "telemetry counts nothing as tracked")
     }
 }

@@ -4,7 +4,7 @@
 - Commit logical changes with `committer "message" <exact files>`. Never stage `.` or rewrite history. Push only when authorized.
 - Shared platform-neutral code belongs in `core/`; platform APIs belong in `platforms/bukkit/` and `platforms/velocity/`; the one public JAR belongs in `distribution/`. Use `build-logic/` for Gradle conventions.
 - Build with `./gradlew :distribution:shadowJar`; compile compatibility alias `:plugin:compileKotlin` checks both platforms. Publishing tasks live under `:distribution`.
-- Local management is free. Paid network entitlement, ownership, linking, and revocation are enforced by the hosted API. Do not add local premium gates or embedded secrets.
+- Local management is free, except the Premium commands listed in COMMANDS.md. Recognizing installed plugins (`recognize`, `recognizeAll`, and first-start onboarding) stays Premium: "the recognizing is a big reason people actually pay for premium" (Dawson, 2026-12-08). Without Premium, onboarding only counts. Paid network entitlement, ownership, linking, and revocation are enforced by the hosted API. Do not add new local premium gates or embedded secrets.
 - Network frames are scoped catalog operations. Keep explicit targets, durable operation IDs, offline skipping, restart staging, and feature enforcement. The update blacklist applies to updateAll only; an explicit update of one plugin ignores it, locally and remotely. Never add arbitrary remote shell, URL, or restart execution.
 - Production endpoints are the default. Local URLs require `-Dpluginportal.dev=true`; `pluginportal.apiUrl` only applies in development.
 - Never log keys, link codes, poll secrets, node credentials, or WebSocket tickets. Do not commit runtime files or generated artifacts.

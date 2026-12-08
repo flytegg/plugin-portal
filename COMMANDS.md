@@ -318,7 +318,7 @@ It keeps that state in the `self-update` folder of its data folder.
 - `DownloadPlatforms.Disabled` lists marketplace names to exclude from downloads.
 - `UpdateAll.Exclude` lists plugin names that `updateAll` skips. Names ignore case. The default is empty.
 - `LastRunVersion` records the last Plugin Portal version that started. Plugin Portal writes it. After an upgrade, the console shows a short summary of changes once.
-- `Onboarding.Done` records that the first start ran. On its first start, Plugin Portal tracks the plugins in the plugins folder that the catalog knows by their exact file, checks them for updates, and prints a summary. It installs and updates nothing. If the catalog cannot be reached, it tries again on the next start. Remove the line to run it again.
+- `Onboarding.Done` records that the first start ran. On its first start, Plugin Portal looks up the plugins in the plugins folder by their exact file and prints a summary. With Premium, it tracks the ones the catalog knows and checks them for updates. Without Premium, it only counts them and names `recognizeAll`. It installs and updates nothing. If the catalog cannot be reached, it tries again on the next start. Remove the line to run it again.
 - `Telemetry.Enabled` controls telemetry. Telemetry is anonymous: the server software, Minecraft and Java versions, how many plugins Plugin Portal tracks and doesn't, and the counts in `telemetry.json`. It sends no plugin names.
 - `DiscordWebhook.Url` sets the notification destination. Keep it private.
 - `Authentication.ApiKey` stores the configured key.
