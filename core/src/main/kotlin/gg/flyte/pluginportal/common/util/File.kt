@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.util
 
+import gg.flyte.pluginportal.common.logging.logText
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -117,15 +118,9 @@ fun isJarDownloadUrl(url: String): Boolean {
         
         return false
     } catch (e: Exception) {
-        // Don't print stack trace for common errors
-        when {
-            e.message?.contains("timeout", ignoreCase = true) == true ->
-                logger.warning("Download URL validation timed out for $url")
-            e.message?.contains("refused", ignoreCase = true) == true ->
-                logger.warning("Connection refused while validating download URL for $url")
-            else ->
-                logger.warning("Error checking download URL for $url: ${e.message ?: e::class.simpleName}")
-        }
+        // The URL can carry a token: name its host only.
+        val host = runCatching { URL(url).host }.getOrNull() ?: "an invalid URL"
+        logger.warning("Could not check the download link on $host: ${e.logText()}")
         return false
     }
 }

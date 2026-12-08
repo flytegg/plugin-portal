@@ -6,6 +6,7 @@ import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.*
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.managedFiles
@@ -176,7 +177,9 @@ fun download(url: URL, destination: File, audience: Audience?, authCreds: AuthCr
     downloadJar(url, destination, currentServerTypePreference(), expectedSha256, authCreds?.mclKey, expectedSha512, unhashedHosts)
 }.onFailure {
     val reason = downloadFailureReason(it)
-    logger.warning("Plugin download failed: $reason")
+    // The reason names a network error by type only; the log adds its message (URLs cut to the host).
+    val detail = if (it is IllegalArgumentException || it is IllegalStateException) "" else " (${it.logText()})"
+    logger.warning("Download of ${destination.name} from ${url.host} failed: $reason$detail")
     onFailure(reason)
     audience?.sendFailure(reason)
 }.getOrNull()

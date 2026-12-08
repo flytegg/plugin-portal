@@ -4,7 +4,6 @@ import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.commands.lamp.Features
-import gg.flyte.pluginportal.common.logging.PortalLogger
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
@@ -25,6 +24,8 @@ import gg.flyte.pluginportal.common.v4.V4Resolve
 import gg.flyte.pluginportal.common.v4.V4Target
 import gg.flyte.pluginportal.common.v4.changeNotes
 import gg.flyte.pluginportal.common.v4.failureMessage
+import gg.flyte.pluginportal.common.v4.logChangeFailed
+import gg.flyte.pluginportal.common.v4.logText
 import gg.flyte.pluginportal.common.v4.marketplaceOf
 import gg.flyte.pluginportal.common.v4.offeredChoice
 import gg.flyte.pluginportal.common.v4.refusal
@@ -61,7 +62,7 @@ class SocketActions {
         when (val result = PluginChanges.install(V4Target.of(plugin), marketplacePlatform, options)) {
             is ChangeResult.Done -> PluginActionResponse(true, notes(plugin.name, result, options, marketplacePlatform))
             is ChangeResult.Refused -> refusal(result.answer, id, marketplacePlatform)
-            is ChangeResult.Failed -> PluginActionResponse(false, result.reason).also { PortalLogger.warn("Install failed for $platform $id: ${result.reason}") }
+            is ChangeResult.Failed -> PluginActionResponse(false, result.reason)
             is ChangeResult.UpToDate, is ChangeResult.AlreadyOn -> PluginActionResponse(false, "Plugin already installed; use Update instead")
         }
     }
@@ -79,7 +80,6 @@ class SocketActions {
 
         val response = PluginModificationManager.uninstall(Audience.empty(), localPlugin)
         val errorMessage = if (!response.success && response is ActionResponseString<*>) {
-            PortalLogger.warn("Uninstall failed for $platform $id: ${response.error ?: "unknown error"}")
             response.error ?: "Uninstallation failed"
         } else null
         PluginActionResponse(response.success, errorMessage, needsRestart = response.meta != false)
@@ -111,7 +111,7 @@ class SocketActions {
                 result.answer.offeredChoice()?.networkHint(id, marketplacePlatform, update = true),
             ).joinToString(" "), needsRestart = false)
             is ChangeResult.Refused -> refusal(result.answer, id, marketplacePlatform, update = true)
-            is ChangeResult.Failed -> PluginActionResponse(false, result.reason).also { PortalLogger.warn("Update failed for $platform $id: ${result.reason}") }
+            is ChangeResult.Failed -> PluginActionResponse(false, result.reason)
         }
     }
 
@@ -159,7 +159,9 @@ fun switchMarketplace(localPlugin: LocalPlugin, target: MarketplacePlatform): St
     val options = ChangeOptions(channel = localPlugin.preferredChannel)
     val answer = when (val resolved = V4Api.resolve(ResolveQuery(localPlugin.ref, channel = options.channel, from = target), options.server)) {
         is V4Answer.Ok -> resolved.value
-        else -> return resolved.failureMessage()
+        else -> return resolved.failureMessage().also {
+            logChangeFailed("Switch of ${localPlugin.name} to ${target.displayName}", "the catalog lookup failed: ${resolved.logText()}")
+        }
     }
     val pick = answer.pick ?: return "${answer.refusal()} ${localPlugin.name} stays on ${localPlugin.platform.displayName}."
     if (marketplaceOf(pick.download?.marketplace ?: target.v4Name) != target) {

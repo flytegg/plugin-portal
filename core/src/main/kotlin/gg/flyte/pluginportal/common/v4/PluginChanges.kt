@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.v4
 
+import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
 import gg.flyte.pluginportal.common.types.InstallChoice
 import gg.flyte.pluginportal.common.types.LocalPlugin
@@ -32,7 +33,10 @@ object PluginChanges {
         val query = ResolveQuery(ref = target.projectId, channel = options.channel, version = options.version, from = from)
         val answer = when (val resolved = V4Api.resolve(query, options.server)) {
             is V4Answer.Ok -> resolved.value
-            else -> return ChangeResult.Failed(resolved.failureMessage()).also { recordLookupFailed(ServerTelemetryManager.Change.INSTALL, resolved) }
+            else -> return ChangeResult.Failed(resolved.failureMessage()).also {
+                recordLookupFailed(ServerTelemetryManager.Change.INSTALL, resolved)
+                logChangeFailed("Install of ${target.name} (${target.projectId})", "the catalog lookup failed: ${resolved.logText()}")
+            }
         }
         val pick = answer.pick ?: return ChangeResult.Refused(answer)
             .also { ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.INSTALL, "no_compatible_version") }
@@ -58,10 +62,12 @@ object PluginChanges {
         val query = ResolveQuery(ref = local.ref, channel = channel, version = options.version, current = local.version.takeIf { asUpdate }, prefer = local.platform)
         val answer = when (val resolved = V4Api.resolve(query, options.server)) {
             is V4Answer.Ok -> resolved.value
-            is V4Answer.Problem -> return ChangeResult.Failed("Could not find ${local.name} in the catalog: ${resolved.detail}")
-                .also { recordLookupFailed(ServerTelemetryManager.Change.UPDATE, resolved) }
-            is V4Answer.Failed -> return ChangeResult.Failed(resolved.failureMessage())
-                .also { recordLookupFailed(ServerTelemetryManager.Change.UPDATE, resolved) }
+            else -> return ChangeResult.Failed(
+                if (resolved is V4Answer.Problem) "Could not find ${local.name} in the catalog: ${resolved.detail}" else resolved.failureMessage(),
+            ).also {
+                recordLookupFailed(ServerTelemetryManager.Change.UPDATE, resolved)
+                logChangeFailed("Update of ${local.name} (${local.platform} ${local.platformId})", "the catalog lookup failed: ${resolved.logText()}")
+            }
         }
         // Skipped newer versions don't make it a refusal: the installed version is current for this server.
         val pick = answer.pick ?: return if (answer.reason == "up to date") ChangeResult.UpToDate(answer) else ChangeResult.Refused(answer)
@@ -100,6 +106,9 @@ object PluginChanges {
         return local.versionId != null && local.versionId == (pick.download?.versionId ?: pick.id)
     }
 }
+
+/** One console line per failed change, where it is decided; chat, the editor and the dashboard get the reason too. */
+internal fun logChangeFailed(what: String, why: String) = PluginPortalBase.plugin.logger.warning("$what failed: $why")
 
 /** The opt-in the plugin can offer for a refusal, as an install option. */
 fun V4Resolve.offeredChoice(): InstallChoice? = when (offeredOverride()?.second) {

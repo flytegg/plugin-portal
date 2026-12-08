@@ -123,6 +123,21 @@ class V4RequestTest {
     }
 
     @Test
+    fun `a failure's log text has the status, request ID and cause, and chat keeps its sentence`() {
+        val notFound = answerOf(404, """{"code":"project_not_found","detail":"No plugin matches nope:zzz.","requestId":"req_body"}""",
+            V4Project::class.java, requestId = "req_header")
+        assertEquals("No plugin matches nope:zzz. [HTTP 404, project_not_found, request req_body]", notFound.logText())
+
+        val down = answerOf(500, """{"code":"internal_error","detail":"Something went wrong."}""", V4Project::class.java, requestId = "req_1")
+        assertEquals("Plugin Portal could not reach the catalog: the Plugin Portal API may be down (HTTP 500).", down.failureMessage())
+        assertEquals("Plugin Portal could not reach the catalog: the Plugin Portal API may be down (HTTP 500). " +
+            "[request req_1, internal_error: Something went wrong.]", down.logText())
+
+        val garbled = answerOf(200, "not json", V4Project::class.java, requestId = "req_2")
+        assertTrue(garbled.logText().startsWith("Plugin Portal could not reach the catalog: the API returned an unexpected response. [HTTP 200, request req_2, "), garbled.logText())
+    }
+
+    @Test
     fun `an updates answer reads field for field`() {
         val body = """{"plugins":[{"project":{"id":"prj_1","name":"LuckPerms"},"current":"4.0.0","update":{"id":"ver_1","version":"5.5.71",
             "channel":"stable","publishedAt":null,"mc":"listed","sources":[],"download":null},"sameMajor":false,"renumbered":false,

@@ -15,7 +15,7 @@ import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.common.v4.V4Answer
 import gg.flyte.pluginportal.common.v4.V4Api
 import gg.flyte.pluginportal.common.v4.V4PluginUpdate
-import gg.flyte.pluginportal.common.v4.failureMessage
+import gg.flyte.pluginportal.common.v4.logText
 import gg.flyte.pluginportal.common.v4.toPlugin
 import java.util.concurrent.TimeUnit
 
@@ -62,7 +62,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         val answer = V4Api.updates(plugins.map(LocalPlugin::toInstalled))
         val updates = (answer as? V4Answer.Ok)?.value?.plugins
         if (updates == null || updates.size != plugins.size) {
-            pp.logger.warning("Update check skipped: ${if (updates == null) answer.failureMessage() else "the API answered for ${updates.size} of ${plugins.size} plugins."}")
+            pp.logger.warning("Update check skipped: ${if (updates == null) answer.logText() else "the API answered for ${updates.size} of ${plugins.size} plugins."}")
             return null
         }
         val byPlugin = plugins.zip(updates).toMap()

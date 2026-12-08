@@ -100,7 +100,12 @@ object V4Installer {
         }
         when (outcome) {
             is InstallOutcome.Installed -> ServerTelemetryManager.recordSucceeded(kind)
-            is InstallOutcome.Failed -> ServerTelemetryManager.recordFailed(kind, outcome.code)
+            is InstallOutcome.Failed -> {
+                ServerTelemetryManager.recordFailed(kind, outcome.code)
+                // download() already logged the file, host and cause.
+                if (outcome.code != "download_failed") logChangeFailed(
+                    "${if (replacing == null) "Install" else "Update"} of ${target.name} ${pick.version}", "${outcome.reason} [${outcome.code}]")
+            }
         }
         return outcome
     }

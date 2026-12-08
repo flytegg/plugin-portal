@@ -3,6 +3,7 @@ package gg.flyte.pluginportal.common.commands
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.util.delay
 import gg.flyte.pluginportal.common.util.HttpInfo
@@ -57,6 +58,7 @@ class AuthSubCommand {
                             PluginPortalBase.info.refreshPremiumEntitlement()
                             audience.sendMessage(status(Status.SUCCESS, "API key validated and saved!").boxed())
                         } catch (e: Exception) {
+                            PluginPortalBase.plugin.logger.warning("Saved the API key, but could not check Premium access: ${e.logText()}")
                             audience.sendMessage(status(Status.SUCCESS, "API key validated and saved!").boxed())
                         }
                     } else {

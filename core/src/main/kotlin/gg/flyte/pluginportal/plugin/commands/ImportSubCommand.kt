@@ -15,6 +15,7 @@ import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.logging.Paste
 import gg.flyte.pluginportal.common.logging.PortalLogger
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.types.Plugin
@@ -139,6 +140,7 @@ class ImportSubCommand {
                         Thread.sleep(250)
                     } catch (e: Exception) {
                         failCount++
+                        PortalLogger.warn("Import of ${plugin.name} failed: ${e.logText()}")
                         audience.sendMessage(
                             status(Status.FAILURE, "Failed to install ${plugin.name}: ${e.message}").boxed()
                         )
@@ -155,6 +157,7 @@ class ImportSubCommand {
 
             } catch (e: Exception) {
                 val reason = e.message ?: e::class.simpleName
+                PortalLogger.warn("Import stopped: ${e.logText()}")
                 audience.sendMessage(
                     status(Status.FAILURE, "Failed to import plugins: $reason").boxed()
                 )

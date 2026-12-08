@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.plugin
 
 import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.OnboardingSummary
 import gg.flyte.pluginportal.common.chat.onboardingLines
@@ -47,7 +48,7 @@ object Onboarding {
             runtime.config.set(DONE_PATH, true)
             runtime.saveConfig()
         } catch (e: Exception) {
-            runtime.logger.warning("Could not recognize your plugins: ${e.message ?: e::class.simpleName}. Plugin Portal tries again on the next start.")
+            runtime.logger.log(java.util.logging.Level.WARNING, "Could not recognize your plugins (${e.logText()}). Plugin Portal tries again on the next start.", e)
         }
     }
 }

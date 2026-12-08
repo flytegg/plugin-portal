@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.common
 
 import com.google.gson.reflect.TypeToken
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.types.Pagination
 import gg.flyte.pluginportal.common.types.Plugin
 import gg.flyte.pluginportal.common.types.Version
@@ -13,7 +14,7 @@ import gg.flyte.pluginportal.common.util.PortalHttp
 import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 import gg.flyte.pluginportal.common.v4.V4Answer
 import gg.flyte.pluginportal.common.v4.V4Api
-import gg.flyte.pluginportal.common.v4.failureMessage
+import gg.flyte.pluginportal.common.v4.logText
 import gg.flyte.pluginportal.common.v4.toPlugin
 import gg.flyte.pluginportal.common.v4.v4Name
 import java.io.File
@@ -73,7 +74,7 @@ private fun encodeQueryComponent(value: String) = URLEncoder.encode(value, Chars
 object API {
     private var authKey: String? = null
     /** [transportFailure] is set when no HTTP response arrived; [code] is then 0. */
-    private data class ApiResponse(val body: String, val code: Int, val host: String? = null, val transportFailure: Throwable? = null)
+    private data class ApiResponse(val body: String, val code: Int, val endpoint: String, val host: String? = null, val transportFailure: Throwable? = null)
 
     fun enableAuthenticatedClient(mclKey: String? = null) {
         authKey = mclKey?.trim()?.takeIf { it.isNotEmpty() }
@@ -97,10 +98,10 @@ object API {
             }
 
             val response = PortalHttp.send(request.build())
-            ApiResponse(response.body, response.code)
+            ApiResponse(response.body, response.code, endpoint)
         } catch (e: Exception) {
             if (e is InterruptedException) Thread.currentThread().interrupt()
-            ApiResponse("", 0, URI(url).host, e)
+            ApiResponse("", 0, endpoint, URI(url).host, e)
         }
     }
 
@@ -108,19 +109,20 @@ object API {
 
     private fun logRequestFailure(action: String, response: ApiResponse, authSensitive: Boolean = false) {
         val reason = when (response.code) {
-            0 -> "could not connect to ${response.host} (${response.transportFailure?.let { it::class.simpleName }})"
+            0 -> "could not connect to ${response.host} (${response.transportFailure?.logText()})"
             401, 403 -> if (authSensitive) "authentication was rejected" else "request was not authorized"
             404 -> "endpoint or resource was not found"
             429 -> "API rate limit was reached"
             in 500..599 -> "Plugin Portal API may be down"
             else -> "server returned HTTP ${response.code}"
         }
+        val status = if (response.code == 0) "" else ", HTTP ${response.code}"
 
-        PluginPortalBase.plugin.logger.warning("$action skipped: $reason.")
+        PluginPortalBase.plugin.logger.warning("$action skipped: $reason [${response.endpoint}$status].")
     }
 
     private fun logParseFailure(action: String, error: Throwable) {
-        PluginPortalBase.plugin.logger.warning("$action failed: API returned an unexpected response (${error.message ?: error::class.simpleName}).")
+        PluginPortalBase.plugin.logger.warning("$action failed: API returned an unexpected response (${error.logText()}).")
     }
 
     /** `GET /v4/search`, drawn as 3.x plugins for the chat views. [platform] keeps projects listed there. */
@@ -129,7 +131,7 @@ object API {
         val page = when (val answer = V4Api.search(query.take(100), limit = limit ?: 50, marketplace = platform)) {
             is V4Answer.Ok -> answer.value
             else -> {
-                PluginPortalBase.plugin.logger.warning("Plugin search skipped: ${answer.failureMessage()}")
+                PluginPortalBase.plugin.logger.warning("Plugin search skipped: ${answer.logText()}")
                 return null
             }
         }
@@ -216,7 +218,7 @@ object API {
         when (val answer = V4Api.project("${platformId.platform.v4Name}:${platformId.platformId}")) {
             is V4Answer.Ok -> answer.value.toPlugin()
             is V4Answer.Problem -> null
-            is V4Answer.Failed -> null.also { PluginPortalBase.plugin.logger.warning("Plugin lookup skipped: ${answer.failureMessage()}") }
+            is V4Answer.Failed -> null.also { PluginPortalBase.plugin.logger.warning("Plugin lookup skipped for ${platformId.platform} ${platformId.platformId}: ${answer.logText()}") }
         }
 
     /** Plugin Portal's own version list, for its self-update until it moves to `/v4/self`. */
@@ -253,7 +255,7 @@ object API {
                 is V4Answer.Ok -> answer.value.toPlugin()
                 is V4Answer.Problem -> null
                 is V4Answer.Failed -> {
-                    PluginPortalBase.plugin.logger.warning("Platform plugin lookup skipped: ${answer.failureMessage()}")
+                    PluginPortalBase.plugin.logger.warning("Platform plugin lookup skipped at ${id.platform} ${id.platformId}: ${answer.logText()}")
                     return null
                 }
             }
@@ -299,7 +301,10 @@ object API {
 
         return try {
             val response = PortalHttp.send(PortalHttp.request(url).postJson(body).build())
-            if (!response.isSuccessful) return null
+            if (!response.isSuccessful) {
+                PluginPortalBase.plugin.logger.warning("Device code creation failed: the API returned HTTP ${response.code}.")
+                return null
+            }
             GSON.fromJson(response.body, DeviceCodeResponse::class.java)
         } catch (e: Exception) {
             logParseFailure("Device code creation", e)

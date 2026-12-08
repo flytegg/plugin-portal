@@ -7,6 +7,7 @@ import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.logging.PortalLogger
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.util.async
@@ -112,6 +113,7 @@ class UpdateAllSubCommand {
                         failCount++
                         updatedRows += row(localPlugin.name).append(text(" failed: ", NamedTextColor.RED)).append(textSecondary(e.message ?: "unknown error"))
                         PortalLogger.log(audience, PortalLogger.Action.FAILED_UPDATE, "${localPlugin.name} from ${localPlugin.platform}")
+                        PortalLogger.warn("Update of ${localPlugin.name} ${pick.version} failed: ${e.logText()}")
                     }
                 }
                 if (successCount > 0) LocalPluginCache.save()
@@ -128,7 +130,7 @@ class UpdateAllSubCommand {
             } catch (e: Exception) {
                 val reason = e.message ?: e::class.simpleName
                 audience.sendFailure("Failed to process updates: $reason")
-                PortalLogger.warn("Failed to process bulk update: $reason")
+                PortalLogger.warn("updateAll stopped: ${e.logText()}")
             }
         }
     }

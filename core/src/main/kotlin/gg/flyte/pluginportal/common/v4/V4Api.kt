@@ -3,6 +3,7 @@ package gg.flyte.pluginportal.common.v4
 import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.GSON_COMPACT
 import gg.flyte.pluginportal.common.util.HttpInfo
@@ -146,10 +147,13 @@ data class V4IdentifyAnswer(val files: List<V4Identified>)
 /** One answer from the API, or why there is none. */
 sealed interface V4Answer<out T> {
     data class Ok<T>(val value: T) : V4Answer<T>
-    /** The API answered with a problem, such as 404 `project_not_found`; [detail] is its own sentence. */
-    data class Problem(val status: Int, val code: String?, val detail: String) : V4Answer<Nothing>
-    /** No usable answer: the API is unreachable or returned something unexpected. */
-    data class Failed(val reason: String) : V4Answer<Nothing>
+    /**
+     * The API answered with a problem, such as 404 `project_not_found`; [detail] is its own sentence.
+     * [requestId] matches the API's log line for this request.
+     */
+    data class Problem(val status: Int, val code: String?, val detail: String, val requestId: String? = null) : V4Answer<Nothing>
+    /** No usable answer: the API is unreachable or returned something unexpected. [cause] is for logs, not chat. */
+    data class Failed(val reason: String, val status: Int? = null, val requestId: String? = null, val cause: String? = null) : V4Answer<Nothing>
 
     fun orNull(): T? = (this as? Ok<T>)?.value
 }
@@ -332,27 +336,30 @@ object V4Api {
             PortalHttp.send(request.build(), maxBodyBytes = 16L * 1024 * 1024)
         } catch (e: Exception) {
             if (e is InterruptedException) Thread.currentThread().interrupt()
-            return V4Answer.Failed("could not connect to ${URI(url).host} (${e::class.simpleName})")
+            return V4Answer.Failed("could not connect to ${URI(url).host} (${e::class.simpleName})", cause = "${URI(url).path}: ${e.logText()}")
         }
-        return answerOf(response.code, response.body, type)
+        return answerOf(response.code, response.body, type, response.header("X-Request-Id"))
     }
 }
 
 /** Reads an API response: the body on 2xx, the Problem Details sentence otherwise. */
-internal fun <T> answerOf(code: Int, body: String, type: Class<T>): V4Answer<T> {
+internal fun <T> answerOf(code: Int, body: String, type: Class<T>, requestId: String? = null): V4Answer<T> {
     if (code in 200..299) {
-        return runCatching { GSON_COMPACT.fromJson(body, type) }.getOrNull()?.let { V4Answer.Ok(it) }
-            ?: V4Answer.Failed("the API returned an unexpected response")
+        val parsed = runCatching { GSON_COMPACT.fromJson(body, type) }
+        return parsed.getOrNull()?.let { V4Answer.Ok(it) }
+            ?: V4Answer.Failed("the API returned an unexpected response", code, requestId,
+                parsed.exceptionOrNull()?.logText() ?: "empty body")
     }
     val problem = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()
     val detail = problem?.get("detail")?.takeIf { it.isJsonPrimitive }?.asString
     val problemCode = problem?.get("code")?.takeIf { it.isJsonPrimitive }?.asString
-    if (detail != null && code in 400..499) return V4Answer.Problem(code, problemCode, detail)
+    val id = problem?.get("requestId")?.takeIf { it.isJsonPrimitive }?.asString ?: requestId
+    if (detail != null && code in 400..499) return V4Answer.Problem(code, problemCode, detail, id)
     return V4Answer.Failed(when (code) {
         429 -> "the API rate limit was reached"
         in 500..599 -> "the Plugin Portal API may be down (HTTP $code)"
         else -> "the API returned HTTP $code"
-    })
+    }, code, id, problemCode?.let { "$it${detail?.let { d -> ": $d" } ?: ""}" })
 }
 
 /** The message for an answer without a value, for chat and logs. */
@@ -360,4 +367,15 @@ fun V4Answer<*>.failureMessage(): String = when (this) {
     is V4Answer.Ok -> ""
     is V4Answer.Problem -> detail
     is V4Answer.Failed -> "Plugin Portal could not reach the catalog: $reason."
+}
+
+/** [failureMessage] plus what support needs to find the request: status, problem code, request ID and cause. */
+fun V4Answer<*>.logText(): String {
+    val details = when (this) {
+        is V4Answer.Ok -> return ""
+        is V4Answer.Problem -> listOfNotNull("HTTP $status", code, requestId?.let { "request $it" })
+        is V4Answer.Failed -> listOfNotNull(status?.let { "HTTP $it" }.takeUnless { "HTTP $status" in reason },
+            requestId?.let { "request $it" }, cause)
+    }
+    return failureMessage() + if (details.isEmpty()) "" else " [${details.joinToString(", ")}]"
 }

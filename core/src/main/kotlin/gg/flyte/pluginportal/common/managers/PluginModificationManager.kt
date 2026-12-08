@@ -34,6 +34,7 @@ object PluginModificationManager {
         }
 
         val files = try { localPlugin.managedFiles() } catch (failure: IllegalArgumentException) {
+            PortalLogger.warn("Uninstall of $targetMessage failed: ${failure.message}")
             return ActionResponseString(false, failure.message ?: "Could not identify plugin JARs safely")
         }
 
@@ -42,6 +43,7 @@ object PluginModificationManager {
         if (files.isEmpty()) {
             LocalPluginCache.remove(localPlugin)
             LocalPluginCache.save()
+            PortalLogger.warn("Uninstall of $targetMessage found no JAR to delete; removed it from plugins.json.")
             return ActionResponseString(false, "Could not find plugin jar to delete")
         }
 
