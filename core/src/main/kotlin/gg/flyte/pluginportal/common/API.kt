@@ -14,6 +14,7 @@ import gg.flyte.pluginportal.common.util.PortalHttp
 import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 import gg.flyte.pluginportal.common.v4.V4Answer
 import gg.flyte.pluginportal.common.v4.V4Api
+import gg.flyte.pluginportal.common.v4.V4Server
 import gg.flyte.pluginportal.common.v4.logText
 import gg.flyte.pluginportal.common.v4.toPlugin
 import gg.flyte.pluginportal.common.v4.v4Name
@@ -125,10 +126,13 @@ object API {
         PluginPortalBase.plugin.logger.warning("$action failed: API returned an unexpected response (${error.logText()}).")
     }
 
-    /** `GET /v4/search`, drawn as 3.x plugins for the chat views. [platform] keeps projects listed there. */
-    fun getPlugins(prefix: String? = null, limit: Int? = 50, platform: MarketplacePlatform? = null): Array<Plugin>? {
+    /**
+     * `GET /v4/search`, drawn as 3.x plugins for the chat views. [platform] keeps projects listed there; [server]
+     * keeps projects with a build for that server type, and null keeps every type.
+     */
+    fun getPlugins(prefix: String? = null, limit: Int? = 50, platform: MarketplacePlatform? = null, server: V4Server? = V4Server.current()): Array<Plugin>? {
         val query = prefix?.takeIf { it.isNotBlank() } ?: return emptyArray()
-        val page = when (val answer = V4Api.search(query.take(100), limit = limit ?: 50, marketplace = platform)) {
+        val page = when (val answer = V4Api.search(query.take(100), server, limit = limit ?: 50, marketplace = platform)) {
             is V4Answer.Ok -> answer.value
             else -> {
                 PluginPortalBase.plugin.logger.warning("Plugin search skipped: ${answer.logText()}")

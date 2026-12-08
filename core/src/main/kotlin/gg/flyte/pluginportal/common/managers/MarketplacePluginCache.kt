@@ -15,6 +15,7 @@ import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.common.v4.V4Answer
 import gg.flyte.pluginportal.common.v4.V4Api
 import gg.flyte.pluginportal.common.v4.V4PluginUpdate
+import gg.flyte.pluginportal.common.v4.V4Server
 import gg.flyte.pluginportal.common.v4.logText
 import gg.flyte.pluginportal.common.v4.toPlugin
 import java.util.concurrent.TimeUnit
@@ -102,7 +103,9 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         else "$subject Run $command list --outdated to see ${if (count == 1) "it" else "them"}, then $command update <name>." to "$command list --outdated"
     }
 
-    fun getFilteredPlugins(prefix: String, platform: MarketplacePlatform? = null): List<Plugin> = API.getPlugins(prefix, platform = platform)?.toList() ?: listOf()
+    /** [server] keeps plugins with a build for that server type; null keeps every type. */
+    fun getFilteredPlugins(prefix: String, platform: MarketplacePlatform? = null, server: V4Server? = V4Server.current()): List<Plugin> =
+        API.getPlugins(prefix, platform = platform, server = server)?.toList() ?: listOf()
     fun getCachedPluginById(platform: MarketplacePlatform, platformId: String): Plugin? = pluginCache[PlatformId(platformId, platform)]
     fun getOrFetchPluginById(platform: MarketplacePlatform, platformId: String): Plugin? {
         val hit = getCachedPluginById(platform, platformId)
@@ -126,7 +129,8 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
 
     private fun findPluginByPlatformQuery(platform: MarketplacePlatform, query: String): Plugin? {
         val normalizedQuery = query.normalizedLookup()
-        return getFilteredPlugins(query, platform)
+        // An exact match: the install's resolve, not the search, says whether it fits the server.
+        return getFilteredPlugins(query, platform, server = null)
             .firstOrNull { plugin ->
                 plugin.name.normalizedLookup() == normalizedQuery ||
                     plugin.platform(platform)?.platformId?.normalizedLookup() == normalizedQuery
@@ -140,6 +144,10 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         }
     }
 
+    /**
+     * Finds the plugin [name] means. A name search keeps plugins with a build for [server]; pass null when the
+     * plugin is for other servers, whose own resolve decides what fits them.
+     */
     fun handlePluginSearchFeedback(
         audience: Audience,
         name: String,
@@ -147,17 +155,19 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         nameIsId: Boolean,
         ifSingle: (Plugin) -> Unit,
         ifMore: (List<Plugin>) -> Unit,
-        exact: Boolean = false
+        exact: Boolean = false,
+        server: V4Server? = V4Server.current(),
     ) = async {
+        val projectId = isProjectId(name)
         when {
-            nameIsId -> {
-                // Without a marketplace the ID is a v4 ref: prj_…, marketplace:id or an old ID.
-                val plugin = if (platform == null) V4Api.project(name).orNull()?.toPlugin() else getOrFetchPluginById(platform, name)
+            nameIsId || projectId -> {
+                // A prj_ ID, or without a marketplace any v4 ref: marketplace:id or an old ID.
+                val plugin = if (platform == null || projectId) V4Api.project(name).orNull()?.toPlugin() else getOrFetchPluginById(platform, name)
                 plugin?.let { ifSingle(it) } ?: audience.sendFailure("No plugin found")
             }
 
             else -> {
-                when (val resolution = resolvePluginSearch(name, getFilteredPlugins(name, platform), exact)) {
+                when (val resolution = resolvePluginSearch(name, getFilteredPlugins(name, platform, server), exact)) {
                     SearchResolution.NotFound -> audience.sendFailure("No plugin matches \"$name\". Try a shorter name or another marketplace.")
                     is SearchResolution.Exact -> ifSingle(resolution.plugin)
                     is SearchResolution.AmbiguousExact -> ifMore(resolution.plugins)
@@ -189,6 +199,10 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
     fun List<Plugin>.sortedByRelevance(query: String): List<Plugin> = sortedByDescending {
         it.totalDownloads * if (query.equals(it.name, true)) 50 else 1 // Arbitrary bias to exact matches
     }
+
+    /** A Plugin Portal project ID, `prj_` and 12 letters or digits; it names one plugin, so it needs no --byId. */
+    internal fun isProjectId(name: String) = PROJECT_ID.matches(name)
+    private val PROJECT_ID = Regex("^prj_[0-9A-Za-z]{12}$")
 
     private fun String.normalizedLookup(): String =
         lowercase().filter { it.isLetterOrDigit() }

@@ -70,6 +70,7 @@ List options:
 
 Use `modrinth`, `hangar`, `spigotmc`, or `polymart` (Voxel Shop) for `--from`. Case does not matter. The short form is `-F`.
 For `/pp view` and `/pp install`, `--byId` requires `--from`.
+They also take a Plugin Portal project ID, such as `prj_2VRe5PGysND9`, without `--byId` or `--from`.
 Tab completion offers only the marketplaces that list the plugin you named.
 On Modrinth, use the project ID, such as `P1OZGk5p`, instead of the URL slug.
 For `search`, `view`, and `install`, `--exact` or `-e` matches the full plugin name without case sensitivity.
@@ -403,6 +404,7 @@ On Velocity, use `/ppv`. The server's `/pp` command remains available.
 Remote `list` supports `--page`, `--full`, `--untracked`, `--all`, and `--detailed`.
 Remote commands do not support `--outdated`, `--external`, `install --ignoreServerType`, `update --refresh`, or `update --ignoreOutdated`.
 Remote installs and updates support `--ignoreMinecraftVersion`, with or without `--version`. Remote updates support `--ignoreServerType`.
+A remote install finds the plugin for every server type, not only the proxy's. Each target installs its own build or gives the reason it cannot.
 Remote results give the same reasons. To install a build for another server type, run the install in that server's console. To update to one, add `--ignoreServerType`.
 After an install, update, uninstall, or refresh, each server's result appears in chat once every server has answered. After about a minute without an answer, one line says which servers are still pending, with a [Results] button for `/pp history <id>`.
 For other Minecraft versions, the result says to retry with `--ignoreMinecraftVersion`, or to select **Install anyway** in the dashboard.

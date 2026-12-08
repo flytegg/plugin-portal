@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.runtime.ProxyBackend
+import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.plugin.TestServer.clicks
 import gg.flyte.pluginportal.plugin.TestServer.console
 import gg.flyte.pluginportal.plugin.TestServer.server
@@ -118,6 +119,22 @@ class NetworkCommandsTest {
         console("pp update LuckPerms --server lobby")
         console("pp update LuckPerms --servers lobby")
         assertEquals(listOf(setOf(lobby), setOf(lobby)), submitted.map(::targets))
+    }
+
+    @Test
+    fun `a remote install finds a plugin by name that the server running the command cannot load`() {
+        // Each target resolves its own build; the API search drops projects without a build for the server it is given.
+        TestServer.catalog("Velocitab", TestServer.version("Velocitab", "1.7.3", types = listOf(ServerType.VELOCITY)))
+        val reply = text(console("pp install Velocitab --servers lobby"))
+        assertEquals(null, TestServer.api.lastSearch?.get("server"), "the name lookup asked for this server's type")
+        assertEquals("velocitab", submitted.single().getAsJsonObject("action").get("id").asString, reply)
+    }
+
+    @Test
+    fun `a remote install takes a Plugin Portal project ID without --byId`() {
+        TestServer.catalog("Chunky", TestServer.version("Chunky", "1.4.40"), id = "2VRe5PGysND9")
+        val reply = text(console("pp install prj_2VRe5PGysND9 --servers lobby"))
+        assertEquals("2VRe5PGysND9", submitted.single().getAsJsonObject("action").get("id").asString, reply)
     }
 
     @Test

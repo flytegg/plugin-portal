@@ -201,7 +201,9 @@ object ServerTargets {
                     if (ignoreMinecraftVersion) addProperty("ignoreMinecraftVersion", true)
                 }, changesOff)
             } },
-            ifMore = { actor.audience.sendFailure("More than one plugin matches '$name'. Use its exact name or marketplace project ID with --byId.") }, exact = exact)
+            ifMore = { actor.audience.sendFailure("More than one plugin matches '$name'. Use its exact name or marketplace project ID with --byId.") }, exact = exact,
+            // The targets, not this proxy, decide which builds fit; each one's resolve refuses what it cannot load.
+            server = null)
     }
 
     fun change(actor: PortalCommandActor, selection: String, kind: String, name: String, byId: Boolean, version: String? = null, channel: String? = null,

@@ -50,6 +50,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
 
     /** The last `POST /v4/updates` body, so tests can read what the plugin sent. */
     @Volatile var lastUpdates: JsonObject? = null
+    /** The last `GET /v4/search` query. The fake ignores `server`; the API keeps only projects with a build for it. */
+    @Volatile var lastSearch: Map<String, String>? = null
     /** Serves JARs that differ from the hashes /v4 answers with, as a compromised mirror would. */
     @Volatile var tamperDownloads = false
     /** Every request path, in arrival order, so tests can prove a call did or did not happen. */
@@ -71,6 +73,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
         val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
         when {
             path == "/v4/search" -> {
+                lastSearch = query
                 val q = query["q"].orEmpty()
                 val matches = plugins().filter { it.name.contains(q, ignoreCase = true) }
                     .filter { plugin -> query["marketplace"] == null || plugin.platforms.asList().any { it.platform.v4 == query["marketplace"] } }
