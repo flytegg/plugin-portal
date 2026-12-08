@@ -135,7 +135,7 @@ class ManagedPluginsTest {
         premium()
         api.requests.clear()
 
-        console("pp updateAll")
+        val reply = text(console("pp updateAll"))
 
         assertEquals(listOf("/files/Wanted/1.1.jar"), downloads())
         assertEquals("1.1", records("Wanted").single().version)
@@ -143,6 +143,22 @@ class ManagedPluginsTest {
         assertEquals("1.0", records("Configured").single().version)
         assertEquals(PortalApplication.runtime.description.version, records("PluginPortal").single().version)
         assertEquals(emptyMap<File, String>(), jars("PluginPortal"))
+        // Plugin Portal is neither checked nor counted, and with no upgrade waiting it is not mentioned.
+        assertTrue("Checking 3 plugins" in reply && "1 updated, 0 failed, 2 skipped" in reply, reply)
+        assertFalse("PluginPortal" in reply || "Plugin Portal" in reply || "upgrade" in reply, reply)
+
+        // With an upgrade waiting, one line names it and /pp upgrade.
+        gg.flyte.pluginportal.common.PluginPortalBase.updateIsAvailable = true
+        gg.flyte.pluginportal.common.PluginPortalBase.latestVersion = "999.0"
+        try {
+            val waiting = text(console("pp updateAll"))
+            assertEquals(1, Regex("Plugin Portal ").findAll(waiting).count(), waiting)
+            assertEquals(1, Regex("/pp upgrade").findAll(waiting).count(), waiting)
+            assertTrue("999.0" in waiting, waiting)
+        } finally {
+            gg.flyte.pluginportal.common.PluginPortalBase.updateIsAvailable = false
+            gg.flyte.pluginportal.common.PluginPortalBase.latestVersion = null
+        }
     }
 
     @Test

@@ -167,6 +167,7 @@ It does not bypass compatibility.
 It installs only updates that the API marks as within the same major version.
 It lists other updates with the command to install each one, for example a new major version.
 It reports excluded plugins, unavailable compatible versions, lookup failures, and download failures.
+It does not check or count Plugin Portal itself. When a Plugin Portal upgrade is available, it shows one line with `/pp upgrade`.
 One failed check does not stop checks for the other plugins.
 It does not update external plugins. Use `/pp external updateAll` for those plugins.
 

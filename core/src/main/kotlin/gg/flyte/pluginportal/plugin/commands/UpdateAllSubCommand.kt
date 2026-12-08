@@ -3,6 +3,8 @@ package gg.flyte.pluginportal.plugin.commands
 import gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth
 
 import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.util.isPluginPortal
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.EnabledCommand
 import gg.flyte.pluginportal.common.commands.lamp.Features
@@ -47,7 +49,9 @@ class UpdateAllSubCommand {
     ) {
         async {
             try {
-                val numLocalPlugins = LocalPluginCache.size
+                // Plugin Portal replaces itself only through /pp upgrade: it is not one of the plugins checked here.
+                val tracked = LocalPluginCache.filterNot { it.isPluginPortal }
+                val numLocalPlugins = tracked.size
                 if (numLocalPlugins == 0) return@async audience.sendInfo("No plugins installed to update")
 
                 audience.sendMessage(status(Status.INFO, "Checking $numLocalPlugins ${"plugin".plural(numLocalPlugins)} for updates..."))
@@ -59,12 +63,17 @@ class UpdateAllSubCommand {
                 }
 
                 val configured = Config.getUpdateAllExclusions()
-                val (eligible, excluded) = LocalPluginCache.partition { Config.updateAllExclusion(it, configured) == null }
+                val (eligible, excluded) = tracked.partition { Config.updateAllExclusion(it, configured) == null }
                 excluded.forEach { skip(it.name, Config.updateAllExclusion(it, configured) ?: "excluded") }
 
                 // One POST /v4/updates for every eligible plugin; the API says which updates stay within a major version.
                 val updates = linkedMapOf<LocalPlugin, Pair<V4ProjectRef, V4Pick>>()
                 val reported = mutableListOf<Component>()
+                if (PluginPortalBase.updateIsAvailable) {
+                    reported += row("Plugin Portal").append(text(" ")).append(text(PluginPortalBase.plugin.description.version, NamedTextColor.RED))
+                        .append(textDark(" → ")).append(text(PluginPortalBase.latestVersion ?: "a newer version", NamedTextColor.GREEN))
+                        .append(textDark(" not installed. Run /${PluginPortalBase.plugin.commandName} upgrade"))
+                }
                 if (eligible.isNotEmpty()) {
                     val answers = MarketplacePluginCache.checkUpdates(eligible)
                         ?: return@async audience.sendFailure("Could not check for updates. See the console for the reason.")
