@@ -6,6 +6,7 @@ import gg.flyte.pluginportal.common.commands.lamp.CommandEnabledConditionValidat
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.commands.lamp.LampExceptionHandler
 import gg.flyte.pluginportal.common.commands.lamp.MarketplacePlatformType
+import gg.flyte.pluginportal.common.logging.RecentFailures
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
@@ -37,6 +38,7 @@ object PluginPortalBase {
 
     fun load(plugin: PortalRuntime, info: PluginPortalInfo, commands: Array<Any>, lampConfiguration: (Lamp.Builder<PortalCommandActor>) -> Unit) {
         this.plugin = plugin
+        RecentFailures.install(plugin.logger)
         this.info = PluginPortalInfo(
             pluginJarFile = info.pluginJarFile,
             hasPremiumEntitlement = info.hasPremiumEntitlement,

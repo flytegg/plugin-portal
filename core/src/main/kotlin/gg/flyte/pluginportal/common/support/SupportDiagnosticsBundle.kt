@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.common.support
 
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.logging.RecentFailures
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.util.GSON
 import gg.flyte.pluginportal.common.util.HashType
@@ -40,6 +41,7 @@ object SupportDiagnosticsBundle {
         sections.addJson("plugin-portal-cache", LocalPluginCache.toList(), redactions)
         sections.addFile("plugin-portal-plugins-json", File(plugin.dataFolder, "plugins.json"), redactions)
         sections.addFile("plugin-portal-config", File(plugin.dataFolder, "config.yml"), redactions)
+        sections.addText("plugin-portal-recent-failures", RecentFailures.lines().joinToString("\n").ifEmpty { "none" }, redactions)
         sections.addFile("plugin-portal-history", File(plugin.dataFolder, "history.log"), redactions)
         sections.addText("plugin-portal-history-archives", archivedHistory(), redactions)
         sections.addFile("minecraft-latest-log", Paths.get("./logs/latest.log").toFile(), redactions)

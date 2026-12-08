@@ -2,7 +2,6 @@ package gg.flyte.pluginportal.common.runtime
 
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import java.io.File
-import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.logging.Logger
 
 data class PluginDescription(val name: String, val version: String, val authors: List<String> = emptyList())
@@ -37,9 +36,7 @@ abstract class PortalRuntime : AutoCloseable {
 
     val inventory by lazy { PluginInventory(this) }
 
-    val executor = ScheduledThreadPoolExecutor(4) { work ->
-        Thread(work, "PluginPortal-worker").apply { isDaemon = true }
-    }.apply {
+    val executor = LoggedScheduledExecutor(4, "PluginPortal-worker") { logger }.apply {
         removeOnCancelPolicy = true
         // Delayed chat follow-ups, such as remote results, must not hold up a shutdown.
         executeExistingDelayedTasksAfterShutdownPolicy = false

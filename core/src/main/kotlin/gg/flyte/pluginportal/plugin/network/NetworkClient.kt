@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.runtime.ListenAddress
+import gg.flyte.pluginportal.common.runtime.LoggedScheduledExecutor
 import gg.flyte.pluginportal.common.runtime.PluginInventory
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.common.runtime.ProxyBackend
@@ -15,7 +16,6 @@ import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 import java.net.URI
 import java.time.Duration
 import java.util.UUID
-import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
 /** The API owns authorization. This client only receives operations for its own node. */
 class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
     private val transport = PortalHttp.newClient(Duration.ofSeconds(10), followRedirects = false)
-    private val scheduler = ScheduledThreadPoolExecutor(1) { Thread(it, "PluginPortal-network-link").apply { isDaemon = true } }
+    private val scheduler = LoggedScheduledExecutor(1, "PluginPortal-network-link") { runtime.logger }
         .apply { removeOnCancelPolicy = true }
     private val operations = java.util.concurrent.ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
         java.util.concurrent.ArrayBlockingQueue(32),

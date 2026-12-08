@@ -16,12 +16,16 @@ object Paste {
             |Server: ${plugin.server.name} - ${plugin.server.version}
             |Plugins Installed (PP/Server): ${LocalPluginCache.size}/${plugin.server.plugins.size}
             |Plugin Portal Version: ${plugin.description.version}
+            |Recent Plugin Portal warnings and errors:
+            |${recentFailures()}
             |----------------------------------------------------------------
             
             
             
-            """.trimIndent()
+            """.trimMargin()
     }
+
+    private fun recentFailures(): String = RecentFailures.lines().ifEmpty { listOf("none") }.joinToString("\n") { "  $it" }
 
     fun dump(): String {
         var log = header()
