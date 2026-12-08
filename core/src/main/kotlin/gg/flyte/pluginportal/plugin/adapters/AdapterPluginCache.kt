@@ -86,7 +86,8 @@ object AdapterPluginCache : PluginCache<AdapterPlugin>() {
     fun AdapterPlugin.popCurrentVersionFile() = updatedPluginMap.remove(this)
 
     private val pluginsFolder = gg.flyte.pluginportal.common.Constants.INSTALL_DIRECTORY
-    private val updateFolder = File(pluginsFolder, "update").apply { if (!exists()) mkdirs() }
+    // Where this platform stages updates: Bukkit's update folder, or Velocity's and Sponge's pending-updates.
+    private val updateFolder get() = gg.flyte.pluginportal.common.Constants.UPDATE_DIRECTORY
 
     private fun AdapterPlugin.hasValidPlatform() = runCatching { platform.name }.isSuccess
 
