@@ -23,6 +23,7 @@ import gg.flyte.pluginportal.common.util.missingDependencies
 import gg.flyte.pluginportal.common.v4.ChangeOptions
 import gg.flyte.pluginportal.common.v4.ChangeResult
 import gg.flyte.pluginportal.common.v4.PluginChanges
+import gg.flyte.pluginportal.common.v4.V4Server
 import gg.flyte.pluginportal.common.v4.V4Target
 import gg.flyte.pluginportal.common.v4.changeNotes
 import gg.flyte.pluginportal.common.v4.offeredChoice
@@ -79,6 +80,8 @@ class InstallSubCommand {
             platform,
             byId,
             exact = exact,
+            // The server the install resolves for: with --ignoreServerType, one that takes every Bukkit-family build.
+            server = V4Server.current(ignoreServerType = ignoreServerType),
             ifSingle = { plugin ->
                 async {
                     if (LocalPluginCache.hasPlugin(plugin)) {

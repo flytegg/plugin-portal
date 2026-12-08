@@ -167,7 +167,12 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
             }
 
             else -> {
-                when (val resolution = resolvePluginSearch(name, getFilteredPlugins(name, platform, server), exact)) {
+                val found = resolvePluginSearch(name, getFilteredPlugins(name, platform, server), exact)
+                // Nothing for this server: a plugin with exactly that name for another server type still answers,
+                // so the install refuses it with the reason instead of claiming no plugin has that name.
+                val resolution = if (found != SearchResolution.NotFound || server == null) found
+                    else resolvePluginSearch(name, getFilteredPlugins(name, platform, server = null), exactOnly = true)
+                when (resolution) {
                     SearchResolution.NotFound -> audience.sendFailure("No plugin matches \"$name\". Try a shorter name or another marketplace.")
                     is SearchResolution.Exact -> ifSingle(resolution.plugin)
                     is SearchResolution.AmbiguousExact -> ifMore(resolution.plugins)

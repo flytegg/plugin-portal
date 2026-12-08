@@ -123,11 +123,10 @@ class NetworkCommandsTest {
 
     @Test
     fun `a remote install finds a plugin by name that the server running the command cannot load`() {
-        // Each target resolves its own build; the API search drops projects without a build for the server it is given.
+        // A search for this server's type leaves Velocitab out; each target resolves its own build.
         TestServer.catalog("Velocitab", TestServer.version("Velocitab", "1.7.3", types = listOf(ServerType.VELOCITY)))
         val reply = text(console("pp install Velocitab --servers lobby"))
-        assertEquals(null, TestServer.api.lastSearch?.get("server"), "the name lookup asked for this server's type")
-        assertEquals("velocitab", submitted.single().getAsJsonObject("action").get("id").asString, reply)
+        assertEquals(listOf("velocitab"), submitted.map { it.getAsJsonObject("action").get("id").asString }, reply)
     }
 
     @Test

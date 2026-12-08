@@ -74,6 +74,7 @@ They also take a Plugin Portal project ID, such as `prj_2VRe5PGysND9`, without `
 Tab completion offers only the marketplaces that list the plugin you named.
 On Modrinth, use the project ID, such as `P1OZGk5p`, instead of the URL slug.
 For `search`, `view`, and `install`, `--exact` or `-e` matches the full plugin name without case sensitivity.
+They look for plugins that fit this server. If none has the name, `view` and `install` still find a plugin with exactly that name, and `install` says why it does not fit.
 
 ## Install and update
 

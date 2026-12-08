@@ -50,8 +50,6 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
 
     /** The last `POST /v4/updates` body, so tests can read what the plugin sent. */
     @Volatile var lastUpdates: JsonObject? = null
-    /** The last `GET /v4/search` query. The fake ignores `server`; the API keeps only projects with a build for it. */
-    @Volatile var lastSearch: Map<String, String>? = null
     /** Serves JARs that differ from the hashes /v4 answers with, as a compromised mirror would. */
     @Volatile var tamperDownloads = false
     /** Every request path, in arrival order, so tests can prove a call did or did not happen. */
@@ -73,9 +71,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
         val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
         when {
             path == "/v4/search" -> {
-                lastSearch = query
                 val q = query["q"].orEmpty()
-                val matches = plugins().filter { it.name.contains(q, ignoreCase = true) }
+                val matches = plugins().filter { it.name.contains(q, ignoreCase = true) && runsOn(it, query["server"]) }
                     .filter { plugin -> query["marketplace"] == null || plugin.platforms.asList().any { it.platform.v4 == query["marketplace"] } }
                     .take(query["limit"]?.toIntOrNull() ?: 20)
                 exchange.json(list(path, matches.map(::fullProject)))
@@ -191,8 +188,19 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     private fun ref(plugin: Plugin) = mapOf("id" to "prj_${plugin.id}", "name" to plugin.name)
     private fun project(plugin: Plugin): Map<String, Any?> = ref(plugin) + mapOf(
         "summary" to plugin.sanitisedDescription, "author" to plugin.platforms.best?.author, "icon" to plugin.iconURL,
-        "downloads" to plugin.totalDownloads, "servers" to listOf("bukkit"),
+        "downloads" to plugin.totalDownloads, "servers" to serverTypes(plugin).ifEmpty { listOf("bukkit") },
     )
+
+    /** The server types the fixture's builds declare, as the catalog's `projects.servers`. */
+    private fun serverTypes(plugin: Plugin) =
+        plugin.platforms.asList().flatMap { it.versions }.flatMap { v -> v.serverTypes.map { it.name.lowercase() } }.distinct().sorted()
+
+    /**
+     * Like the catalog search: with [server], only plugins with a build that server accepts. A fixture whose
+     * builds declare no server type stands for a plugin with builds for every server.
+     */
+    private fun runsOn(plugin: Plugin, server: String?) =
+        server == null || serverTypes(plugin).let { types -> types.isEmpty() || types.any { it in accepted(server) } }
 
     /** `prj_<id>`, `marketplace:id`, or a bare name. */
     private fun find(ref: String): Plugin? = plugins().firstOrNull { plugin ->
@@ -221,9 +229,13 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
 
     private class Picked(val pick: Map<String, Any?>?, val reason: String, val skipped: List<Map<String, Any?>>, val update: Map<String, Any?>?)
 
+    /** The server types whose builds [server] can load: the API's SERVER_ACCEPTS (apps/api/src/v4/pick.ts). */
+    private fun accepted(server: String) = accepts[server.lowercase()] ?: listOf(server.lowercase())
     private val accepts = mapOf(
         "paper" to listOf("paper", "spigot", "bukkit"), "purpur" to listOf("purpur", "paper", "spigot", "bukkit"),
+        "pufferfish" to listOf("pufferfish", "paper", "spigot", "bukkit"),
         "spigot" to listOf("spigot", "bukkit"), "bukkit" to listOf("bukkit"), "folia" to listOf("folia"), "velocity" to listOf("velocity"),
+        "bungeecord" to listOf("bungeecord", "waterfall"), "waterfall" to listOf("waterfall", "bungeecord"),
     )
 
     /** A small stand-in for the API's picker: newest first, with the API's skip reasons and override flags. */
@@ -246,7 +258,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
             val types = v.serverTypes.map { it.name.lowercase() }
             when {
                 version != null && v.versionNumber != version -> false
-                types.isNotEmpty() && types.none { it in accepts[server].orEmpty() } -> false.also { skip(v, "built for ${types.joinToString("/")}, not $server") }
+                types.isNotEmpty() && types.none { it in accepted(server) } -> false.also { skip(v, "built for ${types.joinToString("/")}, not $server") }
                 !v.releaseChannel.equals("release", true) && channel != "beta" && version == null -> false.also { skip(v, v.releaseChannel ?: "prerelease", "--channel beta") }
                 mc != null && !v.mcVersions.isNullOrEmpty() && mc !in v.mcVersions!! && version == null -> false.also { skip(v, "not listed for Minecraft $mc", "--force") }
                 else -> true
