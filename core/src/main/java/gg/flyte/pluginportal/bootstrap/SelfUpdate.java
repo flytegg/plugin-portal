@@ -44,10 +44,13 @@ import java.util.regex.Pattern;
  */
 public final class SelfUpdate {
     /**
-     * Release keys trusted by every build: key ID to base64 SPKI Ed25519 public key. Empty means
-     * self-update is off. Add Dawson's and Stephen's public keys ({@code bun run release:keygen}) here.
+     * Release keys trusted by every build: key ID to base64 SPKI Ed25519 public key. One valid signature
+     * from any of them is enough. Each person keeps their own private key ({@code bun run release:keygen});
+     * to retire one, ship a release signed by another key that no longer lists it.
      */
-    public static final Map<String, String> RELEASE_KEYS = Map.of();
+    public static final Map<String, String> RELEASE_KEYS = Map.of(
+            "dawson-2026", "MCowBQYDK2VwAyEADJGl0OQG7rshRkmv/wl8xomzEG3FTKt/FbbNwwJBe9M=",
+            "stephen-2026", "MCowBQYDK2VwAyEAlt3aQKVf+RdeVnuSf8wnp4zoiH35xSS5mEZS1LdaEl0=");
     /** Trusted only with -Dpluginportal.dev=true. Its private key is a local development key. */
     public static final Map<String, String> DEV_KEYS = Map.of("dev-2026", "MCowBQYDK2VwAyEAr2ko0B8ttuORWLqKnH77EvB/G3uTj2RElkI4g5sMhEw=");
 
