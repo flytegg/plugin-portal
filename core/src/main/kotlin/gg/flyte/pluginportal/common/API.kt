@@ -152,33 +152,6 @@ object API {
         }.getOrNull()
     }
 
-    fun checkForPPUpdate(currentVersion: String): UpdateCheckResponse? {
-        val response = orpcCall("/versions/check-update", mapOf(
-            "current" to currentVersion,
-            "type" to "free",
-        ))
-
-        if (!response.isSuccessful()) {
-            logRequestFailure("Update check", response)
-            return null
-        }
-
-        return runCatching {
-            GSON.fromJson(response.body, UpdateCheckResponse::class.java)
-        }.onFailure { logParseFailure("Update check", it) }
-            .getOrNull()
-    }
-
-    fun downloadPluginPortalUpdate(newVersion: String, channel: String = "stable"): Boolean {
-        val url = URL("${HttpInfo.getApiBaseUrl()}/versions/$newVersion/$channel/download?type=free")
-
-        // Spigot's update folder only replaces a JAR with the same file name.
-        val to = File(Constants.UPDATE_DIRECTORY, PluginPortalBase.info.pluginJarFile.name)
-        val creds = authKey?.let { AuthCreds(mclKey = it, serverIp = "") }
-        val result = download(url, to, null, creds)
-        return result != null
-    }
-
     fun recordPluginPortalStartup(
         serverId: String,
         licenseKeyHash: String?,

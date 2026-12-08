@@ -1,14 +1,12 @@
 package gg.flyte.pluginportal.common.commands
 
-import gg.flyte.pluginportal.common.API
+import gg.flyte.pluginportal.bootstrap.SelfUpdate
 import gg.flyte.pluginportal.common.LatestVersion
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.ReleaseChannelSuggestionProvider
 import gg.flyte.pluginportal.common.managers.PluginPortalSelfUpdateManager
-import gg.flyte.pluginportal.common.managers.PluginPortalSelfUpdateManager.AvailableUpdate
 import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
-import gg.flyte.pluginportal.common.types.Version
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
@@ -35,59 +33,33 @@ class UpgradeSubCommand {
         @Optional @Switch("yes") confirm: Boolean,
         @Optional @Flag("channel") @SuggestWith(ReleaseChannelSuggestionProvider::class) channel: String? = null,
     ) {
-        val plugin = PluginPortalBase.plugin
-        val currentVersion = plugin.description.version
-        val currentChannel = currentVersion.split("-", limit = 2).getOrNull(1) ?: "release"
-        val requestedChannel = PluginPortalSelfUpdateManager.normalizeChannel(channel)
+        val currentVersion = PluginPortalBase.plugin.description.version
+        val currentChannel = PluginPortalSelfUpdateManager.installedChannel(currentVersion)
+        val requestedChannel = PluginPortalSelfUpdateManager.normalizeChannel(channel) ?: currentChannel
+        if (requestedChannel == "unknown") return audience.sendFailure("Plugin Portal has no $channel channel. Use stable or beta.")
+        val updater = PluginPortalSelfUpdateManager.updater()
+            ?: return audience.sendFailure("The updater did not start. Check the console from server startup.")
 
         audience.sendInfo("Checking for updates...")
-        
+
         thread {
             try {
-                val marketplaceUpdate = PluginPortalSelfUpdateManager.findMarketplaceUpdate(currentVersion, requestedChannel)
-
-                if (marketplaceUpdate != null) {
-                    if (confirm) {
-                        performMarketplaceUpgrade(audience, marketplaceUpdate)
+                // The same signed-manifest check the bootstrap runs at startup, without the gradual rollout.
+                val decision = updater.check(requestedChannel, true)
+                val target = decision.target
+                if (target == null) {
+                    return@thread if (decision.forced || updater.lastError() != null || decision.reason.startsWith("Self-update is off")) {
+                        audience.sendFailure(decision.reason)
                     } else {
-                        showAvailableUpdates(
-                            audience,
-                            currentVersion,
-                            currentChannel,
-                            requestedChannel,
-                            listOf(marketplaceUpdate.targetVersion.toLatestVersion())
-                        )
+                        audience.sendSuccess("Plugin Portal is already up to date on channel $requestedChannel!")
                     }
-                    return@thread
                 }
-
-                val canonicalPlugin = PluginPortalSelfUpdateManager.fetchCanonicalPlugin()
-                if (canonicalPlugin != null) {
-                    val target = PluginPortalSelfUpdateManager.findMarketplaceTarget(requestedChannel)
-                    if (target == null) {
-                        return@thread audience.sendFailure("No compatible Plugin Portal version found on channel $requestedChannel.")
-                    }
-                    return@thread audience.sendSuccess("Plugin Portal is already up to date on channel $requestedChannel!")
-                }
-
-                if (requestedChannel != PluginPortalSelfUpdateManager.DEFAULT_CHANNEL) {
-                    return@thread audience.sendFailure("Could not check channel $requestedChannel because the Plugin Portal marketplace entry is unavailable.")
-                }
-
-                val updateCheck = API.checkForPPUpdate(currentVersion)
-                    ?: return@thread audience.sendFailure("Failed to check for updates. Please check your internet connection.")
-
-                val latest = updateCheck.latest
-                if (!updateCheck.updateAvailable || latest == null) {
-                    return@thread audience.sendSuccess("Plugin Portal is already up to date!")
-                }
-                
                 if (confirm) {
-                    performLegacyUpgrade(audience, latest)
+                    performUpgrade(audience, updater, decision)
                 } else {
+                    val latest = LatestVersion(target.version, target.channel, target.url, target.notes.takeIf { it.isNotBlank() })
                     showAvailableUpdates(audience, currentVersion, currentChannel, requestedChannel, listOf(latest))
                 }
-                
             } catch (e: Exception) {
                 val reason = e.message ?: e::class.simpleName
                 audience.sendFailure("An error occurred while checking for updates: $reason")
@@ -95,7 +67,7 @@ class UpgradeSubCommand {
             }
         }
     }
-    
+
     private fun showAvailableUpdates(
         audience: Audience,
         currentVersion: String,
@@ -166,7 +138,7 @@ class UpgradeSubCommand {
         
         // Upgrade button for the latest stable or specified channel
         val recommendedVersion = versions.find { it.channel.equals("release", ignoreCase = true) || it.channel.equals("stable", ignoreCase = true) } ?: versions.first()
-        val channelSuffix = if (requestedChannel == PluginPortalSelfUpdateManager.DEFAULT_CHANNEL) "" else " --channel $requestedChannel"
+        val channelSuffix = if (requestedChannel == currentChannel) "" else " --channel $requestedChannel"
         val upgradeCommand = "/pp upgrade --yes$channelSuffix"
         
         if (audience.isConsole()) {
@@ -200,9 +172,9 @@ class UpgradeSubCommand {
         audience.sendMessage(message)
     }
     
-    private fun performMarketplaceUpgrade(audience: Audience, update: AvailableUpdate) {
-        val versionString = update.versionString
-        
+    private fun performUpgrade(audience: Audience, updater: SelfUpdate, decision: SelfUpdate.Decision) {
+        val versionString = decision.target.version
+
         audience.sendMessage(
             Component.empty()
                 .append(startLine())
@@ -213,43 +185,16 @@ class UpgradeSubCommand {
                 .append(Component.newline())
                 .append(endLine())
         )
-        
+
         try {
             val currentVersion = PluginPortalBase.plugin.description.version
             PluginPortalBase.plugin.logger.info("Downloading Plugin Portal update $currentVersion -> $versionString")
-            val downloaded = PluginPortalSelfUpdateManager.downloadMarketplaceUpdate(update, audience)
-
-            if (!downloaded) {
-                PluginPortalBase.plugin.logger.warning("Marketplace Plugin Portal update failed; trying legacy update endpoint.")
-                return performLegacyUpgrade(audience, update.targetVersion.toLatestVersion())
-            }
-
-            PluginPortalBase.plugin.logger.info("Successfully downloaded Plugin Portal v$versionString")
+            updater.stage(decision)
             DiscordWebhookNotifier.pluginPortalUpdated(currentVersion, versionString, automatic = false)
             sendUpgradeSuccess(audience, versionString)
         } catch (e: Exception) {
             val reason = e.message ?: e::class.simpleName
             audience.sendFailure("Failed to download update: $reason")
-            PluginPortalBase.plugin.logger.warning("Failed to download Plugin Portal update: $reason")
-        }
-    }
-
-    private fun performLegacyUpgrade(audience: Audience, targetVersion: LatestVersion) {
-        val versionString = targetVersion.version
-
-        try {
-            PluginPortalBase.plugin.logger.info("Downloading Plugin Portal update ${PluginPortalBase.plugin.description.version} -> $versionString")
-            val result = API.downloadPluginPortalUpdate(versionString, targetVersion.channel.toLegacyUpdateChannel())
-
-            if (!result) return audience.sendFailure("Failed to download update. See console for more details.")
-
-            PluginPortalBase.plugin.logger.info("Successfully downloaded Plugin Portal v$versionString")
-            DiscordWebhookNotifier.pluginPortalUpdated(PluginPortalBase.plugin.description.version, versionString, automatic = false)
-            sendUpgradeSuccess(audience, versionString)
-        } catch (e: Exception) {
-            val reason = e.message ?: e::class.simpleName
-            audience.sendFailure("Failed to download update: $reason")
-            PluginPortalBase.plugin.logger.warning("Failed to download Plugin Portal update: $reason")
         }
     }
 
@@ -284,14 +229,4 @@ class UpgradeSubCommand {
         "alpha" -> 1
         else -> 0
     }
-
-    private fun Version.toLatestVersion() = LatestVersion(
-        version = versionNumber,
-        channel = releaseChannel ?: "release",
-        downloadUrl = downloadURL ?: "",
-        changelog = null
-    )
-
-    private fun String.toLegacyUpdateChannel(): String =
-        if (equals("release", ignoreCase = true)) "stable" else this
 }

@@ -1,6 +1,6 @@
 package gg.flyte.pluginportal.common.commands
 
-import gg.flyte.pluginportal.common.API
+import gg.flyte.pluginportal.common.managers.PluginPortalSelfUpdateManager
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
@@ -40,9 +40,9 @@ class VersionSubCommand {
         audience.sendMessage(message.boxed())
         // Show local information immediately, even when the update API is unavailable.
         PortalApplication.runtime.executor.execute {
-            val update = runCatching { API.checkForPPUpdate(version) }.getOrNull()
-            if (update?.updateAvailable == true && update.latest != null) {
-                val latest = update.latest
+            val channel = PluginPortalSelfUpdateManager.installedChannel(version)
+            val latest = runCatching { PluginPortalSelfUpdateManager.updater()?.check(channel, true)?.target }.getOrNull()
+            if (latest != null) {
                 audience.sendMessage(detailLine(textSecondary("Update available: ").append(Component.text(latest.version, WHITE))
                     .append(Component.text("  [Review]", GREEN))
                     .clickEvent(ClickEvent.suggestCommand("/pp upgrade"))

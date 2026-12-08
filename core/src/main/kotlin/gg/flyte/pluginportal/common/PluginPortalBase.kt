@@ -86,47 +86,23 @@ object PluginPortalBase {
         }
 
 
-        // Update plugin portal
-        async {
-            plugin.logger.info("Checking for updates...")
+        // Plugin Portal's own update already ran in the bootstrap, before anything else loaded. Report it.
+        PluginPortalSelfUpdateManager.updater()?.let { updater ->
             val current = plugin.description.version
-            val marketplaceUpdate = PluginPortalSelfUpdateManager.findMarketplaceUpdate(current)
-            val latest = if (marketplaceUpdate == null && PluginPortalSelfUpdateManager.fetchCanonicalPlugin() == null) {
-                API.checkForPPUpdate(current)
-            } else {
-                null
-            }
-            val latestVersionString = marketplaceUpdate?.versionString ?: latest?.latest?.version
-
-            updateIsAvailable = marketplaceUpdate != null || (latest?.updateAvailable == true && latest.latest != null)
-            latestVersion = latestVersionString?.takeIf { updateIsAvailable }
-
-            if (updateIsAvailable) plugin.logger.warning("An update is available for plugin portal [$current -> $latestVersionString]. Run /pp upgrade to download the update!")
-            else plugin.logger.info("Plugin Portal is up to date!")
-
-            // Auto-update
-            if (updateIsAvailable && Features.AUTOMATICALLY_UPDATE_PPP.isEnabled()) {
-                if (latestVersionString == null) {
-                    ServerTelemetryManager.recordPluginPortalUpdateFailed()
-                    plugin.logger.warning("Plugin Portal update was reported without a version string.")
-                    return@async
-                }
-
-                plugin.logger.info("Automatically downloading Plugin Portal update [$current -> $latestVersionString]...")
-                ServerTelemetryManager.recordUpdateQueued(latestVersionString)
-                val result = if (marketplaceUpdate != null) {
-                    PluginPortalSelfUpdateManager.downloadMarketplaceUpdate(marketplaceUpdate)
-                } else {
-                    API.downloadPluginPortalUpdate(latestVersionString, latest?.latest?.channel ?: "stable")
-                }
-                if (result) {
-                    ServerTelemetryManager.recordPluginPortalUpdateSucceeded()
-                    plugin.logger.info("Successfully downloaded plugin portal v$latestVersionString. Restart your server for this change to take effect.")
-                    DiscordWebhookNotifier.pluginPortalUpdated(current, latestVersionString, automatic = true)
-                    updateIsAvailable = false
-                } else {
-                    ServerTelemetryManager.recordPluginPortalUpdateFailed()
-                    plugin.logger.info("Plugin Portal Update failed.")
+            val decision = updater.last()
+            val target = decision?.target
+            val staged = decision?.staged != null
+            updateIsAvailable = target != null && !staged
+            latestVersion = target?.version?.takeIf { updateIsAvailable }
+            async {
+                when {
+                    target != null && staged -> {
+                        ServerTelemetryManager.recordUpdateQueued(target.version)
+                        ServerTelemetryManager.recordPluginPortalUpdateSucceeded()
+                        DiscordWebhookNotifier.pluginPortalUpdated(current, target.version, automatic = true)
+                    }
+                    target != null && decision.action == gg.flyte.pluginportal.bootstrap.SelfUpdate.Action.STAGE ->
+                        ServerTelemetryManager.recordPluginPortalUpdateFailed()
                 }
             }
         }
