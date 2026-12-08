@@ -152,64 +152,10 @@ object API {
         }.getOrNull()
     }
 
-    fun recordPluginPortalStartup(
-        serverId: String,
-        licenseKeyHash: String?,
-        licenseKeyMasked: String?,
-        version: String,
-        serverVersion: String?,
-        minecraftVersion: String?,
-        managedPluginCount: Int,
-        pluginPortalUpdateSuccessCount: Int,
-        pluginPortalUpdateFailureCount: Int,
-        managedPluginUpdateFailureCount: Int
-    ) {
-        val body = GSON.toJson(mapOf(
-            "serverId" to serverId,
-            "licenseKeyHash" to licenseKeyHash,
-            "licenseKeyMasked" to licenseKeyMasked,
-            "version" to version,
-            "pluginType" to "free",
-            "serverVersion" to serverVersion,
-            "minecraftVersion" to minecraftVersion,
-            "managedPluginCount" to managedPluginCount,
-            "pluginPortalUpdateSuccessCount" to pluginPortalUpdateSuccessCount,
-            "pluginPortalUpdateFailureCount" to pluginPortalUpdateFailureCount,
-            "managedPluginUpdateFailureCount" to managedPluginUpdateFailureCount,
-        ))
-        val response = orpcCall("/versions/telemetry/startup", body = body)
-        if (!response.isSuccessful()) logRequestFailure("Release startup telemetry", response)
-    }
-
-    fun recordPluginPortalUpdateQueued(
-        serverId: String,
-        licenseKeyHash: String?,
-        licenseKeyMasked: String?,
-        currentVersion: String,
-        targetVersion: String,
-        serverVersion: String?,
-        minecraftVersion: String?,
-        managedPluginCount: Int,
-        pluginPortalUpdateSuccessCount: Int,
-        pluginPortalUpdateFailureCount: Int,
-        managedPluginUpdateFailureCount: Int
-    ) {
-        val body = GSON.toJson(mapOf(
-            "serverId" to serverId,
-            "licenseKeyHash" to licenseKeyHash,
-            "licenseKeyMasked" to licenseKeyMasked,
-            "currentVersion" to currentVersion,
-            "targetVersion" to targetVersion,
-            "pluginType" to "free",
-            "serverVersion" to serverVersion,
-            "minecraftVersion" to minecraftVersion,
-            "managedPluginCount" to managedPluginCount,
-            "pluginPortalUpdateSuccessCount" to pluginPortalUpdateSuccessCount,
-            "pluginPortalUpdateFailureCount" to pluginPortalUpdateFailureCount,
-            "managedPluginUpdateFailureCount" to managedPluginUpdateFailureCount,
-        ))
-        val response = orpcCall("/versions/telemetry/update-queued", body = body)
-        if (!response.isSuccessful()) logRequestFailure("Release update telemetry", response)
+    /** Sends release telemetry: [path] is `startup` or `update-queued`. ServerTelemetryManager builds the body. */
+    fun recordReleaseTelemetry(path: String, body: Map<String, Any?>) {
+        val response = orpcCall("/versions/telemetry/$path", body = GSON.toJson(body))
+        if (!response.isSuccessful()) logRequestFailure("Release $path telemetry", response)
     }
     /*
 

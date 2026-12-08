@@ -32,9 +32,10 @@ object PluginChanges {
         val query = ResolveQuery(ref = target.projectId, channel = options.channel, version = options.version, from = from)
         val answer = when (val resolved = V4Api.resolve(query, options.server)) {
             is V4Answer.Ok -> resolved.value
-            else -> return ChangeResult.Failed(resolved.failureMessage())
+            else -> return ChangeResult.Failed(resolved.failureMessage()).also { recordLookupFailed(ServerTelemetryManager.Change.INSTALL, resolved) }
         }
         val pick = answer.pick ?: return ChangeResult.Refused(answer)
+            .also { ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.INSTALL, "no_compatible_version") }
         onInstalling()
         val outcome = V4Installer.install(
             target, pick,
@@ -58,10 +59,13 @@ object PluginChanges {
         val answer = when (val resolved = V4Api.resolve(query, options.server)) {
             is V4Answer.Ok -> resolved.value
             is V4Answer.Problem -> return ChangeResult.Failed("Could not find ${local.name} in the catalog: ${resolved.detail}")
+                .also { recordLookupFailed(ServerTelemetryManager.Change.UPDATE, resolved) }
             is V4Answer.Failed -> return ChangeResult.Failed(resolved.failureMessage())
+                .also { recordLookupFailed(ServerTelemetryManager.Change.UPDATE, resolved) }
         }
         // Skipped newer versions don't make it a refusal: the installed version is current for this server.
         val pick = answer.pick ?: return if (answer.reason == "up to date") ChangeResult.UpToDate(answer) else ChangeResult.Refused(answer)
+            .also { ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.UPDATE, "no_compatible_version") }
         if (options.version != null && !reinstall && isInstalledFile(local, pick)) return ChangeResult.AlreadyOn(pick)
         onInstalling()
 
@@ -72,15 +76,21 @@ object PluginChanges {
         )
         return when (outcome) {
             is InstallOutcome.Installed -> ChangeResult.Done(outcome.plugin, answer, pick)
-            is InstallOutcome.Failed -> ChangeResult.Failed(outcome.reason).also { ServerTelemetryManager.recordManagedPluginUpdateFailed() }
+            is InstallOutcome.Failed -> ChangeResult.Failed(outcome.reason)
         }
     }
 
     /** Installs an update the API already offered, as updateAll does with `POST /v4/updates` answers. */
     fun installOffered(local: LocalPlugin, project: V4ProjectRef, pick: V4Pick): InstallOutcome =
-        V4Installer.install(V4Target(project.id, project.name), pick, replacing = local).also {
-            if (it is InstallOutcome.Failed) ServerTelemetryManager.recordManagedPluginUpdateFailed()
-        }
+        V4Installer.install(V4Target(project.id, project.name), pick, replacing = local)
+
+    /** The API gave no answer, or a problem such as an unknown project. */
+    private fun recordLookupFailed(kind: ServerTelemetryManager.Change, answer: V4Answer<*>) =
+        ServerTelemetryManager.recordFailed(kind, when {
+            answer !is V4Answer.Problem -> "api_unreachable"
+            answer.status == 404 -> "not_found"
+            else -> "api_problem"
+        })
 
     /** The pick's file is the installed file: same hash, or the same catalog version when the answer has no hash. */
     internal fun isInstalledFile(local: LocalPlugin, pick: V4Pick): Boolean {

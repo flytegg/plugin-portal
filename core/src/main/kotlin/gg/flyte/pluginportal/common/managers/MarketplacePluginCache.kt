@@ -47,7 +47,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
     /** Tracked plugins that updateAll would update, from the last background check. */
     @Volatile var pluginUpdateCount = 0
         private set
-    private var updatesAnnounced = false
+    @Volatile private var updatesAnnounced = false
     @Volatile private var lastAnswers: Map<PlatformId, V4PluginUpdate> = emptyMap()
 
     /** The update the API offered in the last check, or null when unknown or current. */
@@ -70,12 +70,23 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         return byPlugin
     }
 
+    /** Checks every tracked plugin and returns how many updateAll would update; null when the API gave no answer. */
+    fun refreshUpdateCount(): Int? {
+        val tracked = LocalPluginCache.filter { it.name != pp.description.name }
+        checkUpdates(tracked) ?: return null
+        val configured = Config.getUpdateAllExclusions()
+        return tracked.count { latestVersionFor(it) != null && Config.updateAllExclusion(it, configured) == null }
+            .also { pluginUpdateCount = it }
+    }
+
+    /** The onboarding summary already told the console about updates this run. */
+    fun markUpdatesAnnounced() {
+        updatesAnnounced = true
+    }
+
     private fun loadLocalPluginData() {
         if (!Features.UPDATE.isEnabled()) return
-        val tracked = LocalPluginCache.filter { it.name != pp.description.name }
-        checkUpdates(tracked) ?: return
-        val configured = Config.getUpdateAllExclusions()
-        pluginUpdateCount = tracked.count { latestVersionFor(it) != null && Config.updateAllExclusion(it, configured) == null }
+        refreshUpdateCount() ?: return
         // Console hears about updates once per startup; joins read the latest count.
         if (updatesAnnounced) return
         updatesAnnounced = true
@@ -88,7 +99,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         if (count <= 0) return null
         val subject = if (count == 1) "1 tracked plugin has an update." else "$count tracked plugins have updates."
         return if (premium) "$subject Run $command updateAll to install ${if (count == 1) "it" else "them"}." to "$command updateAll"
-        else "$subject Run $command list --outdated to see them, then $command update <name>." to "$command list --outdated"
+        else "$subject Run $command list --outdated to see ${if (count == 1) "it" else "them"}, then $command update <name>." to "$command list --outdated"
     }
 
     fun getFilteredPlugins(prefix: String, platform: MarketplacePlatform? = null): List<Plugin> = API.getPlugins(prefix, platform = platform)?.toList() ?: listOf()

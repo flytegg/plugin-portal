@@ -16,7 +16,7 @@ private const val SHOWN_PLUGIN_UPDATES = 3
 
 /**
  * The join notice: one [UPDATE] line per update with old → new versions and a button,
- * from the last background check. Null when there is nothing to say.
+ * from the last background check, or the onboarding summary on the first start. Null when there is nothing to say.
  */
 fun updateNotice(includePluginPortal: Boolean, includePlugins: Boolean): Component? {
     val lines = mutableListOf<Component>()
@@ -24,7 +24,11 @@ fun updateNotice(includePluginPortal: Boolean, includePlugins: Boolean): Compone
         lines += updateLine("Plugin Portal", PluginPortalBase.plugin.description.version, PluginPortalBase.latestVersion,
             "[Review]", "/pp upgrade", "See what's new, then upgrade.")
     }
-    if (includePlugins) {
+    val onboarding = gg.flyte.pluginportal.plugin.Onboarding.summary
+    // The first start's summary already counts the updates; it replaces the per-plugin lines for this run.
+    if (includePlugins && onboarding != null) {
+        lines += onboardingNoticeLines(onboarding, "/pp", PluginPortalBase.info.hasPremiumEntitlement())
+    } else if (includePlugins) {
         val configured = Config.getUpdateAllExclusions()
         val updates = LocalPluginCache.filter { it.name != PluginPortalBase.plugin.description.name }
             .mapNotNull { plugin -> MarketplacePluginCache.latestVersionFor(plugin)?.let { plugin to it } }

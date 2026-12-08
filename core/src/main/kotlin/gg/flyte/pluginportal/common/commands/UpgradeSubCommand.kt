@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.commands
 
+import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
 import gg.flyte.pluginportal.bootstrap.SelfUpdate
 import gg.flyte.pluginportal.common.LatestVersion
 import gg.flyte.pluginportal.common.PluginPortalBase
@@ -190,9 +191,11 @@ class UpgradeSubCommand {
             val currentVersion = PluginPortalBase.plugin.description.version
             PluginPortalBase.plugin.logger.info("Downloading Plugin Portal update $currentVersion -> $versionString")
             updater.stage(decision)
+            ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
             DiscordWebhookNotifier.pluginPortalUpdated(currentVersion, versionString, automatic = false)
             sendUpgradeSuccess(audience, versionString)
         } catch (e: Exception) {
+            ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.SELF_UPDATE, "download_failed")
             val reason = e.message ?: e::class.simpleName
             audience.sendFailure("Failed to download update: $reason")
         }

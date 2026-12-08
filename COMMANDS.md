@@ -295,6 +295,7 @@ Before you share a support dump link, review the dump.
 | `plugins.json` | Records tracked marketplace plugins, versions, channels, and exclusions from bulk updates. 4.0 adds each plugin's catalog project and version IDs and still reads files written by 3.x. |
 | `external-plugins.yml` | Defines external sources and update policies. |
 | `external-plugins-state.json` | Records installed and staged external versions, hashes, and check results. |
+| `telemetry.json` | Counts installs, updates and Plugin Portal updates that succeeded or failed, by reason. Telemetry sends these counts when it is on. |
 
 While an operation is in progress, do not edit the plugin records.
 Before manual changes, make a backup of the files.
@@ -317,7 +318,8 @@ It keeps that state in the `self-update` folder of its data folder.
 - `DownloadPlatforms.Disabled` lists marketplace names to exclude from downloads.
 - `UpdateAll.Exclude` lists plugin names that `updateAll` skips. Names ignore case. The default is empty.
 - `LastRunVersion` records the last Plugin Portal version that started. Plugin Portal writes it. After an upgrade, the console shows a short summary of changes once.
-- `Telemetry.Enabled` controls telemetry.
+- `Onboarding.Done` records that the first start ran. On its first start, Plugin Portal tracks the plugins in the plugins folder that the catalog knows by their exact file, checks them for updates, and prints a summary. It installs and updates nothing. If the catalog cannot be reached, it tries again on the next start. Remove the line to run it again.
+- `Telemetry.Enabled` controls telemetry. Telemetry is anonymous: the server software, Minecraft and Java versions, how many plugins Plugin Portal tracks and doesn't, and the counts in `telemetry.json`. It sends no plugin names.
 - `DiscordWebhook.Url` sets the notification destination. Keep it private.
 - `Authentication.ApiKey` stores the configured key.
 

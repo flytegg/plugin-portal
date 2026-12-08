@@ -65,8 +65,6 @@ object PluginPortalBase {
 
         LocalPluginCache.load()
         ExternalPluginManager.load().forEach { plugin.logger.warning("Invalid external plugin config: $it") }
-        async { MarketplacePluginCache.startCacheLoader() }
-        async { ServerTelemetryManager.recordStartup() }
         ExternalPluginManager.executeAsync {
             runCatching { ExternalPluginManager.verifyInstalledPluginStates() }.onFailure {
                 plugin.logger.warning("Could not verify external plugin state: ${it.message ?: it::class.simpleName}")
@@ -94,17 +92,24 @@ object PluginPortalBase {
             val staged = decision?.staged != null
             updateIsAvailable = target != null && !staged
             latestVersion = target?.version?.takeIf { updateIsAvailable }
-            async {
-                when {
-                    target != null && staged -> {
+            when {
+                target != null && staged -> {
+                    ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
+                    async {
                         ServerTelemetryManager.recordUpdateQueued(target.version)
-                        ServerTelemetryManager.recordPluginPortalUpdateSucceeded()
                         DiscordWebhookNotifier.pluginPortalUpdated(current, target.version, automatic = true)
                     }
-                    target != null && decision.action == gg.flyte.pluginportal.bootstrap.SelfUpdate.Action.STAGE ->
-                        ServerTelemetryManager.recordPluginPortalUpdateFailed()
                 }
+                target != null && decision.action == gg.flyte.pluginportal.bootstrap.SelfUpdate.Action.STAGE ->
+                    ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.SELF_UPDATE, "download_failed")
             }
+        }
+
+        // Onboarding, then the update checks it may have added plugins to, then telemetry with this start's counts.
+        async {
+            gg.flyte.pluginportal.plugin.Onboarding.runAtStartup()
+            MarketplacePluginCache.startCacheLoader()
+            ServerTelemetryManager.recordStartup()
         }
 
         // Register Commands, etc.
