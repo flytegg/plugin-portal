@@ -85,7 +85,7 @@ Create beta/alpha releases as prereleases:
 
 ```bash
 gh release create "v<x.y.z>" \
-  "out/PluginPortal-<x.y.z>.jar" \
+  "out/PluginPortal-<x.y.z>.jar" "out/PluginPortal-Sponge-<x.y.z>.jar" \
   --title "PluginPortal <x.y.z> Beta" \
   --notes-file <notes.md> \
   --prerelease \

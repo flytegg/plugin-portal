@@ -1,7 +1,7 @@
 # Plugin Portal
 
 Plugin Portal installs, updates, and manages plugins on Bukkit-compatible Minecraft servers and Velocity proxies.
-One JAR contains every platform and feature.
+One JAR contains both platforms and every feature. Sponge servers use a separate, experimental JAR (see [Sponge](#sponge-experimental)).
 Search Modrinth, Hangar, SpigotMC, and free Voxel Shop (formerly Polymart) entries from chat or the server console.
 
 ## Start
@@ -22,6 +22,18 @@ Chat results have page controls. Console lists show all entries by default.
 
 See the [command reference](COMMANDS.md) for every command, permission, configuration option, and procedure to correct problems.
 See [external sources](docs/adapters.md) for GitHub Releases and GeyserMC configuration.
+
+## Sponge (experimental)
+
+Support for Sponge is experimental. Sponge servers use `PluginPortal-Sponge-<version>.jar` from the same releases page.
+
+1. Put `PluginPortal-Sponge-<version>.jar` in `mods/`.
+2. Start the server.
+3. Run `/pp search <name>`, then `/pp install <name>`.
+4. Restart the server to load the plugin.
+
+On Sponge, Plugin Portal manages Sponge plugins from Modrinth and Ore. It does not manage mods.
+It was tested on SpongeVanilla and SpongeNeo.
 
 ## Version selection
 

@@ -40,6 +40,7 @@ A marketplace entry must supply a JAR that you can download.
 Plugin Portal does not support paid Voxel Shop downloads.
 
 Plugin Portal manages Bukkit-compatible plugins and Velocity proxy plugins.
+The experimental Sponge JAR (`PluginPortal-Sponge-<version>.jar`, in `mods/`) manages Sponge plugins from Modrinth and Ore, with the same `/pp` commands. It does not manage mods.
 This release does not support BungeeCord or datapacks.
 
 ## Find and list plugins
@@ -91,7 +92,7 @@ They look for plugins that fit this server. If none has the name, `view` and `in
 
 After an install, update, uninstall, platform change, or self-upgrade, restart the server or proxy.
 Plugin Portal stages Paper updates in its update folder, normally `plugins/update/`.
-It stages Velocity updates in `plugins/pluginportal/pending-updates/`.
+It stages Velocity updates in `plugins/pluginportal/pending-updates/`, and Sponge updates in `config/pluginportal/pending-updates/`.
 
 `/pp list` marks installs, updates, and removals that require a restart with `Restart to apply`.
 For updates, it also shows the staged version.
