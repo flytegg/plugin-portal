@@ -268,15 +268,16 @@ Plugin Portal does not support `/pp connect`.
 
 | Command | Permission | Purpose |
 | --- | --- | --- |
-| `/pp export` | `pluginportal.manage.export` | Uploads tracked marketplace IDs to MCLogs. Premium. |
-| `/pp import <mclogs-url>` | `pluginportal.manage.import` | Installs the exported marketplace plugins. Premium. |
+| `/pp export` | `pluginportal.manage.export` | Uploads tracked plugins with their marketplace, channel and hold to MCLogs. Premium. |
+| `/pp import <mclogs-url>` | `pluginportal.manage.import` | Installs the exported plugins on their channels. Held plugins come back at their held version. Premium. |
 | `/pp scan <file>` | `pluginportal.manage.scan` | Runs the bundled Hangar JAR scanner locally. Premium. |
 | `/pp dump` | `pluginportal.dump` | Uploads a support dump to MCLogs. |
 | `/pp support <code>` | `pluginportal.admin` | Uploads a diagnostic bundle with the 8-digit code from support. The bundle expires in 24 hours. |
 | `/pp reload` | `pluginportal.manage.config` | Reloads the configuration and local plugin records. |
 
-Export is a list of marketplace IDs.
-It is not a backup of exact versions, configuration, plugin data, or external sources.
+Export lists each tracked plugin with its marketplace, channel, and hold. A held plugin also records its version.
+Import installs each plugin on its channel. A held plugin comes back at its held version and stays held; the others get the newest version.
+Export is not a backup of configuration, plugin data, or external sources.
 Make a separate backup of those files.
 Import accepts an MCLogs URL and skips plugins that are already installed.
 

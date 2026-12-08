@@ -191,11 +191,11 @@ val helpTopics: List<CommandHelp> = listOf(
     ),
     CommandHelp(
         "import", "Import an exported list", "Install plugins from a /pp export link.", "<mclogs-url>",
-        notes = listOf("Premium.", "The export has marketplace IDs, not exact versions or configuration."),
+        notes = listOf("Premium.", "Each plugin comes back on its channel; held plugins at their held version."),
         example = "import https://mclo.gs/abc123",
     ),
     CommandHelp(
-        "export", "Share your plugin list", "Export tracked marketplace IDs to MCLogs.",
+        "export", "Share your plugin list", "Export tracked plugins, their channels and holds to MCLogs.",
         notes = listOf("Premium.", "This is not a server backup.", "External plugins and configuration are not included."),
     ),
     CommandHelp(

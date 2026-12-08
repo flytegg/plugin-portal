@@ -56,7 +56,8 @@ class ImportSubCommand {
                 // Get raw content from MCLogs
                 val id = url.substringAfterLast("/")
                 val content = Paste.getRawContent(id)
-                val platformIds = GSON.fromJson<Array<PlatformId>>(content, Array<PlatformId>::class.java)
+                val entries = GSON.fromJson(content, Array<ExportEntry>::class.java)
+                val platformIds = entries.map { it.platformWithId }
 
                 if (platformIds.isEmpty()) {
                     return@async audience.sendFailure("No plugins found in the import file")
@@ -64,8 +65,8 @@ class ImportSubCommand {
 
                 // Get plugin details from API
                 val pluginMap: Map<MarketplacePlatform, Map<String, Plugin?>> = API.getAllPluginsByPlatformIds(platformIds.toList()) ?: return@async audience.sendFailure("Failed to fetch plugin details")
-                val plugins = platformIds.map { platformId ->
-                    platformId to pluginMap[platformId.platform]?.get(platformId.platformId)
+                val plugins = entries.map { entry ->
+                    entry to pluginMap[entry.platform]?.get(entry.platformId)
                 }
 
                 // Build initial message
@@ -75,11 +76,11 @@ class ImportSubCommand {
                     .append(newline())
 
                 // List all plugins to be installed
-                plugins.forEach { (platformId, plugin) ->
-                    val platform = plugin?.platform(platformId.platform)?.platform
+                plugins.forEach { (entry, plugin) ->
+                    val platform = plugin?.platform(entry.platform)?.platform
                     messageComponent = messageComponent
                         .append(textSecondary(" • "))
-                        .append(textPrimary(plugin?.name ?: platformId.platformId))
+                        .append(textPrimary(plugin?.name ?: entry.platformId))
                         .append(text(" from ", NamedTextColor.DARK_GRAY))
                         .append(text(platform?.name ?: "NOT FOUND", NamedTextColor.AQUA))
                         .append(newline())
@@ -94,7 +95,7 @@ class ImportSubCommand {
                 var skipCount = 0
                 var failCount = 0
 
-                for ((platformId, plugin) in plugins.mapNotNull { (platformId, plugin) -> plugin?.let { platformId to it } }) {
+                for ((entry, plugin) in plugins.mapNotNull { (entry, plugin) -> plugin?.let { entry to it } }) {
                     if (LocalPluginCache.hasPlugin(plugin)) {
                         skipCount++
                         audience.sendMessage(status(Status.WARNING, "Skipping ${plugin.name} (already installed)").append(newline()))
@@ -102,7 +103,7 @@ class ImportSubCommand {
                     }
 
                     try {
-                        val platform = plugin.platform(platformId.platform)?.platform
+                        val platform = plugin.platform(entry.platform)?.platform
 
                         audience.sendMessage(
                             startLine()
@@ -115,12 +116,16 @@ class ImportSubCommand {
                         )
 
                         if (platform == null) {
-                            audience.sendFailure("Could not find ${platformId.platform.displayName} data for ${plugin.name}")
+                            audience.sendFailure("Could not find ${entry.platform.displayName} data for ${plugin.name}")
                             failCount++
                             continue
                         }
 
-                        when (val result = PluginChanges.install(V4Target.of(plugin), platform, ChangeOptions())) {
+                        when (val result = PluginChanges.install(V4Target.of(plugin), platform, ChangeOptions(
+                            channel = entry.channel,
+                            // A held plugin comes back at the version it was held at; the rest get the newest.
+                            version = entry.version.takeIf { entry.excluded == true },
+                        ))) {
                             is ChangeResult.Done -> {
                                 audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, result.plugin.version, platform, restart = false))
                                 successCount++
