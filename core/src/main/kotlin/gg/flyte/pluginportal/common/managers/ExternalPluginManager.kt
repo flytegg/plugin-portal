@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.managers
 
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.adapters.external.ExternalArtifact
@@ -258,7 +259,7 @@ object ExternalPluginManager {
             val message = throwable.message ?: throwable::class.simpleName ?: "Unknown provider error"
             states[id] = (states[id] ?: emptyState(config)).copy(lastCheckedAt = now, lastError = message)
             val stateError = runCatching { saveState() }.exceptionOrNull()
-            val suffix = if (stateError == null) "" else "; state could not be persisted"
+            val suffix = if (stateError == null) "" else "; state could not be persisted (${stateError.logText()})"
             failure("Could not check ${config.id}: $message$suffix")
         }
     }

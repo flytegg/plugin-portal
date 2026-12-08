@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.managers
 
+import gg.flyte.pluginportal.common.logging.logText
 import com.google.gson.JsonSyntaxException
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.PlatformId
@@ -40,7 +41,8 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             clear()
             addAll(plugins)
 
-        } catch (_: JsonSyntaxException) {
+        } catch (error: JsonSyntaxException) {
+            PluginPortalBase.plugin.logger.warning("Reloading plugins.json failed (${error.logText()}); kept the plugins already loaded.")
         }
     }
 
@@ -94,8 +96,8 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             // Keep the unreadable file for recovery before anything saves over it.
             val file = getPluginsFile()
             val copy = File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis()}")
-            runCatching { file.copyTo(copy) }
-            PluginPortalBase.plugin.logger.severe("plugins.json could not be read (${error.message}). Kept a copy as ${copy.name}; run /${PluginPortalBase.plugin.commandName} recognizeAll to rebuild it.")
+            val kept = runCatching { file.copyTo(copy) }.fold({ "Kept a copy as ${copy.name}" }) { "Could not keep a copy (${it.logText()})" }
+            PluginPortalBase.plugin.logger.severe("plugins.json could not be read (${error.message}). $kept; run /${PluginPortalBase.plugin.commandName} recognizeAll to rebuild it.")
             if (none(LocalPlugin::isPluginPortal)) add(ppLocalPlugin)
         }
     }

@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.runtime
 
+import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.util.getPluginYML
 import gg.flyte.pluginportal.common.util.requireCompatibleJar
@@ -32,7 +33,7 @@ object StagedUpdates {
                     Files.copy(target.toPath(), File(backups, target.name + ".previous").toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
                 Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            }.onFailure { failures += "Retained ${staged.name} in pending-updates: ${it.message}" }
+            }.onFailure { failures += "Retained ${staged.name} in pending-updates: ${it.logText()}" }
         }
         return failures
     }

@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.plugin.adapters
 
+import gg.flyte.pluginportal.common.logging.logText
 import com.google.gson.JsonSyntaxException
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.logging.PortalLogger
@@ -54,7 +55,8 @@ object AdapterPluginCache : PluginCache<AdapterPlugin>() {
             save()
 
             PortalLogger.info(PortalLogger.Action.LOAD_PLUGINS, "Loaded $loaded plugins from adapter cache")
-        } catch (_: JsonSyntaxException) {
+        } catch (error: JsonSyntaxException) {
+            PortalLogger.warn("adapter-plugins.json could not be read (${error.logText()}); its plugins are not tracked this run.")
         }
     }
 

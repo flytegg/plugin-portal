@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.managers
 
+import gg.flyte.pluginportal.common.logging.logText
 import com.google.gson.JsonParser
 import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.Config
@@ -137,6 +138,7 @@ object ServerTelemetryManager {
         loaded = next
         // Counting never breaks the change it counts.
         runCatching { stateFile()?.writeText(GSON_COMPACT.toJson(next.toJson())) }
+            .onFailure { PluginPortalBase.plugin.logger.warning("Saving telemetry.json failed: ${it.logText()}") }
     }
 
     fun recordSucceeded(change: Change) = change { it.succeeded(change) }
