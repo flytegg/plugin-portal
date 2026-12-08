@@ -23,6 +23,7 @@ import org.spongepowered.plugin.PluginContainer
 import java.io.File
 import java.util.Optional
 import java.util.UUID
+import java.util.jar.JarFile
 import java.util.logging.Logger
 
 /**
@@ -84,6 +85,8 @@ private fun actor(cause: CommandCause): PortalCommandActor {
     ) { permission -> allows(cause, permission) }
 }
 
+private val MOD_DESCRIPTORS = listOf("META-INF/neoforge.mods.toml", "META-INF/mods.toml", "fabric.mod.json")
+
 internal class SpongeRuntime(
     private val container: PluginContainer,
     override val dataFolder: File,
@@ -101,10 +104,16 @@ internal class SpongeRuntime(
             .mapNotNull { it.getPluginDescriptors()[SPONGE_DESCRIPTOR]?.get("id")?.toString() }.toSet()
     }
 
-    /** JARs in the mods folder that are not Sponge plugins: Forge or NeoForge mods on SpongeForge and SpongeNeo. */
+    /**
+     * Forge and NeoForge mods in the mods folder on SpongeForge and SpongeNeo: JARs that declare a mod and no
+     * Sponge plugin. Sponge's own launcher JAR and plain libraries declare neither.
+     */
     val mods: Int by lazy {
-        installDirectory.listFiles { f -> f.isFile && f.extension == "jar" }.orEmpty()
-            .count { SPONGE_DESCRIPTOR !in it.getPluginDescriptors() }
+        installDirectory.listFiles { f -> f.isFile && f.extension == "jar" }.orEmpty().count { file ->
+            runCatching {
+                JarFile(file).use { jar -> jar.getJarEntry(SPONGE_DESCRIPTOR) == null && MOD_DESCRIPTORS.any { jar.getJarEntry(it) != null } }
+            }.getOrDefault(false)
+        }
     }
 
     override val server: ServerDescription by lazy {
