@@ -47,6 +47,7 @@ public final class VelocityPluginPortal {
         } catch (Throwable t) {
             logger.log(Level.WARNING, "[self-update] Could not start the updater: " + t, t);
         }
+        if (selfUpdate != null) selfUpdate.enabling();
         try {
             portal = (PortalEntry) Class.forName("gg.flyte.pluginportal.velocity.VelocityPortal", true, getClass().getClassLoader())
                     .getConstructor(ProxyServer.class, File.class, Object.class, boolean.class)

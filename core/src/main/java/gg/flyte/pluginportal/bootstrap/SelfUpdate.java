@@ -39,8 +39,9 @@ import java.util.regex.Pattern;
  * parse the manifest, decide, download, check size and SHA-256, and move the JAR into place in one
  * step. The API is never trusted: it only serves bytes the release keys signed.
  *
- * <p>Rollback: {@link #boot} writes a start marker and {@link #started} clears it. When two starts in a
- * row never cleared it, the JAR that last started is staged back.
+ * <p>Rollback: {@link #enabling} writes a start marker right before the rest of Plugin Portal enables and
+ * {@link #started} clears it. When two starts in a row never cleared it, {@link #boot} stages back the JAR
+ * that last started. A server stopped before Plugin Portal enables (world loading, another plugin) doesn't count.
  */
 public final class SelfUpdate {
     /**
@@ -185,17 +186,14 @@ public final class SelfUpdate {
     }
 
     /**
-     * Runs first, before anything else in Plugin Portal: rollback check, start marker, update check and
-     * staging. Never throws.
+     * Runs first, before anything else in Plugin Portal: rollback check, update check and staging. Never throws.
      */
     public Decision boot() {
         installed = this;
         try {
             stateDir.mkdirs();
             if (host.applyOwnPending) applyOwnPending();
-            int failures = previousFailedStarts();
-            writeMarker(failures + 1);
-            if (failures >= 2 && rollback()) return null;
+            if (previousFailedStarts() >= 2 && rollback()) return null;
             Decision decision = check(installedChannel(host.version), false);
             log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
             if (decision.action == Action.STAGE) stage(decision);
@@ -203,6 +201,16 @@ public final class SelfUpdate {
         } catch (Throwable t) {
             fail("Could not check for Plugin Portal updates: " + describe(t) + ". Plugin Portal keeps running and checks again on the next start.");
             return null;
+        }
+    }
+
+    /** Right before the rest of Plugin Portal enables: count this start as failed until {@link #started} clears it. */
+    public void enabling() {
+        try {
+            stateDir.mkdirs();
+            writeMarker(previousFailedStarts() + 1);
+        } catch (Throwable t) {
+            fail("Could not write the Plugin Portal start marker: " + describe(t));
         }
     }
 

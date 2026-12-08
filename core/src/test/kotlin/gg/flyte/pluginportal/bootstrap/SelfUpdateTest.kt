@@ -246,8 +246,8 @@ class SelfUpdateTest {
         File(state, "previous.jar").writeBytes(previous)
         File(state, "previous.version").writeText("4.0.0")
 
-        SelfUpdate(host).boot() // crashes after this
-        SelfUpdate(host).boot() // crashes again
+        SelfUpdate(host).apply { boot(); enabling() } // crashes while enabling
+        SelfUpdate(host).apply { boot(); enabling() } // crashes again
         assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
         SelfUpdate(host).boot()
 
@@ -256,13 +256,25 @@ class SelfUpdateTest {
         assertTrue(logs.any { "failed to start twice in a row. Restored 4.0.0" in it }, logs.toString())
     }
 
+    @Test fun `a server stopped before Plugin Portal enables is not a failed start`() {
+        val host = host("4.0.1").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        File(state, "previous.version").writeText("4.0.0")
+
+        repeat(3) { SelfUpdate(host).boot() } // killed while the world loads, three times
+
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+        assertFalse(File(state, "failed-versions").exists())
+    }
+
     @Test fun `a clean start clears the marker`() {
         val host = host("4.0.1").apply { keys = emptyMap() }
         val state = File(host.dataFolder, "self-update").apply { mkdirs() }
         File(state, "previous.jar").writeBytes(jar("4.0.0"))
         File(state, "previous.version").writeText("4.0.0")
 
-        repeat(3) { SelfUpdate(host).apply { boot(); started() } }
+        repeat(3) { SelfUpdate(host).apply { boot(); enabling(); started() } }
 
         assertFalse(File(state, "start-marker").exists())
         assertEquals("4.0.1", File(state, "healthy").readText())
