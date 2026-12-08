@@ -45,6 +45,9 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     @Volatile var validKey = ""
     @Volatile var networkState: JsonObject = JsonObject()
     @Volatile var identity: JsonObject? = null
+    /** The last `POST /v4/identify` body, so tests can read what the plugin sent. */
+    @Volatile var lastIdentify: com.google.gson.JsonObject? = null
+
     /** The last `POST /v4/updates` body, so tests can read what the plugin sent. */
     @Volatile var lastUpdates: JsonObject? = null
     /** Serves JARs that differ from the hashes /v4 answers with, as a compromised mirror would. */
@@ -110,7 +113,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
                 val exclude = request.getAsJsonArray("exclude")?.map { it.asString }.orEmpty()
                 exchange.json(mapOf("plugins" to request.getAsJsonArray("plugins").map { it.asJsonObject }.map { installed ->
                     val current = installed.get("version").asString
-                    val plugin = installed.get("ref")?.asString?.let(::find) ?: installed.get("sha256")?.asString?.let { identify(it)?.first }
+                    val plugin = installed.get("ref")?.asString?.let(::find) ?: installed.get("sha256")?.asString?.let { identify(it, exclude)?.first }
                     if (plugin == null) mapOf("project" to null, "current" to current, "update" to null, "sameMajor" to false, "renumbered" to false, "reason" to "not recognised")
                     else {
                         val result = pick(plugin, server, mc, installed.get("channel")?.asString, null, null, current, exclude, installed.get("prefer")?.asString)
@@ -120,10 +123,17 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
                 }))
             }
             path == "/v4/identify" -> {
-                val files = com.google.gson.JsonParser.parseString(body).asJsonObject.getAsJsonArray("files").map { it.asJsonObject }
+                val request = com.google.gson.JsonParser.parseString(body).asJsonObject
+                lastIdentify = request
+                val exclude = request.getAsJsonArray("exclude")?.map { it.asString }.orEmpty()
+                val files = request.getAsJsonArray("files").map { it.asJsonObject }
                 exchange.json(mapOf("files" to files.map { file ->
-                    val found = file.get("sha256")?.asString?.let(::identify)
-                    mapOf("project" to found?.let { ref(it.first) }, "version" to found?.let { mapOf("id" to "ver_${it.second}", "number" to it.second) })
+                    val found = file.get("sha256")?.asString?.let { identify(it, exclude) }
+                    mapOf(
+                        "project" to found?.let { ref(it.first) },
+                        "listing" to found?.let { mapOf("marketplace" to it.second.platform.v4, "id" to it.second.platformId) },
+                        "version" to found?.let { mapOf("id" to "ver_${it.third}", "number" to it.third) },
+                    )
                 }))
             }
             path == "/versions/check-update" -> exchange.json(mapOf(
@@ -181,10 +191,16 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
             plugin.platforms.asList().any { ref == "${it.platform.v4}:${it.platformId}" }
     }
 
-    /** The plugin and version whose served JAR has [sha256]. */
-    private fun identify(sha256: String): Pair<Plugin, String>? = plugins().firstNotNullOfOrNull { plugin ->
-        plugin.platforms.asList().flatMap { it.versions }.firstOrNull { hash("SHA-256", pluginJar(plugin.name, it.versionNumber)) == sha256 }
-            ?.let { plugin to it.versionNumber }
+    /**
+     * The plugin, listing and version whose served JAR has [sha256]. Like the API, a listing on a marketplace not in
+     * [exclude] wins, then the marketplace order modrinth, hangar, polymart, spigot.
+     */
+    private fun identify(sha256: String, exclude: List<String> = emptyList()): Triple<Plugin, PlatformPlugin, String>? = plugins().firstNotNullOfOrNull { plugin ->
+        val order = listOf("modrinth", "hangar", "polymart", "spigot")
+        plugin.platforms.asList()
+            .flatMap { entry -> entry.versions.filter { hash("SHA-256", pluginJar(plugin.name, it.versionNumber)) == sha256 }.map { entry to it } }
+            .minByOrNull { (entry, _) -> (if (entry.platform.v4 in exclude) order.size else 0) + order.indexOf(entry.platform.v4) }
+            ?.let { (entry, version) -> Triple(plugin, entry, version.versionNumber) }
     }
 
     private fun excluded(value: String?): List<String> = value?.split(',')?.filter(String::isNotBlank).orEmpty()

@@ -141,7 +141,10 @@ data class V4PluginUpdate(
 data class V4Updates(val plugins: List<V4PluginUpdate>)
 
 data class V4IdentifiedVersion(val id: String, val number: String)
-data class V4Identified(val project: V4ProjectRef?, val version: V4IdentifiedVersion?)
+/** The listing an identified file belongs to: its marketplace and that marketplace's ID. */
+data class V4IdentifiedListing(val marketplace: String, val id: String)
+/** [version] is [listing]'s version of the file. */
+data class V4Identified(val project: V4ProjectRef?, val listing: V4IdentifiedListing?, val version: V4IdentifiedVersion?)
 data class V4IdentifyAnswer(val files: List<V4Identified>)
 
 /** One answer from the API, or why there is none. */
@@ -263,6 +266,11 @@ internal fun updatesBody(server: V4Server, plugins: List<V4InstalledPlugin>, exc
     "plugins" to plugins,
 ).filterValues { it != null })
 
+internal fun identifyBody(files: List<Map<String, String>>, exclude: Collection<MarketplacePlatform> = emptyList()): String = GSON_COMPACT.toJson(mapOf(
+    "files" to files,
+    "exclude" to exclude.map { it.v4Name }.distinct().sorted().ifEmpty { null },
+).filterValues { it != null })
+
 internal fun userAgent(pluginVersion: String, server: V4Server): String =
     "PluginPortal/$pluginVersion (${server.type}${server.mc?.let { " $it" } ?: ""})"
 
@@ -313,11 +321,14 @@ object V4Api {
     /** The API's limit on files per identify request. */
     const val MAX_IDENTIFY = 500
 
-    /** One request per [MAX_IDENTIFY] files; answers come back in the same order. */
+    /**
+     * One request per [MAX_IDENTIFY] files; answers come back in the same order. A file on several listings is
+     * matched to one on a marketplace DownloadPlatforms.Disabled allows.
+     */
     fun identify(files: List<Map<String, String>>): V4Answer<V4IdentifyAnswer> {
         val answers = mutableListOf<V4Identified>()
         for (chunk in files.chunked(MAX_IDENTIFY)) {
-            when (val answer = post<V4IdentifyAnswer>(v4Url(baseUrl(), "/v4/identify"), GSON_COMPACT.toJson(mapOf("files" to chunk)), V4Server.current())) {
+            when (val answer = post<V4IdentifyAnswer>(v4Url(baseUrl(), "/v4/identify"), identifyBody(chunk, excluded()), V4Server.current())) {
                 is V4Answer.Ok -> answers += answer.value.files
                 is V4Answer.Problem -> return answer
                 is V4Answer.Failed -> return answer

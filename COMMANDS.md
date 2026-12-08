@@ -186,6 +186,8 @@ These commands require a Premium key and `pluginportal.manage.recognize`.
 ```
 
 Recognition identifies files in `plugins/` by their hashes, in one request to the API, or by supported Voxel Shop metadata.
+Plugin Portal tracks each file on the marketplace it came from, so its updates stay there.
+If the same file is on several marketplaces, it uses one that `DownloadPlatforms.Disabled` does not turn off.
 A partial filename must match one JAR.
 Plugin Portal tracks recognized files and can rename them to its managed filename format.
 Recognition skips Plugin Portal, tracked files, and configured external files.

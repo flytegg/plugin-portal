@@ -228,6 +228,38 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `recognize tracks the listing the file belongs to, never a turned-off one when another has it`() {
+        // 1.1 is only on Hangar; 1.0 is on both. Modrinth is listed first, as the old most-downloaded pick chose.
+        twoMarketplaces("Twin", modrinth = listOf("1.0"), hangar = listOf("1.1", "1.0"))
+        premium()
+        console("pp install Twin --from hangar")
+        fun recognizeByHand(): LocalPlugin {
+            LocalPluginCache.removeIf { it.name == "Twin" }
+            LocalPluginCache.save()
+            console("pp recognizeAll")
+            return records("Twin").single()
+        }
+        val hangarOnly = recognizeByHand()
+        assertEquals(MarketplacePlatform.HANGAR to "Htwin", hangarOnly.platform to hangarOnly.platformId)
+        assertEquals("1.1", hangarOnly.version)
+
+        // The same file on both listings: Modrinth by the usual order, Hangar when Modrinth is turned off.
+        console("pp uninstall Twin")
+        LocalPluginCache.removeIf { it.name == "Twin" }
+        jars("Twin").keys.forEach { it.delete() }
+        twoMarketplaces("Twin", modrinth = listOf("1.0"), hangar = listOf("1.0"))
+        console("pp install Twin --from hangar")
+        assertEquals(MarketplacePlatform.MODRINTH, recognizeByHand().platform)
+        PortalApplication.runtime.config.set("DownloadPlatforms.Disabled", listOf("MODRINTH"))
+        try {
+            assertEquals(MarketplacePlatform.HANGAR, recognizeByHand().platform)
+            assertEquals(listOf("modrinth"), api.lastIdentify!!.getAsJsonArray("exclude").map { it.asString })
+        } finally {
+            PortalApplication.runtime.config.set("DownloadPlatforms.Disabled", emptyList<String>())
+        }
+    }
+
+    @Test
     fun `updates send each plugin's saved channel`() {
         catalog("Beta", version("Beta", "2.0-beta", channel = "beta"), version("Beta", "1.0", released = 1))
         console("pp install Beta --channel beta")
