@@ -79,7 +79,7 @@ class V4AnswersTest {
         ), null)
 
         assertEquals(
-            "No version of Legacy fits this server: no version fits this server. 3.0: flagged by the author. 2.0: not listed for Minecraft 1.21.4. 1.0: built for folia, not paper.",
+            "No version of Legacy fits this server. 3.0: flagged by the author. 2.0: not listed for Minecraft 1.21.4. 1.0: built for folia, not paper.",
             answer.refusal(),
         )
         assertTrue(answer.refusal(stays = "1.0").startsWith("Legacy 1.0 stays: no version fits this server."))

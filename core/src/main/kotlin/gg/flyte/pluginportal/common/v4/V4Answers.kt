@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.v4
 
+import gg.flyte.pluginportal.common.util.currentServerNoun
 import java.net.URI
 
 /** What to do with the version the API picked. */
@@ -59,7 +60,9 @@ fun V4Resolve.offeredOverride(): Pair<V4Skip, String>? =
 fun V4Resolve.refusal(stays: String? = null): String {
     val lead = when {
         stays != null -> "${project.name} $stays stays: ${reason}."
-        else -> "No version of ${project.name} fits this server: ${reason}."
+        // The API's usual reason repeats the lead; say it once.
+        reason == "no version fits this server" -> "No version of ${project.name} fits this ${currentServerNoun()}."
+        else -> "No version of ${project.name} fits this ${currentServerNoun()}: ${reason}."
     }
     val skips = skippedText()
     return if (skips.isEmpty()) lead else "$lead $skips"

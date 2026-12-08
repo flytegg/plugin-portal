@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
+import gg.flyte.pluginportal.common.util.currentServerNoun
 import gg.flyte.pluginportal.plugin.PortalApplication
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
@@ -15,6 +16,7 @@ internal class NetworkMessages {
     private val client get() = PortalApplication.network
 
     private val command get() = PortalApplication.runtime.commandName
+    private val self get() = currentServerNoun()
 
     /** `link` starts a request, reprints the waiting one, or shows status once this server is linked. */
     fun link(actor: PortalCommandActor, action: String?, name: String?) {
@@ -22,7 +24,7 @@ internal class NetworkMessages {
             action != null && !action.equals("cancel", true) ->
                 return actor.audience.sendFailure("Use /$command link, /$command link --name <name>, or /$command link cancel.")
             action == null && client.nodeId != null -> return showLinkStatus(actor)
-            !actor.isConsole -> return actor.audience.sendFailure("Run /$command link in the server console.")
+            !actor.isConsole -> return actor.audience.sendFailure("Run /$command link in the $self console.")
             action != null -> return actor.audience.sendInfo(if (client.cancelLink()) "Link request cancelled." else "No link request is waiting.")
         }
         val audience = actor.audience
@@ -32,7 +34,7 @@ internal class NetworkMessages {
             val minutes = maxOf(1, (pending.expiresAt - System.currentTimeMillis() + 30_000) / 60_000)
             var message: Component = status(Status.INFO, "Open ")
                 .append(textPrimary(pending.verificationUrl).hyperlink().clickEvent(ClickEvent.openUrl(pending.verificationUrl)))
-                .append(textSecondary(" and approve this server. Code: "))
+                .append(textSecondary(" and approve this $self. Code: "))
                 .append(textPrimary(pending.userCode))
                 .append(textSecondary(". Expires in $minutes ${if (minutes == 1L) "minute" else "minutes"}."))
             if (waiting && name != null) message = message.append(Component.newline())
@@ -42,7 +44,7 @@ internal class NetworkMessages {
     }
 
     private fun net.kyori.adventure.audience.Audience.sendLinkOutcome(outcome: NetworkLink.Outcome) = when (outcome) {
-        is NetworkLink.Outcome.Approved -> sendSuccess("Linked to ${client.networkName ?: "your network"} as ${client.identityName ?: "this server"}. " +
+        is NetworkLink.Outcome.Approved -> sendSuccess("Linked to ${client.networkName ?: "your network"} as ${client.identityName ?: "this $self"}. " +
             "Remote plugin changes are off; run $command control enable to allow them.")
         NetworkLink.Outcome.Denied -> sendFailure("Link request denied on the website. Run $command link to try again.")
         NetworkLink.Outcome.Expired -> sendFailure("Link code expired. Run $command link for a new code.")
@@ -53,9 +55,9 @@ internal class NetworkMessages {
         if (!actor.isConsole) return actor.audience.sendFailure("Run /pp unlink in the console.")
         work(actor) {
             when (client.leave()) {
-                NetworkClient.Unlink.NOT_LINKED -> actor.audience.sendInfo("This server is not linked.")
-                NetworkClient.Unlink.DISCONNECTED -> actor.audience.sendSuccess("Unlinked. The dashboard shows this server as disconnected.")
-                NetworkClient.Unlink.LOCAL_ONLY -> actor.audience.sendWarning("Unlinked here, but the dashboard could not be reached. Disconnect this server in the dashboard.")
+                NetworkClient.Unlink.NOT_LINKED -> actor.audience.sendInfo("This $self is not linked.")
+                NetworkClient.Unlink.DISCONNECTED -> actor.audience.sendSuccess("Unlinked. The dashboard shows this $self as disconnected.")
+                NetworkClient.Unlink.LOCAL_ONLY -> actor.audience.sendWarning("Unlinked here, but the dashboard could not be reached. Disconnect this $self in the dashboard.")
             }
         }
     }
@@ -63,7 +65,7 @@ internal class NetworkMessages {
     fun showLinkStatus(actor: PortalCommandActor) {
         val id = client.nodeId ?: return actor.audience.sendInfo("Not linked. Run /$command link in this console.")
         work(actor) {
-            var message: Component = Component.empty().append(textPrimary("Server link").bold())
+            var message: Component = Component.empty().append(textPrimary("${self.replaceFirstChar(Char::uppercaseChar)} link").bold())
             client.ownerName?.let { message = message.append(Component.newline()).append(textSecondary("Account  ")).append(textPrimary(it)) }
             message = message.append(Component.newline()).append(textSecondary("Network  ")).append(textPrimary(client.networkName ?: client.networkId ?: "Unknown"))
                 .append(Component.newline()).append(textSecondary("Node  ")).append(textPrimary(id.take(8))).append(textSecondary("  ")).append(identifier(id, actor))

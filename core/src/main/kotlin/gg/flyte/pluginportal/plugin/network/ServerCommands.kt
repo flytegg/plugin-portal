@@ -4,6 +4,7 @@ import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
+import gg.flyte.pluginportal.common.util.currentServerNoun
 import gg.flyte.pluginportal.plugin.PortalApplication
 import net.kyori.adventure.text.Component
 import revxrsal.commands.annotation.*
@@ -45,14 +46,14 @@ class ServerCommands {
     @Subcommand("control", "dashboard")
     @CommandPermission("pluginportal.admin")
     fun dashboard(actor: PortalCommandActor, @Optional @Suggest("enable", "disable", "status") action: String = "status") {
-        if (!actor.isConsole) return actor.audience.sendFailure("Run /pp control $action in this server's console.")
+        if (!actor.isConsole) return actor.audience.sendFailure("Run /pp control $action in this ${currentServerNoun()}'s console.")
         when (action.lowercase()) {
             "enable", "disable" -> {
                 Config.setRemoteWrites(action.equals("enable", true))
                 PortalApplication.network.refreshInventory()
             }
             "status" -> Unit
-            else -> return actor.audience.sendInfo("Use /pp control <enable|disable|status>. Only this server's console can approve remote plugin changes.")
+            else -> return actor.audience.sendInfo("Use /pp control <enable|disable|status>. Only this ${currentServerNoun()}'s console can approve remote plugin changes.")
         }
         // Same words as the dashboard: one approval covers dashboard and proxy changes.
         val allowed = Config.allowsRemoteWrites()

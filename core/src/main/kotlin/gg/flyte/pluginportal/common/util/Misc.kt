@@ -57,7 +57,7 @@ fun File.requireCompatibleJar(serverTypes: List<ServerType>) {
         val compatible = if (velocity) jar.getJarEntry("velocity-plugin.json") != null
         else jar.getJarEntry("plugin.yml") != null ||
             ((folia || serverTypes.any { it.platform == ServerPlatform.PAPER }) && jar.getJarEntry("paper-plugin.yml") != null)
-        require(compatible) { "Downloaded JAR is incompatible with ${serverTypes.first()}" }
+        require(compatible) { "Downloaded JAR is incompatible with ${serverTypes.first().name.capitaliseFirst()}" }
         val descriptor = getPluginYML()
         require(descriptor?.get("version") != null) { "Downloaded JAR has no valid plugin descriptor" }
         require(!folia || descriptor?.get("folia-supported") == true) { "Downloaded JAR is not marked as supporting Folia, so Folia would not load it" }

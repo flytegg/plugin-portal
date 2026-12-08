@@ -95,7 +95,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             val file = getPluginsFile()
             val copy = File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis()}")
             runCatching { file.copyTo(copy) }
-            PluginPortalBase.plugin.logger.severe("plugins.json could not be read (${error.message}). Kept a copy as ${copy.name}; run /pp recognizeAll to rebuild it.")
+            PluginPortalBase.plugin.logger.severe("plugins.json could not be read (${error.message}). Kept a copy as ${copy.name}; run /${PluginPortalBase.plugin.commandName} recognizeAll to rebuild it.")
             if (none(LocalPlugin::isPluginPortal)) add(ppLocalPlugin)
         }
     }
