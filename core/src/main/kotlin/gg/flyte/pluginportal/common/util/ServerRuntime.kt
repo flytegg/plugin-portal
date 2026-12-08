@@ -6,6 +6,9 @@ import gg.flyte.pluginportal.common.types.enums.ServerType
 fun currentServerTypePreference(): List<ServerType> =
     runCatching { PluginPortalBase.plugin.serverTypes }.getOrDefault(listOf(ServerType.BUKKIT))
 
+/** What messages call the folder plugins load from: Sponge loads them from mods/. */
+fun currentPluginFolder(): String = if (ServerType.SPONGE in currentServerTypePreference()) "mods folder" else "plugins folder"
+
 /** What messages call the machine Plugin Portal runs on: "proxy" on Velocity, else "server". */
 fun currentServerNoun(): String = if (ServerType.VELOCITY in currentServerTypePreference()) "proxy" else "server"
 

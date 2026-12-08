@@ -50,6 +50,7 @@ class SpongePortal(
             runtime.logger.warning("Applied updates left from the last run. Restart the server again to load them.")
         }
         PortalApplication.start(runtime)
+        runtime.logger.info("Plugin Portal on Sponge is experimental. Report problems at https://github.com/flytegg/plugin-portal/issues.")
         runtime.mods.takeIf { it > 0 }?.let { count ->
             runtime.logger.info("Plugin Portal manages Sponge plugins only. $count ${if (count == 1) "mod" else "mods"} in the mods folder ${if (count == 1) "is" else "are"} not managed.")
         }

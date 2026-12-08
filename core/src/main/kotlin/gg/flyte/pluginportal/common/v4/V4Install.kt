@@ -13,6 +13,7 @@ import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.HashType
+import gg.flyte.pluginportal.common.util.currentPluginFolder
 import gg.flyte.pluginportal.common.util.download
 import gg.flyte.pluginportal.common.util.getPluginYML
 import gg.flyte.pluginportal.common.util.isJarFile
@@ -136,7 +137,7 @@ object V4Installer {
         val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
         // The update folder replaces a JAR by its file name; without the installed file there is nothing to replace.
         if (replacing != null && installedName == null) {
-            return InstallOutcome.Failed("Could not find ${replacing.name}'s JAR in the plugins folder. Install it again with /pp install.", "jar_missing")
+            return InstallOutcome.Failed("Could not find ${replacing.name}'s JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing")
         }
         val fileName = installedName ?: "[PP] ${target.name.replace(UNSAFE_NAME, "")} ($platform).jar"
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
@@ -210,7 +211,7 @@ internal fun legacyEntryId(platform: MarketplacePlatform, platformId: String) =
 fun manualDownload(target: V4Target, pick: V4Pick, marketplace: String?): String {
     val url = target.listingUrl(marketplace)
     return "${target.name} ${pick.version} has no direct download. Download it from ${url ?: "its marketplace page"}, " +
-        "put it in the plugins folder, then run /${runCatching { PluginPortalBase.plugin.commandName }.getOrDefault("pp")} recognize."
+        "put it in the ${currentPluginFolder()}, then run /${runCatching { PluginPortalBase.plugin.commandName }.getOrDefault("pp")} recognize."
 }
 
 /** The name a server loads this JAR as (plugin.yml name or Velocity id), or null when it has none. */
