@@ -40,6 +40,7 @@ data class Plugin(
             MarketplacePlatform.HANGAR -> it.hangar
             MarketplacePlatform.SPIGOTMC -> it.spigotmc
             MarketplacePlatform.POLYMART -> it.polymart
+            MarketplacePlatform.ORE -> it.ore
         }
     }
 }
@@ -49,9 +50,11 @@ data class Platforms(
     val modrinth: ModrinthPlatformEntry?,
     val spigotmc: SpigotMCPlatformEntry?,
     val hangar: HangarPlatformEntry?,
-    val polymart: PolymartPlatformEntry?
+    val polymart: PolymartPlatformEntry?,
+    /** Sponge plugins on Ore; only v4 answers fill it. */
+    val ore: OrePlatformEntry? = null,
 ) {
-    val best get() = modrinth ?: polymart ?: hangar ?: spigotmc
+    val best get() = modrinth ?: polymart ?: hangar ?: spigotmc ?: ore
     val bestDownloadable get() = asList().firstOrNull { Config.isDownloadPlatformEnabled(it.platform) }
     val available get() = asList().map(PlatformPlugin::platform)
     val availableDownloadPlatforms get() = asList()
@@ -63,10 +66,11 @@ data class Platforms(
         spigotmc?.entryId -> spigotmc
         hangar?.entryId -> hangar
         polymart?.entryId -> polymart
+        ore?.entryId -> ore
         else -> null
     }
 
-    fun asList(): List<PlatformPlugin> = arrayOf(modrinth, hangar, spigotmc, polymart).filterNotNull()
+    fun asList(): List<PlatformPlugin> = arrayOf(modrinth, hangar, spigotmc, polymart, ore).filterNotNull()
     fun has(platform: MarketplacePlatform): Boolean = available.contains(platform)
 }
 
@@ -233,6 +237,21 @@ class HangarPlatformEntry(
     val stars: Int,
 ) : PlatformPlugin(entryId, platform, platformId, author, description, iconURL, downloads, lastModified, versions) {
     override val webpageURL: String get() = "https://hangar.papermc.io/${author}/${platformId}"
+}
+
+class OrePlatformEntry(
+    entryId: String,
+    platform: MarketplacePlatform,
+    platformId: String,
+    author: String,
+    description: String?,
+    iconURL: String?,
+    downloads: Int,
+    lastModified: Date?,
+    versions: List<Version>,
+    private val url: String?,
+) : PlatformPlugin(entryId, platform, platformId, author, description, iconURL, downloads, lastModified, versions) {
+    override val webpageURL: String get() = url ?: "https://ore.spongepowered.org"
 }
 
 data class SpigotMCRating(

@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.common.v4
 
 import gg.flyte.pluginportal.common.types.HangarPlatformEntry
 import gg.flyte.pluginportal.common.types.ModrinthPlatformEntry
+import gg.flyte.pluginportal.common.types.OrePlatformEntry
 import gg.flyte.pluginportal.common.types.PlatformPlugin
 import gg.flyte.pluginportal.common.types.Platforms
 import gg.flyte.pluginportal.common.types.Plugin
@@ -35,6 +36,7 @@ fun V4Project.toPlugin(): Plugin {
                 SpigotMCRating(l.rating?.count?.int() ?: 0, l.rating?.average ?: 0.0))
             MarketplacePlatform.POLYMART -> PolymartPlatformEntry(id, platform, l.id, author, summary, icon, l.downloads.int(), updated, emptyList(),
                 PolymartRating(l.reviews?.count?.int() ?: 0, l.reviews?.stars ?: 0.0), l.price?.let { PolymartPremium(it.amount, it.currency) })
+            MarketplacePlatform.ORE -> OrePlatformEntry(id, platform, l.id, author, summary, icon, l.downloads.int(), updated, emptyList(), l.url)
         }
     }
     // GitHub listings have no entry and stay out of the chat views.
@@ -45,6 +47,7 @@ fun V4Project.toPlugin(): Plugin {
             entry(MarketplacePlatform.SPIGOTMC) as SpigotMCPlatformEntry?,
             entry(MarketplacePlatform.HANGAR) as HangarPlatformEntry?,
             entry(MarketplacePlatform.POLYMART) as PolymartPlatformEntry?,
+            entry(MarketplacePlatform.ORE) as OrePlatformEntry?,
         ),
         Date(0), Date(0),
     )
