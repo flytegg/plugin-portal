@@ -101,8 +101,8 @@ class SelfUpdateTest {
 
     private fun decide(
         m: SelfUpdate.Manifest, current: String = "4.0.0", channel: String = "stable", auto: Boolean = true,
-        manual: Boolean = false, failed: Set<String> = emptySet(),
-    ) = SelfUpdate.decide(m, current, channel, auto, manual, "install-1", failed, "paper", "1.21.4", 21, "pp")
+        manual: Boolean = false, failed: Set<String> = emptySet(), platform: String = "paper",
+    ) = SelfUpdate.decide(m, current, channel, auto, manual, "install-1", failed, platform, "1.21.4", 21, "pp")
 
     private fun parsed(vararg releases: String, bad: List<String> = emptyList(), minSafe: String? = null) =
         SelfUpdate.parseManifest(manifest(releases.toList(), bad, minSafe))
@@ -163,6 +163,27 @@ class SelfUpdateTest {
         assertNull(d.target)
         assertTrue("needs" in d.reason, d.reason)
         assertNull(decide(parsed(entry("4.0.1", jar("a"))), failed = setOf("4.0.1")).target)
+    }
+
+    @Test fun `a Sponge server takes only a version's Sponge release, and no other server ever does`() {
+        val m = parsed(
+            entry("4.0.1", jar("main"), servers = listOf("paper", "folia", "spigot", "velocity")),
+            entry("4.0.1", spongeJar("sponge"), servers = listOf("sponge"), path = "/PluginPortal-Sponge.jar"),
+        )
+        assertEquals("$base/PluginPortal-Sponge.jar", decide(m, platform = "sponge").target.url)
+        listOf("paper", "folia", "spigot", "velocity").forEach { platform ->
+            assertEquals("$base/PluginPortal.jar", decide(m, platform = platform).target?.url, platform)
+        }
+        // A main-JAR entry that wrongly lists sponge too never reaches Bukkit or Velocity either.
+        assertNull(decide(parsed(entry("4.0.1", spongeJar("s"), servers = listOf("paper", "sponge"))), platform = "paper").target)
+    }
+
+    @Test fun `a release that names no servers is the main JAR, never Sponge's`() {
+        val m = parsed(entry("4.0.1", jar("main"), servers = emptyList()))
+        assertEquals("4.0.1", decide(m, platform = "paper").target.version)
+        val sponge = decide(m, platform = "sponge")
+        assertNull(sponge.target)
+        assertTrue("doesn't run on sponge" in sponge.reason, sponge.reason)
     }
 
     @Test fun `versions compare numerically with prereleases below releases`() {
@@ -229,6 +250,34 @@ class SelfUpdateTest {
         assertTrue("SHA-256 mismatch" in updater.lastError(), updater.lastError())
         assertEquals(1, logs.count { "SHA-256 mismatch" in it }, logs.toString())
         assertNoPartials(host)
+    }
+
+    @Test fun `a download that is the other platform's JAR is never staged`() {
+        val main = jar("main")
+        serve(manifest(listOf(entry("4.0.1", main, servers = listOf("sponge")))), main)
+        val sponge = host("4.0.0", platform = "sponge")
+        val onSponge = SelfUpdate(sponge).also { it.boot() }
+        assertFalse(File(sponge.stagingDir, "PluginPortal.jar").exists())
+        assertTrue("not the Plugin Portal JAR for sponge" in onSponge.lastError(), onSponge.lastError())
+
+        val spongeBytes = spongeJar("sponge")
+        serve(manifest(listOf(entry("4.0.1", spongeBytes))), spongeBytes)
+        val paper = host("4.0.0")
+        val onPaper = SelfUpdate(paper).also { it.boot() }
+        assertFalse(File(paper.stagingDir, "PluginPortal.jar").exists())
+        assertTrue("not the Plugin Portal JAR for paper" in onPaper.lastError(), onPaper.lastError())
+        assertNoPartials(paper)
+    }
+
+    @Test fun `a Sponge server downloads, checks and stages the Sponge JAR`() {
+        val bytes = spongeJar("new")
+        serve(manifest(listOf(entry("4.0.1", jar("main")), entry("4.0.1", bytes, servers = listOf("sponge"), path = "/PluginPortal-Sponge.jar"))), null)
+        routes["/PluginPortal-Sponge.jar"] = { it.respond(bytes) }
+        val host = host("4.0.0", platform = "sponge", applyOwnPending = true)
+
+        assertEquals("$base/PluginPortal-Sponge.jar", assertNotNull(SelfUpdate(host).boot()).target.url)
+
+        assertContentEquals(bytes, File(host.stagingDir, "PluginPortal.jar").readBytes())
     }
 
     @Test fun `a partial download is never staged`() {
@@ -413,12 +462,12 @@ class SelfUpdateTest {
 
     // Fixtures
 
-    private fun host(version: String, applyOwnPending: Boolean = false): SelfUpdate.Host {
+    private fun host(version: String, applyOwnPending: Boolean = false, platform: String = "paper"): SelfUpdate.Host {
         val plugins = File(root, "plugins").apply { mkdirs() }
         val jar = File(plugins, "PluginPortal.jar").apply { writeBytes(jar("running $version")) }
         return SelfUpdate.Host(
             logger, File(plugins, "PluginPortal"), jar, File(plugins, if (applyOwnPending) "PluginPortal/pending-updates" else "update"),
-            version, "paper", "1.21.4", "pp", applyOwnPending,
+            version, platform, "1.21.4", "pp", applyOwnPending,
         ).apply {
             apiBase = base
             keys = trusted()
@@ -446,21 +495,18 @@ class SelfUpdateTest {
 
     private fun entry(
         version: String, jar: ByteArray, channel: String = "stable", percent: Int = 100, paused: Boolean = false,
-        java: Int = 17, mc: String = ">=1.18.2",
+        java: Int = 17, mc: String = ">=1.18.2", servers: List<String> = listOf("paper", "velocity"), path: String = "/PluginPortal.jar",
     ) = """    {
       "version": "$version",
       "channel": "$channel",
-      "url": "BASE/PluginPortal.jar",
+      "url": "BASE$path",
       "sha256": "${sha256(jar)}",
       "size": ${jar.size},
       "published": "2026-12-08T00:00:00.000Z",
       "notes": "Fixes things.",
       "requires": {
         "java": $java,
-        "servers": [
-          "paper",
-          "velocity"
-        ],
+        "servers": [${servers.joinToString(",") { "\n          \"$it\"" }}${if (servers.isEmpty()) "" else "\n        "}],
         "mc": "$mc"
       },
       "rollout": {
@@ -487,6 +533,13 @@ ${releases.joinToString(",\n")}
         JarOutputStream(out).use { jar ->
             jar.putNextEntry(JarEntry("plugin.yml")); jar.write("name: PluginPortal\nversion: $content\n".toByteArray())
             jar.putNextEntry(JarEntry("velocity-plugin.json")); jar.write("""{"id":"pluginportal"}""".toByteArray())
+        }
+    }.toByteArray()
+
+    /** Shaped like the Sponge JAR: a Sponge descriptor and no Bukkit or Velocity one. */
+    private fun spongeJar(content: String): ByteArray = ByteArrayOutputStream().also { out ->
+        JarOutputStream(out).use { jar ->
+            jar.putNextEntry(JarEntry("META-INF/sponge_plugins.json")); jar.write("""{"plugins":[{"id":"pluginportal","version":"$content"}]}""".toByteArray())
         }
     }.toByteArray()
 

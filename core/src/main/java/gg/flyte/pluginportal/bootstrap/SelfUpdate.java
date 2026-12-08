@@ -88,7 +88,7 @@ public final class SelfUpdate {
 
         /**
          * @param stagingDir Bukkit's update folder, or Velocity's pending-updates directory.
-         * @param platform paper, folia, spigot or velocity.
+         * @param platform paper, folia, spigot, velocity or sponge.
          * @param minecraft the server's Minecraft version; null on a proxy.
          * @param applyOwnPending true on Velocity, which has no update folder: the bootstrap moves its own staged JAR into place.
          */
@@ -285,7 +285,7 @@ public final class SelfUpdate {
             File part = File.createTempFile("PluginPortal-", ".part", host.stagingDir);
             try {
                 download(release, part);
-                checkJar(part);
+                checkJar(part, host.platform);
                 move(part, target);
             } finally {
                 Files.deleteIfExists(part.toPath());
@@ -355,14 +355,24 @@ public final class SelfUpdate {
     /** Why a release can't run here, or null when it can. */
     static String unmet(Release r, String platform, String minecraft, int java) {
         if (r.java > java) return "needs Java " + r.java;
-        if (!r.servers.isEmpty() && !r.servers.contains(platform) && !("paper".equals(platform) && r.servers.contains("spigot"))) {
-            return "doesn't run on " + platform;
-        }
+        if (!runsOn(r, platform)) return "doesn't run on " + platform;
         if (minecraft != null && !r.minecraft.isEmpty() && !"*".equals(r.minecraft)) {
             if (!r.minecraft.startsWith(">=")) return "has a Minecraft range this version can't read";
             if (compareVersions(minecraft, r.minecraft.substring(2)) < 0) return "needs Minecraft " + r.minecraft;
         }
         return null;
+    }
+
+    /**
+     * Sponge has its own JAR, listed as a separate release of the same version. A Sponge server takes only a
+     * release that names sponge; every other server never takes one that does. An empty list (older manifests)
+     * means the main JAR.
+     */
+    static boolean runsOn(Release r, String platform) {
+        boolean sponge = r.servers.contains("sponge");
+        if ("sponge".equals(platform)) return sponge;
+        if (sponge) return false;
+        return r.servers.isEmpty() || r.servers.contains(platform) || ("paper".equals(platform) && r.servers.contains("spigot"));
     }
 
     /** A stable 0-99 bucket per install and release, so a rollout reaches different servers first each time. */
@@ -623,10 +633,13 @@ public final class SelfUpdate {
         }
     }
 
-    private static void checkJar(File file) throws IOException {
+    /** The download must be the JAR this server runs: the Sponge JAR on Sponge, the main JAR everywhere else. */
+    static void checkJar(File file, String platform) throws IOException {
         try (JarFile jar = new JarFile(file)) {
-            if (jar.getEntry("plugin.yml") == null || jar.getEntry("velocity-plugin.json") == null) {
-                throw new IOException("the download is not a Plugin Portal JAR");
+            boolean sponge = jar.getEntry("META-INF/sponge_plugins.json") != null;
+            boolean main = jar.getEntry("plugin.yml") != null && jar.getEntry("velocity-plugin.json") != null;
+            if ("sponge".equals(platform) ? !sponge || main : !main || sponge) {
+                throw new IOException("the download is not the Plugin Portal JAR for " + platform);
             }
         }
     }

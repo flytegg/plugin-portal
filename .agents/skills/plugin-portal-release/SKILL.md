@@ -6,8 +6,14 @@ description: Build, smoke-test, publish, and verify Plugin Portal Minecraft rele
 # Plugin Portal Release
 
 Use this project-local skill when publishing Plugin Portal from this repository. Plugin Portal
-builds one public `out/PluginPortal-<x.y.z>.jar`; premium behavior is controlled by runtime
-entitlement and server-side enforcement, not a second artifact.
+builds two public JARs: `out/PluginPortal-<x.y.z>.jar` for the Bukkit family and Velocity, and the
+experimental `out/PluginPortal-Sponge-<x.y.z>.jar` (`./gradlew shadowJar` builds both). Premium
+behavior is controlled by runtime entitlement and server-side enforcement, not another artifact.
+
+Self-updates: run `bun run release:add` once per JAR of a version, each with its own URL. The
+Sponge JAR becomes that version's Sponge release (`requires.servers: ["sponge"]`); the bootstrap
+gives it only to Sponge servers and never gives the main JAR to them. `release:upload` takes each
+JAR in turn; the file's hash picks its release. `release:rollout` and `release:pull` act on both.
 
 ## Release Channels
 
