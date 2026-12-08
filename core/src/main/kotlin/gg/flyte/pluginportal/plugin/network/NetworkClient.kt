@@ -184,7 +184,7 @@ class NetworkClient(private val runtime: PortalRuntime) : AutoCloseable {
 
     private fun notLinked(): String {
         val self = if (platform == "velocity") "proxy" else "server"
-        return "This $self isn't linked. Run /${runtime.commandName} link in the $self console."
+        return "This $self isn't linked. Run /${runtime.commandName} link in its console."
     }
 
     private fun request(route: String, data: JsonObject? = null, authenticated: Boolean = true): JsonObject {
