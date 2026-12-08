@@ -87,6 +87,7 @@ class OnboardingTest {
     @Test
     fun `with the API down it warns once and tries again next start`() {
         handInstalled()
+        premium()
         System.setProperty("pluginportal.apiUrl", "http://127.0.0.1:${ServerSocket(0).use { it.localPort }}")
         val lines = logs { Onboarding.runAtStartup() }
         assertEquals(1, lines.count { "tries again on the next start" in it }, lines.joinToString("\n"))
@@ -95,16 +96,14 @@ class OnboardingTest {
     }
 
     @Test
-    fun `without Premium it only counts, tracks nothing, and names Premium`() {
+    fun `without Premium it says nothing, tracks nothing and asks the catalog nothing`() {
         val (jar, custom) = handInstalled()
         val lines = logs { Onboarding.runAtStartup() }
 
         assertTrue(LocalPluginCache.none { it.name == "Fixture" }, "recognition is Premium: nothing is tracked")
         assertTrue(jar.isFile && custom.isFile, "nothing is renamed or moved")
-        assertEquals(1, api.requests.count { it.startsWith("/v4/identify") })
-        val summary = lines.joinToString("\n")
-        assertTrue("found 1 of your 2 plugins" in summary, summary)
-        assertTrue("/pp recognizeAll" in summary && "/pp key set" in summary, summary)
-        assertEquals(0 to 2, ServerTelemetryManager.pluginCounts, "telemetry counts nothing as tracked")
+        assertEquals(0, api.requests.count { it.startsWith("/v4/identify") })
+        assertFalse(lines.any { "Premium" in it || "catalog" in it }, lines.joinToString("\n"))
+        assertFalse(PortalApplication.runtime.config.getBoolean("Onboarding.Done", false), "it runs once a key is added")
     }
 }

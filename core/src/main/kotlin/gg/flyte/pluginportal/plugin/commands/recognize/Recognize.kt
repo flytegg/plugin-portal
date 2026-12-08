@@ -50,9 +50,8 @@ object Recognize {
      * Tracks every JAR in [files] the catalog knows by its exact file: Polymart's embedded product data, or one
      * `POST /v4/identify` by hash. Never by name. Null when the catalog could not be asked.
      * [renameFiles] renames recognized JARs to Plugin Portal's file names, as `/pp recognizeAll` always has.
-     * With [track] false it only counts: nothing is tracked, saved or renamed (onboarding without Premium).
      */
-    fun recognize(files: List<File>, channel: String?, renameFiles: Boolean, track: Boolean = true): Recognition? {
+    fun recognize(files: List<File>, channel: String?, renameFiles: Boolean): Recognition? {
         val unrecognized = mutableListOf<File>()
         val recognized = mutableListOf<LocalPlugin>()
         val withPolymart = files.associateWith(::getPolymartData)
@@ -66,12 +65,12 @@ object Recognize {
                 return@forEach
             }
             log("Found Polymart plugin - ID: ${data.id}, Title: ${data.title}, Version: ${data.version}")
-            recognized += data.getNewLocalPlugin(project.id, HashType.SHA256.hash(file), HashType.SHA512.hash(file)).also { if (track) LocalPluginCache.add(it) }
+            recognized += data.getNewLocalPlugin(project.id, HashType.SHA256.hash(file), HashType.SHA512.hash(file)).also(LocalPluginCache::add)
         }
 
         val byHash = withPolymart.filterValues { it == null }.keys.associateBy { JarHashes(HashType.SHA256.hash(it), HashType.SHA512.hash(it)) }
         val identified = V4Identify.identify(byHash.keys.toList()) ?: run {
-            if (track && recognized.isNotEmpty()) LocalPluginCache.save()
+            if (recognized.isNotEmpty()) LocalPluginCache.save()
             return null
         }
         byHash.forEach { (hashes, file) ->
@@ -80,17 +79,14 @@ object Recognize {
                 unrecognized += file
                 return@forEach
             }
-            recognized += local
-            if (!track) return@forEach
             log("Found plugin ${local.platform} ${local.name} ${local.version} from ${file.name}")
             LocalPluginCache.add(local)
+            recognized += local
             // Never replace another JAR that already has this name; the plugin is tracked by hash either way.
             if (renameFiles) File(file.parentFile, "[PP] ${local.name.replace(Regex("[/\\\\]"), "")} (${local.platform}).jar").takeUnless(File::exists)?.let(file::renameTo)
         }
-        if (track) {
-            LocalPluginCache.save()
-            log("Finished recognizing plugins. Found ${recognized.size}/${files.size}")
-        }
+        LocalPluginCache.save()
+        log("Finished recognizing plugins. Found ${recognized.size}/${files.size}")
         return Recognition(recognized, unrecognized)
     }
 

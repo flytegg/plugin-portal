@@ -29,21 +29,20 @@ object Onboarding {
             val scan = Recognize.scanFolder() ?: return
             ServerTelemetryManager.pluginCounts = scan.tracked to scan.untracked.size
             if (done || !Features.RECOGNISE.isEnabled()) return
+            // Recognition is Premium, and onboarding never advertises it (Dawson, 2026-12-08). Without a key it
+            // stays silent and runs on the first start after a key is added.
+            if (!PortalApplication.isAuthed()) return
 
-            // Recognizing installed plugins is Premium (Dawson, 2026-12-08: "a big reason people actually pay").
-            // Without Premium it only counts what Premium would track, and says so.
-            val premium = PortalApplication.isAuthed()
-            val recognition = Recognize.recognize(scan.untracked, channel = null, renameFiles = false, track = premium)
+            val recognition = Recognize.recognize(scan.untracked, channel = null, renameFiles = false)
                 ?: return runtime.logger.warning("Could not reach the Plugin Portal catalog to recognize your plugins. Plugin Portal tries again on the next start.")
-            val tracked = scan.tracked + if (premium) recognition.recognized.size else 0
-            val recognizable = if (premium) 0 else recognition.recognized.size
-            ServerTelemetryManager.pluginCounts = tracked to recognition.unrecognized.size + recognizable
+            val tracked = scan.tracked + recognition.recognized.size
+            ServerTelemetryManager.pluginCounts = tracked to recognition.unrecognized.size
 
             val updates = if (tracked > 0 && Features.UPDATE.isEnabled()) MarketplacePluginCache.refreshUpdateCount() else null
-            val result = OnboardingSummary(tracked, recognition.unrecognized.size, if (tracked == 0) 0 else updates, recognizable)
+            val result = OnboardingSummary(tracked, recognition.unrecognized.size, if (tracked == 0) 0 else updates)
             summary = result
             if (updates != null) MarketplacePluginCache.markUpdatesAnnounced()
-            onboardingLines(result, "/${runtime.commandName}", premium).forEach(runtime.logger::info)
+            onboardingLines(result, "/${runtime.commandName}", PluginPortalBase.info.hasPremiumEntitlement()).forEach(runtime.logger::info)
 
             runtime.config.set(DONE_PATH, true)
             runtime.saveConfig()
