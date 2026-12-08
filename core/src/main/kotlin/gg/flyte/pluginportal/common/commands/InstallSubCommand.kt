@@ -26,12 +26,15 @@ import gg.flyte.pluginportal.common.v4.PluginChanges
 import gg.flyte.pluginportal.common.v4.V4Target
 import gg.flyte.pluginportal.common.v4.changeNotes
 import gg.flyte.pluginportal.common.v4.offeredChoice
-import gg.flyte.pluginportal.common.v4.refusal
+import gg.flyte.pluginportal.common.v4.refusalParts
+import gg.flyte.pluginportal.common.v4.marketplaceOf
 import gg.flyte.pluginportal.common.v4.knownDependencies
 import gg.flyte.pluginportal.common.util.sendMissingDependencies
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import net.kyori.adventure.audience.Audience
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
 import revxrsal.commands.annotation.*
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
@@ -113,10 +116,19 @@ class InstallSubCommand {
                             if (options.version != null) audience.sendInfo("${plugin.name} is excluded from updateAll because you installed a specific version.")
                         }
                         is ChangeResult.Refused -> {
-                            val offer = result.answer.offeredChoice()
                             val requested = InstallChoice(options.channel, options.version, ignoreServerType, ignoreMinecraftVersion)
-                            if (offer == null) audience.sendFailure(result.answer.refusal())
-                            else audience.sendFailure(result.answer.refusal(), offer.lead, (requested + offer).installCommand(targetPlatform.platformId, targetPlatform.platform))
+                            val refusal = result.answer.refusalParts()
+                            // Another marketplace's listing fits as asked; that beats an opt-in that may not load.
+                            val elsewhere = result.answer.alternative?.let { marketplaceOf(it.marketplace) }?.let { market ->
+                                plugin.platform(market)?.let { listing ->
+                                    Component.join(JoinConfiguration.newlines(), textSecondary(refusal.elsewhere.orEmpty()),
+                                        commandLine(requested.lead, requested.installCommand(listing.platformId, market)))
+                                }
+                            }
+                            val offer = result.answer.offeredChoice()?.takeIf { elsewhere == null }?.let {
+                                commandLine(it.lead, (requested + it).installCommand(targetPlatform.platformId, targetPlatform.platform))
+                            }
+                            audience.sendRefusal(refusal, elsewhere, offer)
                         }
                         is ChangeResult.Failed -> audience.sendFailure(result.reason)
                         is ChangeResult.UpToDate, is ChangeResult.AlreadyOn -> audience.sendInfo("${plugin.name} is already installed.")

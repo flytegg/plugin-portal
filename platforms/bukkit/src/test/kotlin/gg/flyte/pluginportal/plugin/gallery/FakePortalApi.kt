@@ -99,10 +99,16 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
             path == "/v4/resolve" -> {
                 val plugin = find(query["ref"].orEmpty())
                     ?: return exchange.reply(404, """{"code":"project_not_found","detail":"No plugin matches ${query["ref"]}.","status":404}""")
-                val result = pick(plugin, query["server"].orEmpty(), query["mc"], query["channel"], query["version"], query["from"], query["current"],
+                fun pickFrom(from: String?) = pick(plugin, query["server"].orEmpty(), query["mc"], query["channel"], query["version"], from, query["current"],
                     excluded(query["exclude"]), query["prefer"])
+                val result = pickFrom(query["from"])
+                // With from, when nothing there fits: the listing elsewhere that fits, as the API names it.
+                @Suppress("UNCHECKED_CAST")
+                val alternative = if (result.pick != null || query["from"] == null) null else pickFrom(null).pick?.let { other ->
+                    mapOf("marketplace" to (other["download"] as Map<String, Any?>)["marketplace"], "version" to other["version"])
+                }
                 exchange.json(mapOf("project" to ref(plugin), "pick" to result.pick, "reason" to result.reason, "skipped" to result.skipped,
-                    "dependencies" to result.pick?.let { dependencies(plugin.name) }.orEmpty()) +
+                    "alternative" to alternative, "dependencies" to result.pick?.let { dependencies(plugin.name) }.orEmpty()) +
                     (if (query["current"] != null) mapOf("update" to result.update) else emptyMap()))
             }
             path == "/v4/updates" -> {
@@ -230,7 +236,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
         val running = entries.firstOrNull { it.second.versionNumber == current }?.second
         val skipped = mutableListOf<Pair<Version, Map<String, Any?>>>()
         fun skip(v: Version, why: String, override: String? = null) {
-            skipped += v to mapOf("id" to "ver_${v.versionNumber}", "version" to v.versionNumber, "why" to why, "override" to override)
+            skipped += v to mapOf("id" to "ver_${v.versionNumber}", "version" to v.versionNumber, "why" to why, "override" to override,
+                "prerelease" to !v.releaseChannel.equals("release", true))
         }
         val fits = entries.filter { (_, v) ->
             val types = v.serverTypes.map { it.name.lowercase() }
@@ -243,9 +250,10 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
             }
         }.filter { (_, v) -> current == null || (running?.let { v.releasedAt.after(it.releasedAt) } ?: (v.versionNumber != current)) }
         val chosen = fits.firstOrNull()
+        // Like the API: on the stable channel, stable builds' reasons first.
         val newerSkips = skipped.filter { (v, _) ->
             (chosen == null || v.releasedAt.after(chosen.second.releasedAt)) && (running == null || v.releasedAt.after(running.releasedAt)) && v.versionNumber != current
-        }.map { it.second }
+        }.map { it.second }.sortedBy { channel != "beta" && it["prerelease"] == true }
         if (chosen == null) return Picked(null, if (current != null) "up to date" else "no version fits this server", newerSkips, null)
 
         val (entry, v) = chosen

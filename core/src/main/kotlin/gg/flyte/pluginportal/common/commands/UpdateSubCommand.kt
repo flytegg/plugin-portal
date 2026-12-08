@@ -17,7 +17,7 @@ import gg.flyte.pluginportal.common.v4.PluginChanges
 import gg.flyte.pluginportal.common.v4.V4Resolve
 import gg.flyte.pluginportal.common.v4.changeNotes
 import gg.flyte.pluginportal.common.v4.offeredOverride
-import gg.flyte.pluginportal.common.v4.refusal
+import gg.flyte.pluginportal.common.v4.refusalParts
 import gg.flyte.pluginportal.common.v4.skippedText
 import net.kyori.adventure.audience.Audience
 import revxrsal.commands.annotation.*
@@ -119,9 +119,9 @@ class UpdateSubCommand {
 
     /** The installed build stays. Offers the API's override, as a plugin flag, when it has one. */
     private fun sendNoCompatibleUpdate(audience: Audience, localPlugin: LocalPlugin, answer: V4Resolve) {
-        val message = answer.refusal(stays = localPlugin.version)
-        val flag = answer.offeredOverride()?.second ?: return audience.sendFailure(message)
-        audience.sendFailure(message, overrideLead(flag), "/pp update ${localPlugin.platformId.quotedArgument()} --byId $flag")
+        val flag = answer.offeredOverride()?.second
+        audience.sendRefusal(answer.refusalParts(stays = localPlugin.version),
+            offer = flag?.let { commandLine(overrideLead(it), "/pp update ${localPlugin.platformId.quotedArgument()} --byId $it") })
     }
 
     private fun sendSkippedNewer(audience: Audience, localPlugin: LocalPlugin, answer: V4Resolve) {

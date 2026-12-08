@@ -318,6 +318,33 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `a refusal from one marketplace leads with the stable reason and offers the marketplace that fits`() {
+        TestServer.fixtures.removeIf { it.name == "Split" }
+        TestServer.fixtures += Plugin("split", "Split", 0, Platforms(
+            ModrinthPlatformEntry("m-split", MarketplacePlatform.MODRINTH, "split", "fixture", null, null, 0, null, listOf(
+                version("Split", "2.1-beta", channel = "beta", released = 2_000_000_000_000),
+                version("Split", "2.0", types = listOf(otherType()), released = 1_900_000_000_000),
+            ), 0, Date(0)),
+            null,
+            HangarPlatformEntry("h-split", MarketplacePlatform.HANGAR, "Hsplit", "fixture", null, null, 0, null, listOf(version("Split", "1.9")), 0),
+            null,
+        ), Date(0), Date(0))
+
+        val refusal = text(console("pp install Split --from modrinth"))
+        assertTrue(records("Split").isEmpty(), refusal)
+        val lines = refusal.lines().map(String::trim)
+        val stable = lines.indexOfFirst { it.startsWith("2.0: built for ${otherType().name.lowercase()}") }
+        val elsewhere = lines.indexOfFirst { it.startsWith("Hangar has 1.9 for this server.") }
+        val beta = lines.indexOfFirst { it.startsWith("2.1-beta: beta.") }
+        assertTrue(stable > 0 && elsewhere > stable && beta > elsewhere, refusal)
+        // The other marketplace fits as asked, so it is the only command offered, and it installs from there.
+        val offered = Regex("/pp install [^\\n]+").findAll(refusal).single().value.trim()
+        assertEquals("/pp install Hsplit --from hangar --byId", offered)
+        console(offered.removePrefix("/"))
+        assertEquals(MarketplacePlatform.HANGAR to "1.9", records("Split").single().let { it.platform to it.version })
+    }
+
+    @Test
     fun `a build for another server type installs only with --ignoreServerType, which the API has no override hint for`() {
         catalog("OtherType", version("OtherType", "1.0", types = listOf(otherType())))
         val refusal = text(console("pp install OtherType"))

@@ -88,6 +88,26 @@ class V4AnswersTest {
         assertTrue(answer.offeredChoice()!!.ignoreMinecraftVersion)
 
         assertEquals("beta", V4Resolve(answer.project, null, "up to date", listOf(V4Skip("v", "2.0-beta", "beta", "--channel beta")), null).offeredChoice()?.channel)
+    }
+
+    @Test
+    fun `a refusal leads with the stable build's reason, then the marketplace that fits, then prereleases, one per line`() {
+        val answer = V4Resolve(V4ProjectRef("prj_via", "ViaVersion"), null, "no version fits this server", listOf(
+            V4Skip("ver_3", "5.12.3", "built for folia/paper/velocity, not spigot", null),
+            V4Skip("ver_s2", "5.12.4-SNAPSHOT+1147", "built for folia/paper/velocity, not spigot", null, prerelease = true),
+            V4Skip("ver_s1", "5.12.4-SNAPSHOT+1146", "built for folia/paper/velocity, not spigot", null, prerelease = true),
+            V4Skip("ver_s0", "5.12.4-SNAPSHOT+1145", "built for folia/paper/velocity, not spigot", null, prerelease = true),
+        ), null, alternative = V4Alternative("spigot", "5.12.2"))
+
+        assertEquals(listOf(
+            "No version of ViaVersion fits this server.",
+            "5.12.3: built for folia/paper/velocity, not spigot.",
+            "SpigotMC has 5.12.2 for this server.",
+            "5.12.4-SNAPSHOT+1147: built for folia/paper/velocity, not spigot.",
+            "5.12.4-SNAPSHOT+1146: built for folia/paper/velocity, not spigot.",
+        ), answer.refusalParts().lines)
+        assertEquals(answer.refusalParts().lines.joinToString(" "), answer.refusal())
+        assertNull(answer.copy(alternative = null).refusalParts().elsewhere)
         assertNull(V4Resolve(answer.project, null, "up to date", listOf(V4Skip("v", "3.0", "flagged", "--allow-flagged")), null).offeredChoice())
     }
 

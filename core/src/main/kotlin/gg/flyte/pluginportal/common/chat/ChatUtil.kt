@@ -9,6 +9,7 @@ import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.identity.Identity
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.event.HoverEvent
@@ -106,9 +107,26 @@ fun Audience.sendInfo(msg: String, lead: String, command: String) = sendWithComm
 private fun Audience.sendWithCommand(level: Status, msg: String, lead: String, command: String) = sendMessage(
     status(level, msg)
         .append(Component.newline())
-        .append(textSecondary(lead))
-        .append(textPrimary(command).suggestCommand(command).showOnHover("Click to fill in this command"))
+        .append(commandLine(lead, command))
         .boxed()
+)
+
+/** [lead] and the exact [command]. Click fills it in; the console shows it as text. */
+fun commandLine(lead: String, command: String): Component =
+    textSecondary(lead).append(textPrimary(command).suggestCommand(command).showOnHover("Click to fill in this command"))
+
+/**
+ * A refusal, one reason per line in [Refusal] order. [elsewhere] replaces the other marketplace's sentence with
+ * a line that has its command; [offer] is the opt-in command, last.
+ */
+fun Audience.sendRefusal(refusal: gg.flyte.pluginportal.common.v4.Refusal, elsewhere: Component? = null, offer: Component? = null) = sendMessage(
+    Component.join(JoinConfiguration.newlines(), buildList {
+        add(status(Status.FAILURE, refusal.lead))
+        refusal.stable.forEach { add(textSecondary(it)) }
+        (elsewhere ?: refusal.elsewhere?.let(::textSecondary))?.let(::add)
+        refusal.prerelease.forEach { add(textSecondary(it)) }
+        offer?.let(::add)
+    }).boxed()
 )
 
 

@@ -87,7 +87,11 @@ data class V4Pick(
     val download: V4Source?,
 )
 
-data class V4Skip(val id: String, val version: String, val why: String, val override: String?)
+/** [prerelease]: a beta, alpha or prerelease build. On the stable channel the API lists stable builds first. */
+data class V4Skip(val id: String, val version: String, val why: String, val override: String?, val prerelease: Boolean = false)
+
+/** With `from`, when nothing there fits: another marketplace's listing that has [version] for this server. */
+data class V4Alternative(val marketplace: String, val version: String)
 
 data class V4UpdateInfo(val sameMajor: Boolean, val renumbered: Boolean)
 
@@ -100,6 +104,7 @@ data class V4Resolve(
     val update: V4UpdateInfo?,
     /** The picked JAR's required dependencies (`depend:`), with the catalog project when the API knows it. */
     val dependencies: List<V4Dependency>? = null,
+    val alternative: V4Alternative? = null,
 )
 
 data class V4Dependency(val name: String, val project: V4ProjectRef?)
