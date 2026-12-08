@@ -8,5 +8,6 @@
 - Network frames are scoped catalog operations. Keep explicit targets, durable operation IDs, offline skipping, restart staging, and feature enforcement. The update blacklist applies to updateAll only; an explicit update of one plugin ignores it, locally and remotely. Never add arbitrary remote shell, URL, or restart execution.
 - Production endpoints are the default. Local URLs require `-Dpluginportal.dev=true`; `pluginportal.apiUrl` only applies in development.
 - Never log keys, link codes, poll secrets, node credentials, or WebSocket tickets. Do not commit runtime files or generated artifacts.
+- Sponge (experimental): before a release, or after changing the Sponge adapter or `distribution-sponge`, run `make smoke-sponge` (newest SpongeVanilla and SpongeNeo, Modrinth and Ore installs) against a seeded local stack.
 - For cross-repo changes, rebuild the API shared contracts first. Use the sibling API's `bun run smoke:network` for real OrbStack flows. Do not use production databases or credentials.
 - Keep README, COMMANDS, hosted docs, and network operating guidance consistent. Distinguish tested runtime support from compile support and local validation from cloud deployment.
