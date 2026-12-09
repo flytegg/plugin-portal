@@ -334,7 +334,7 @@ class ManagedPluginsTest {
     }
 
     @Test
-    fun `a refusal from one marketplace leads with the stable reason and offers the marketplace that fits`() {
+    fun `a refusal from one marketplace leads with the stable reason and offers the marketplace that fits, without prereleases`() {
         TestServer.fixtures.removeIf { it.name == "Split" }
         TestServer.fixtures += Plugin("split", "Split", 0, Platforms(
             ModrinthPlatformEntry("m-split", MarketplacePlatform.MODRINTH, "split", "fixture", null, null, 0, null, listOf(
@@ -351,8 +351,9 @@ class ManagedPluginsTest {
         val lines = refusal.lines().map(String::trim)
         val stable = lines.indexOfFirst { it.startsWith("2.0: built for ${otherType().name.lowercase()}") }
         val elsewhere = lines.indexOfFirst { it.startsWith("Hangar has 1.9 for this server.") }
-        val beta = lines.indexOfFirst { it.startsWith("2.1-beta: beta.") }
-        assertTrue(stable > 0 && elsewhere > stable && beta > elsewhere, refusal)
+        assertTrue(stable > 0 && elsewhere > stable, refusal)
+        // The other marketplace is the next step, so the beta's reason is left out.
+        assertTrue(lines.none { it.startsWith("2.1-beta") }, refusal)
         // The other marketplace fits as asked, so it is the only command offered, and it installs from there.
         val offered = Regex("/pp install [^\\n]+").findAll(refusal).single().value.trim()
         assertEquals("/pp install Hsplit --from hangar --byId", offered)
