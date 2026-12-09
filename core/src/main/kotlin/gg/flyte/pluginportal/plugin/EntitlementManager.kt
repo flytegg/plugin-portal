@@ -11,7 +11,7 @@ import gg.flyte.pluginportal.common.runtime.PortalRuntime
 class EntitlementManager(private val plugin: PortalRuntime) {
     private var state: EntitlementState = EntitlementState.MissingKey
 
-    private data class PremiumValidationResponse(val valid: Boolean, val message: String?)
+    private data class PremiumValidationResponse(val valid: Boolean?, val message: String?)
 
     fun loadConfiguredKey(): String? {
         // Prefer the current config key location.
@@ -99,16 +99,26 @@ class EntitlementManager(private val plugin: PortalRuntime) {
                 GSON.fromJson(response.body, PremiumValidationResponse::class.java)
             }.getOrNull()
 
-            if (response.code in 200..299 && parsed?.valid == true) {
-                plugin.logger.info("Premium entitlement verified.")
-                EntitlementState.Valid
-            } else if (response.code == 429 || response.code >= 500) {
+            when {
+                response.code in 200..299 && parsed?.valid == true -> {
+                    plugin.logger.info("Premium entitlement verified.")
+                    EntitlementState.Valid
+                }
                 // An outage is not an answer about the key. Premium stays locked, and the next premium command checks again.
-                plugin.logger.warning("Premium entitlement check failed (HTTP ${response.code}). Premium actions stay locked until the API answers.")
-                EntitlementState.ApiUnavailable("HTTP ${response.code}")
-            } else {
-                plugin.logger.warning("Premium entitlement check failed (HTTP ${response.code}). Premium actions will stay locked.")
-                EntitlementState.Invalid(parsed?.message)
+                response.code == 429 || response.code >= 500 -> {
+                    plugin.logger.warning("Premium entitlement check failed (HTTP ${response.code}). Premium actions stay locked until the API answers.")
+                    EntitlementState.ApiUnavailable("HTTP ${response.code}")
+                }
+                // The API's answer about the key.
+                parsed?.valid == false -> {
+                    plugin.logger.warning("The Plugin Portal key in config is not valid; Premium actions stay locked. Check it with /${plugin.commandName} key.")
+                    EntitlementState.Invalid(parsed?.message)
+                }
+                else -> {
+                    val failure = if (response.code in 200..299) "the API's answer could not be read" else "HTTP ${response.code}"
+                    plugin.logger.warning("Premium entitlement check failed ($failure). Premium actions stay locked.")
+                    EntitlementState.ApiUnavailable(failure)
+                }
             }
         } catch (e: Exception) {
             plugin.logger.warning("Premium entitlement check failed: ${e.message ?: e::class.simpleName}")
