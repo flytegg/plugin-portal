@@ -110,8 +110,9 @@ If the plugin has no direct download, such as a paid plugin, Plugin Portal names
 
 Without a channel, the API picks the newest stable build. `--channel beta` (or `alpha`) also allows prereleases, and updates stay on that channel.
 Plugin Portal never installs a build for another server type or another Minecraft version on its own.
-If no build qualifies, the message gives the API's reason, then one line for each skipped version: stable builds first, prereleases last.
-With `--from`, if another marketplace has a build for the server, the message names it and gives the install command for it.
+If no build qualifies, the message gives the API's reason, then the skipped versions in three lines at most, stable builds first.
+Versions with the same reason share a line, for example `5.12.3, 5.12.2, 5.12.1: built for folia/paper/velocity, not spigot.`
+With `--from`, if another marketplace has a build for the server, the message names it and gives the install command for it. It leaves out prereleases.
 Otherwise it gives the command for the alternative when there is one.
 After an install, Plugin Portal reads the new JAR's `plugin.yml`, `paper-plugin.yml`, or `velocity-plugin.json`.
 For each required dependency that is not on the server, it shows one line.

@@ -132,10 +132,11 @@ class ChatGalleryCapture {
             "5qkQnnWO", "Flyte", "Manage plugins from in game.", "${api.url}/icons/pluginportal.png", 250_000, released,
             listOf(version(PortalApplication.runtime.description.version, "PluginPortal")), 1_250, released)),
         simple("legacykits", "LegacyKits", "OldSchool", "Kits for 1.8 PvP servers.", 12_040, "3.2.0", minecraft = listOf("1.8.8")),
-        // Its stable Modrinth build is Folia-only and its newer one a beta; Hangar has a stable build for this server.
+        // Its stable Modrinth builds are Folia-only and its newer one a beta; Hangar has a stable build for this server.
         plugin("portalgate", "PortalGate",
             modrinth("pgate", "PortalGate", "Gatekeeper", "Linked portals between worlds.", 54_200,
-                listOf(version("2.1-beta", "PortalGate", channel = "beta"), version("2.0", "PortalGate", types = listOf(ServerType.FOLIA)))),
+                listOf(version("2.1-beta", "PortalGate", channel = "beta"), version("2.0", "PortalGate", types = listOf(ServerType.FOLIA)),
+                    version("1.9.1", "PortalGate", types = listOf(ServerType.FOLIA)))),
             hangar("PortalGate", "Gatekeeper", "Linked portals between worlds.", 21_300, listOf(version("1.9", "PortalGate")))),
         // Only a Folia build: another server type of the same family, which update offers with --ignoreServerType.
         simple("regionsync", "RegionSync", "Threaded", "Region-aware world sync.", 8_410, "1.1.0", types = listOf(ServerType.FOLIA)),

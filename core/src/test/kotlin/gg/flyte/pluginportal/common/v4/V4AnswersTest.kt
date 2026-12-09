@@ -90,25 +90,37 @@ class V4AnswersTest {
         assertEquals("beta", V4Resolve(answer.project, null, "up to date", listOf(V4Skip("v", "2.0-beta", "beta", "--channel beta")), null).offeredChoice()?.channel)
     }
 
-    @Test
-    fun `a refusal leads with the stable build's reason, then the marketplace that fits, then prereleases, one per line`() {
-        val answer = V4Resolve(V4ProjectRef("prj_via", "ViaVersion"), null, "no version fits this server", listOf(
-            V4Skip("ver_3", "5.12.3", "built for folia/paper/velocity, not spigot", null),
-            V4Skip("ver_s2", "5.12.4-SNAPSHOT+1147", "built for folia/paper/velocity, not spigot", null, prerelease = true),
-            V4Skip("ver_s1", "5.12.4-SNAPSHOT+1146", "built for folia/paper/velocity, not spigot", null, prerelease = true),
-            V4Skip("ver_s0", "5.12.4-SNAPSHOT+1145", "built for folia/paper/velocity, not spigot", null, prerelease = true),
-        ), null, alternative = V4Alternative("spigot", "5.12.2"))
+    private val notSpigot = "built for folia/paper/velocity, not spigot"
+    private val via = V4Resolve(V4ProjectRef("prj_via", "ViaVersion"), null, "no version fits this server", listOf(
+        V4Skip("ver_3", "5.12.3", notSpigot, null),
+        V4Skip("ver_2", "5.12.2", notSpigot, null),
+        V4Skip("ver_1", "5.12.1", notSpigot, null),
+        V4Skip("ver_0", "5.12.0", notSpigot, null),
+        V4Skip("ver_s1", "5.12.4-SNAPSHOT+1147", notSpigot, null, prerelease = true),
+        V4Skip("ver_s0", "5.12.4-SNAPSHOT+1146", "not listed for Minecraft 1.21.4", "--force", prerelease = true),
+    ), null, alternative = V4Alternative("spigot", "5.12.2"))
 
+    @Test
+    fun `a refusal merges versions that share a reason, then names the marketplace that fits, without prereleases`() {
         assertEquals(listOf(
             "No version of ViaVersion fits this server.",
-            "5.12.3: built for folia/paper/velocity, not spigot.",
+            "5.12.3, 5.12.2, 5.12.1: $notSpigot.",
             "SpigotMC has 5.12.2 for this server.",
-            "5.12.4-SNAPSHOT+1147: built for folia/paper/velocity, not spigot.",
-            "5.12.4-SNAPSHOT+1146: built for folia/paper/velocity, not spigot.",
-        ), answer.refusalParts().lines)
-        assertEquals(answer.refusalParts().lines.joinToString(" "), answer.refusal())
-        assertNull(answer.copy(alternative = null).refusalParts().elsewhere)
-        assertNull(V4Resolve(answer.project, null, "up to date", listOf(V4Skip("v", "3.0", "flagged", "--allow-flagged")), null).offeredChoice())
+        ), via.refusalParts().lines)
+        assertEquals(via.refusalParts().lines.joinToString(" "), via.refusal())
+        assertNull(V4Resolve(via.project, null, "up to date", listOf(V4Skip("v", "3.0", "flagged", "--allow-flagged")), null).offeredChoice())
+    }
+
+    @Test
+    fun `without another marketplace, prerelease reasons follow, three lines at most`() {
+        val alone = via.copy(alternative = null, skipped = via.skipped!! + V4Skip("ver_b", "5.13.0-beta", "beta", "--channel beta", prerelease = true))
+        assertNull(alone.refusalParts().elsewhere)
+        assertEquals(listOf(
+            "5.12.3, 5.12.2, 5.12.1: $notSpigot.",
+            "5.12.4-SNAPSHOT+1146: not listed for Minecraft 1.21.4.",
+            "5.13.0-beta: beta.",
+        ), alone.refusalParts().reasons)
+        assertEquals(alone.refusalParts().reasons.joinToString(" "), alone.skippedText())
     }
 
     @Test

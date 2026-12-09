@@ -122,9 +122,8 @@ fun commandLine(lead: String, command: String): Component =
 fun Audience.sendRefusal(refusal: gg.flyte.pluginportal.common.v4.Refusal, elsewhere: Component? = null, offer: Component? = null) = sendMessage(
     Component.join(JoinConfiguration.newlines(), buildList {
         add(status(Status.FAILURE, refusal.lead))
-        refusal.stable.forEach { add(textSecondary(it)) }
+        refusal.reasons.forEach { add(textSecondary(it)) }
         (elsewhere ?: refusal.elsewhere?.let(::textSecondary))?.let(::add)
-        refusal.prerelease.forEach { add(textSecondary(it)) }
         offer?.let(::add)
     }).boxed()
 )

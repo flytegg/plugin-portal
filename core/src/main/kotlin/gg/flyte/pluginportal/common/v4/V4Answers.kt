@@ -59,18 +59,19 @@ fun V4Resolve.offeredOverride(): Pair<V4Skip, String>? {
 }
 
 /**
- * Why nothing was picked, one reason per line, most useful first: the [lead], the [stable] builds' blockers,
- * [elsewhere] (another marketplace that has a version for this server), then the [prerelease] builds'.
+ * Why nothing was picked, one reason per line, most useful first: the [lead], the skipped builds' [reasons],
+ * then [elsewhere] (another marketplace that has a version for this server).
  */
-data class Refusal(val lead: String, val stable: List<String>, val elsewhere: String?, val prerelease: List<String>) {
-    val lines: List<String> get() = listOf(lead) + stable + listOfNotNull(elsewhere) + prerelease
+data class Refusal(val lead: String, val reasons: List<String>, val elsewhere: String?) {
+    val lines: List<String> get() = listOf(lead) + reasons + listOfNotNull(elsewhere)
     /** One line, for the dashboard, network results and logs. */
     override fun toString() = lines.joinToString(" ")
 }
 
 /**
- * Why nothing was picked, in the API's words: its reason and the newest skipped versions, three at most,
- * stable builds first as the API orders them. [stays] names the installed version for an update.
+ * Why nothing was picked, in the API's words: its reason and the skipped versions, stable builds first as the API
+ * orders them. When another marketplace fits, prerelease builds are left out: that marketplace is the next step.
+ * [stays] names the installed version for an update.
  */
 fun V4Resolve.refusalParts(stays: String? = null): Refusal {
     val lead = when {
@@ -79,16 +80,20 @@ fun V4Resolve.refusalParts(stays: String? = null): Refusal {
         reason == "no version fits this server" -> "No version of ${project.name} fits this ${currentServerNoun()}."
         else -> "No version of ${project.name} fits this ${currentServerNoun()}: ${reason}."
     }
-    val skips = skipped.orEmpty().take(3)
     val elsewhere = alternative?.let { alt ->
         "${marketplaceOf(alt.marketplace)?.displayName ?: alt.marketplace} has ${alt.version} for this ${currentServerNoun()}."
     }
-    return Refusal(lead, skips.filterNot { it.prerelease }.map(::skipLine), elsewhere, skips.filter { it.prerelease }.map(::skipLine))
+    return Refusal(lead, reasonLines(skipped.orEmpty().filter { alternative == null || !it.prerelease }), elsewhere)
 }
 
 fun V4Resolve.refusal(stays: String? = null): String = refusalParts(stays).toString()
 
-private fun skipLine(skip: V4Skip) = "${skip.version}: ${skip.why}."
+/**
+ * Three lines at most, in the API's order. Versions that share a reason share a line, the newest three:
+ * "5.12.3, 5.12.2, 5.12.1: built for folia/paper/velocity, not spigot."
+ */
+private fun reasonLines(skips: List<V4Skip>): List<String> = skips.groupBy { it.why }.entries.take(3)
+    .map { (why, versions) -> "${versions.take(3).joinToString(", ") { it.version }}: $why." }
 
 /**
  * The picked JAR's dependencies the catalog knows, matched by the name in `depend:`. A hint then installs the
@@ -98,7 +103,7 @@ fun V4Resolve.knownDependencies(): List<gg.flyte.pluginportal.common.types.Versi
     .mapNotNull { dependency -> dependency.project?.let { gg.flyte.pluginportal.common.types.VersionDependency(it.id, it.name, slug = dependency.name) } }
 
 /** The newest skipped versions and why, in the API's words. */
-fun V4Resolve.skippedText(): String = skipped.orEmpty().take(3).joinToString(" ", transform = ::skipLine)
+fun V4Resolve.skippedText(): String = reasonLines(skipped.orEmpty()).joinToString(" ")
 
 /** What updateAll does with one installed plugin. */
 sealed interface UpdateAllStep {
