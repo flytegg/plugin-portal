@@ -87,6 +87,9 @@ class EntitlementManagerTest {
         val warning = warnings.single()
         assertTrue("/pp key" in warning, warning)
         assertFalse("HTTP" in warning || "fixture-key" in warning, warning)
+        status = 401
+        body = "{}"
+        assertTrue(entitlement.refresh() is EntitlementState.Invalid)
     }
 
     @Test fun `an HTTP failure names its code and is not called an invalid key`() {

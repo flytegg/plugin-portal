@@ -109,8 +109,8 @@ class EntitlementManager(private val plugin: PortalRuntime) {
                     plugin.logger.warning("Premium entitlement check failed (HTTP ${response.code}). Premium actions stay locked until the API answers.")
                     EntitlementState.ApiUnavailable("HTTP ${response.code}")
                 }
-                // The API's answer about the key.
-                parsed?.valid == false -> {
+                // The API's answer about the key: valid:false, or a refusal of the key itself.
+                parsed?.valid == false || response.code == 401 || response.code == 403 -> {
                     plugin.logger.warning("The Plugin Portal key in config is not valid; Premium actions stay locked. Check it with /${plugin.commandName} key.")
                     EntitlementState.Invalid(parsed?.message)
                 }
