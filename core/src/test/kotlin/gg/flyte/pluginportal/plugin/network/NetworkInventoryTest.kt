@@ -50,7 +50,7 @@ class NetworkInventoryTest {
             val folder = File(root, if (velocity) "velocity" else "bukkit")
             val runtime = object : PortalRuntime() {
                 override val dataFolder = File(folder, "plugins/pluginportal")
-                override val logger: Logger = Logger.getAnonymousLogger()
+                override val platformLogger: Logger = Logger.getAnonymousLogger()
                 override val description = PluginDescription("PluginPortal", "4.0.0")
                 override val jarFile = File(folder, "plugins/PluginPortal.jar")
                 override val serverTypes = listOf(if (velocity) ServerType.VELOCITY else ServerType.PAPER)

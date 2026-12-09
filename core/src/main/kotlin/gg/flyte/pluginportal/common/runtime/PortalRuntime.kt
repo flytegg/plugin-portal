@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.runtime
 
+import gg.flyte.pluginportal.common.logging.PortalLogging
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import java.io.File
 import java.util.logging.Logger
@@ -21,7 +22,9 @@ data class ProxyBackend(val name: String, val address: String)
 /** Platform APIs never cross this boundary into shared services. */
 abstract class PortalRuntime : AutoCloseable {
     abstract val dataFolder: File
-    abstract val logger: Logger
+    /** The platform's own logger. Log through [logger], which also keeps warnings for `/pp dump`. */
+    protected abstract val platformLogger: Logger
+    val logger: Logger by lazy { PortalLogging(platformLogger) }
     abstract val description: PluginDescription
     abstract val server: ServerDescription
     abstract val serverTypes: List<ServerType>

@@ -17,7 +17,7 @@ class PluginInventoryTest {
     private var loaded = emptyList<InstalledPlugin>()
     private fun runtime(velocity: Boolean = false) = object : PortalRuntime() {
         override val dataFolder = File(root, "plugins/pluginportal")
-        override val logger = Logger.getAnonymousLogger()
+        override val platformLogger = Logger.getAnonymousLogger()
         override val description = PluginDescription("PluginPortal", "4")
         override val jarFile = File(root, "plugins/PluginPortal.jar")
         override val serverTypes = listOf(if (velocity) ServerType.VELOCITY else ServerType.PAPER)

@@ -45,7 +45,7 @@ class EntitlementManagerTest {
         System.setProperty("pluginportal.apiUrl", "http://127.0.0.1:${server.address.port}")
         val runtime = object : PortalRuntime() {
             override val dataFolder = File(root, "plugins/PluginPortal")
-            override val logger = Logger.getAnonymousLogger().apply {
+            override val platformLogger = Logger.getAnonymousLogger().apply {
                 useParentHandlers = false
                 addHandler(object : Handler() {
                     override fun publish(record: LogRecord) { if (record.level == Level.WARNING) warnings += record.message }

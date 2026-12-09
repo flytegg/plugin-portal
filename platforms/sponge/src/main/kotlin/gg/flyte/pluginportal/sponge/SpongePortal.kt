@@ -93,7 +93,7 @@ internal class SpongeRuntime(
     override val dataFolder: File,
     override val jarFile: File,
 ) : PortalRuntime() {
-    override val logger: Logger = Logger.getLogger("PluginPortal")
+    override val platformLogger: Logger = Logger.getLogger("PluginPortal")
     override val description get() = PluginDescription("PluginPortal", container.metadata().version().toString(), listOf("Flyte"))
     override val installDirectory: File = Sponge.game().gameDirectory().resolve("mods").toFile()
     override val updateDirectory get() = File(dataFolder, "pending-updates")

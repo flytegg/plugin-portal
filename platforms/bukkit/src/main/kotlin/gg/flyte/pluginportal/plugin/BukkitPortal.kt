@@ -51,7 +51,7 @@ class BukkitPortal(private val plugin: JavaPlugin, private val jarFile: File) : 
 
 private class BukkitRuntime(private val plugin: JavaPlugin, override val jarFile: File) : PortalRuntime() {
     override val dataFolder get() = plugin.dataFolder
-    override val logger get() = plugin.logger
+    override val platformLogger get() = plugin.logger
     override val description get() = PluginDescription(plugin.name, plugin.description.version, plugin.description.authors)
     override val server get() = ServerDescription(
         Bukkit.getName(), Bukkit.getVersion(), Bukkit.getBukkitVersion(), Bukkit.getOnlineMode(),

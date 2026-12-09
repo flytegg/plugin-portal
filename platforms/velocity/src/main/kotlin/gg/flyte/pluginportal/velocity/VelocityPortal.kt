@@ -98,7 +98,7 @@ internal class VelocityRuntime(
     override val dataFolder: File,
     override val jarFile: File = File(VelocityPluginPortal::class.java.protectionDomain.codeSource.location.toURI()),
 ) : PortalRuntime() {
-    override val logger = Logger.getLogger("PluginPortal")
+    override val platformLogger: Logger = Logger.getLogger("PluginPortal")
     override val description get() = PluginDescription("PluginPortal", proxy.pluginManager.getPlugin("pluginportal").get().description.version.orElse("unknown"), listOf("Flyte"))
     override val server get() = ServerDescription(
         "Velocity", proxy.version.version, "", proxy.configuration.isOnlineMode,

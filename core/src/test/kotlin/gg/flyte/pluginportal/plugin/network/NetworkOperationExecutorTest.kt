@@ -38,7 +38,7 @@ class NetworkOperationExecutorTest {
 
     private fun runtime() = object : PortalRuntime() {
         override val dataFolder = File(root, "plugins/pluginportal")
-        override val logger: Logger = Logger.getAnonymousLogger()
+        override val platformLogger: Logger = Logger.getAnonymousLogger()
         override val description = PluginDescription("PluginPortal", "4")
         override val jarFile = File(root, "plugins/PluginPortal.jar")
         override val serverTypes = listOf(ServerType.PAPER)

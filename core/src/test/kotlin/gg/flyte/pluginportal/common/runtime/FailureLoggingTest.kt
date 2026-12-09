@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.runtime
 
+import gg.flyte.pluginportal.common.logging.PortalLogging
 import gg.flyte.pluginportal.common.logging.RecentFailures
 import gg.flyte.pluginportal.common.logging.logText
 import java.util.concurrent.CountDownLatch
@@ -62,14 +63,27 @@ class FailureLoggingTest {
         assertFalse("abc123" in text)
     }
 
+    /** Like Velocity 4's Log4j bridge: it prints what it is given and ignores added handlers. */
+    private class BridgeLogger(val printed: MutableList<LogRecord>) : Logger("failure-logging-test-bridge", null) {
+        override fun addHandler(handler: Handler) {}
+        override fun isLoggable(level: Level) = true
+        override fun log(record: LogRecord) { printed += record }
+    }
+
     @Test
-    fun `recent failures keep the last warnings only`() {
-        val logger = Logger.getLogger("failure-logging-test-recent").apply { useParentHandlers = false }
-        RecentFailures.install(logger)
+    fun `recent failures are kept where Plugin Portal logs, even when the platform ignores handlers`() {
+        val printed = mutableListOf<LogRecord>()
+        val logger = PortalLogging(BridgeLogger(printed))
         logger.info("Loaded 3 plugins")
         logger.warning("Update of Foo failed: HTTP 503")
-        val lines = RecentFailures.lines()
-        assertTrue(lines.last().endsWith("WARNING Update of Foo failed: HTTP 503"))
-        assertFalse(lines.any { "Loaded 3 plugins" in it })
+        logger.log(Level.SEVERE, "Editor websocket failed", java.io.IOException("closed"))
+
+        // The platform still prints every line, at its level.
+        assertEquals(listOf("Loaded 3 plugins", "Update of Foo failed: HTTP 503", "Editor websocket failed"), printed.map { it.message })
+        assertEquals("failure-logging-test-bridge", printed.first().loggerName)
+        val lines = RecentFailures.lines().takeLast(2)
+        assertTrue(lines[0].endsWith("WARNING Update of Foo failed: HTTP 503"), lines[0])
+        assertTrue(lines[1].endsWith("SEVERE Editor websocket failed (IOException: closed)"), lines[1])
+        assertFalse(RecentFailures.lines().any { "Loaded 3 plugins" in it })
     }
 }
