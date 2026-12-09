@@ -226,6 +226,19 @@ class ChatGalleryCapture {
         refreshUpdateCheck()
     }
 
+    /** LuckyCrates' JAR was in the plugins folder before this start, yet the server did not load it. */
+    private fun seedUnloadedJar() {
+        val file = File(PortalApplication.runtime.installDirectory, "LuckyCrates.jar")
+        java.util.jar.JarOutputStream(file.outputStream()).use { jar ->
+            jar.putNextEntry(java.util.jar.JarEntry("plugin.yml"))
+            jar.write("name: LuckyCrates\nversion: 2.3.1\nmain: gallery.LuckyCrates\n".toByteArray())
+            jar.closeEntry()
+        }
+        file.setLastModified(System.currentTimeMillis() - 86_400_000)
+        LocalPluginCache.add(local("luckycrates", "LuckyCrates", "2.3.1"))
+        LocalPluginCache.save()
+    }
+
     /** Reruns the background update check that sets the join notice and the list's update buttons. */
     private fun refreshUpdateCheck() {
         MarketplacePluginCache.stopCacheLoader()
@@ -313,6 +326,7 @@ class ChatGalleryCapture {
         add("list-plugins", "List installed plugins with updates", "/pp list", before = ::seedInstalledPlugins)
         add("list-outdated", "List outdated plugins", "/pp list --outdated")
         add("list-detailed", "List installed plugins in detail", "/pp list --detailed")
+        add("list-not-loaded", "List: a JAR that was there at the last start but did not load", "/pp list", before = ::seedUnloadedJar)
         add("join-notice", "Join notice for an op", "(join)")
         add("update", "Update one plugin", "/pp update PlaceholderAPI")
         add("update-other-type", "Update refused: only a build for another server type", "/pp update RegionSync", before = {

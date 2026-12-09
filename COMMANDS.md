@@ -96,6 +96,7 @@ It stages Velocity updates in `plugins/pluginportal/pending-updates/`, and Spong
 
 `/pp list` marks installs, updates, and removals that require a restart with `Restart to apply`.
 For updates, it also shows the staged version.
+A tracked JAR that was in the plugins folder at the last start but did not load shows `not loaded at the last start; check the console`. A restart does not fix it; the server log says why it did not load.
 While the server or proxy still has a removed plugin loaded, the plugin stays in the list.
 `/pp info` reports how many changes apply after a restart.
 `/pp reload` does not load JARs.

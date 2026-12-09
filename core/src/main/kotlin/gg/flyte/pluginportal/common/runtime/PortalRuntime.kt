@@ -33,6 +33,8 @@ abstract class PortalRuntime : AutoCloseable {
     open val listen: ListenAddress? get() = null
     /** Servers this proxy forwards to; empty on Bukkit. */
     open val backends: List<ProxyBackend> get() = emptyList()
+    /** When Plugin Portal started. The server had read every plugin JAR it loads at this start by then. */
+    val startedAt: Long = System.currentTimeMillis()
 
     val inventory by lazy { PluginInventory(this) }
 

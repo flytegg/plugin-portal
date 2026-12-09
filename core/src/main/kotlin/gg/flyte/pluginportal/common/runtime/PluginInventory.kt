@@ -18,6 +18,8 @@ class PluginInventory(private val runtime: PortalRuntime) {
         val stagedVersion: String? = null,
         val managed: LocalPlugin? = null,
         val latestVersion: String? = null,
+        /** Its JAR was on disk at the last start, yet nothing by its name is running. A restart does not change that. */
+        val notLoaded: Boolean = false,
     ) {
         fun json() = JsonObject().apply {
             addProperty("name", name.take(120))
@@ -83,8 +85,10 @@ class PluginInventory(private val runtime: PortalRuntime) {
                 else -> "running"
             }
             val stagedVersion = if (state == "staged-update") replacement?.version ?: disk?.version?.takeIf { it != running?.description?.version } ?: plugin.version else null
+            // The wire has no state for this; it stays "staged-install" there, without asking for a restart.
+            val notLoaded = running == null && replacement == null && disk != null && disk.file.lastModified() < runtime.startedAt
             entries += Entry(plugin.name, plugin.version, running?.description?.version, state, stagedVersion, plugin,
-                latestVersion(plugin)?.takeIf { it != plugin.version })
+                latestVersion(plugin)?.takeIf { it != plugin.version }, notLoaded)
         }
         for (removal in removals.values) {
             val running = loaded.firstOrNull { it !in usedLoaded && it.name.lowercase() in removal.names } ?: continue
@@ -101,7 +105,7 @@ class PluginInventory(private val runtime: PortalRuntime) {
                 if (replacement == null) "running" else "staged-update", replacement?.version)
         }
         // Count unrecognized/broken pending files too, without double-counting matched replacements.
-        val count = entries.count { it.state != "running" } + pendingFiles.count { it !in usedPending }
+        val count = entries.count { it.state != "running" && !it.notLoaded } + pendingFiles.count { it !in usedPending }
         return Snapshot(entries, count)
     }
 

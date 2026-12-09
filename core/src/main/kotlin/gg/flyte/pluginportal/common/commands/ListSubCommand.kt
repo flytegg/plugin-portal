@@ -177,8 +177,11 @@ class ListSubCommand {
         }
     }
 
-    private fun restartTag(entry: PluginInventory.Entry?): Component = if (entry == null) Component.empty()
-        else Component.text(" (restart to apply${entry.stagedVersion?.let { " $it" } ?: ""})", NamedTextColor.YELLOW)
+    private fun restartTag(entry: PluginInventory.Entry?): Component = when {
+        entry == null -> Component.empty()
+        entry.notLoaded -> Component.text(" (not loaded at the last start; check the console)", NamedTextColor.YELLOW)
+        else -> Component.text(" (restart to apply${entry.stagedVersion?.let { " $it" } ?: ""})", NamedTextColor.YELLOW)
+    }
 
     private fun getOutdatedMarketplaceLine(update: MarketplaceUpdate, detailed: Boolean, console: Boolean): Component {
         val plugin = update.plugin

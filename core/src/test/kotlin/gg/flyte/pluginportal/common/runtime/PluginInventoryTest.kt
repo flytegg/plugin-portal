@@ -40,16 +40,36 @@ class PluginInventoryTest {
 
     @Test fun `installed unloaded plugin needs restart but stale cache does not`() {
         runtime().use { runtime ->
-            val file = jar(File(runtime.installDirectory, "fixture.jar"))
+            val file = jar(File(runtime.installDirectory, "fixture.jar")).apply { setLastModified(runtime.startedAt + 1_000) }
             val plugin = managed(file)
             val snapshot = runtime.inventory.snapshot(listOf(plugin))
             assertEquals("staged-install", snapshot.plugins.single().state)
+            assertFalse(snapshot.plugins.single().notLoaded)
             assertEquals(1, snapshot.restartCount)
             assertTrue(snapshot.restartRequired)
             assertFalse(snapshot.plugins.single().json().has("stagedVersion"))
             file.delete()
             assertFalse(runtime.inventory.snapshot(listOf(plugin)).restartRequired)
             assertTrue(runtime.inventory.snapshot(listOf(plugin)).plugins.isEmpty())
+        }
+    }
+
+    @Test fun `a JAR that was there at the last start but did not load needs no restart`() {
+        runtime().use { runtime ->
+            val file = jar(File(runtime.installDirectory, "fixture.jar")).apply { setLastModified(runtime.startedAt - 60_000) }
+            val plugin = managed(file)
+            val snapshot = runtime.inventory.snapshot(listOf(plugin))
+            assertTrue(snapshot.plugins.single().notLoaded)
+            assertEquals(0, snapshot.restartCount)
+            // Something by that name is running: it loaded.
+            load()
+            assertFalse(runtime.inventory.snapshot(listOf(plugin)).plugins.single().notLoaded)
+            // A replacement waits in the update folder: that one applies at the next restart.
+            loaded = emptyList()
+            jar(File(runtime.updateDirectory, "fixture.jar"), "2")
+            val staged = runtime.inventory.snapshot(listOf(plugin))
+            assertFalse(staged.plugins.single().notLoaded)
+            assertTrue(staged.restartRequired)
         }
     }
 
