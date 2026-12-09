@@ -279,6 +279,11 @@ internal fun identifyBody(files: List<Map<String, String>>, exclude: Collection<
 internal fun userAgent(pluginVersion: String, server: V4Server): String =
     "PluginPortal/$pluginVersion (${server.type}${server.mc?.let { " $it" } ?: ""})"
 
+/** The agent every Plugin Portal request sends by default, worked out once on the first request. */
+internal val defaultUserAgent: String by lazy {
+    userAgent(runCatching { PluginPortalBase.plugin.description.version }.getOrDefault("dev"), V4Server.current())
+}
+
 /** The plugin's only catalog client: search, project info, resolve, updates and identify, all under /v4. */
 object V4Api {
     /** The API's limit on plugins per updates request. */
@@ -347,7 +352,7 @@ object V4Api {
 
     private fun <T> send(url: String, body: String?, server: V4Server, type: Class<T>): V4Answer<T> {
         val response = try {
-            val request = PortalHttp.request(url).header("User-Agent", userAgent(pluginVersion, server)).header("Accept", "application/json")
+            val request = PortalHttp.request(url).setHeader("User-Agent", userAgent(pluginVersion, server)).header("Accept", "application/json")
             body?.let { request.postJson(it) }
             PortalHttp.send(request.build(), maxBodyBytes = 16L * 1024 * 1024)
         } catch (e: Exception) {

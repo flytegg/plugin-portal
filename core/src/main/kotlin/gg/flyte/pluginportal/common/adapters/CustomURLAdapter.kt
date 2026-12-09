@@ -26,7 +26,7 @@ class CustomURLAdapter : DownloadAdapter {
             // Make a HEAD request first to get headers without downloading the whole file
             val headResponse = PortalHttp.send(
                 PortalHttp.request(url)
-                    .header("User-Agent", "PluginPortal/1.0")
+                    .setHeader("User-Agent", "PluginPortal/1.0")
                     .method("HEAD", HttpRequest.BodyPublishers.noBody())
                     .build()
             )

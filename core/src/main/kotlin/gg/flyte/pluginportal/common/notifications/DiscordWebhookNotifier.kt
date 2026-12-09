@@ -155,7 +155,7 @@ object DiscordWebhookNotifier {
 
                 val request = PortalHttp.request(webhookUrl)
                     .postJson(body)
-                    .header("User-Agent", "PluginPortal/1.0")
+                    .setHeader("User-Agent", "PluginPortal/1.0")
                     .build()
 
                 val response = PortalHttp.send(request)

@@ -41,9 +41,16 @@ object PortalHttp {
 
     class ResponseTooLargeException : IOException("Response too large")
 
+    /**
+     * Every request names Plugin Portal, its version and the server ("PluginPortal/4.0.0 (paper 26.3)"), so the
+     * API can tell 4.0 installs apart from older plugins; the JDK default ("Java-http-client") says nothing.
+     * Callers that need another agent replace it with setHeader.
+     */
+    @Volatile var userAgent: () -> String = { gg.flyte.pluginportal.common.v4.defaultUserAgent }
+
     /** [timeout] bounds the whole exchange, including the response body. */
     fun request(url: String, timeout: Duration = DEFAULT_TIMEOUT): HttpRequest.Builder =
-        HttpRequest.newBuilder(URI(url)).timeout(timeout)
+        HttpRequest.newBuilder(URI(url)).timeout(timeout).setHeader("User-Agent", runCatching { userAgent() }.getOrDefault("PluginPortal"))
 
     fun HttpRequest.Builder.postJson(json: String): HttpRequest.Builder =
         header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json))

@@ -21,7 +21,7 @@ internal object HttpExternalJsonClient : ExternalJsonClient {
         // 15 s connect plus 30 s read, the former OkHttp limits.
         val request = PortalHttp.request(url, Duration.ofSeconds(45))
             .header("Accept", "application/json")
-            .header("User-Agent", "PluginPortal/1.0")
+            .setHeader("User-Agent", "PluginPortal/1.0")
             .build()
 
         val response = PortalHttp.send(request, client)
