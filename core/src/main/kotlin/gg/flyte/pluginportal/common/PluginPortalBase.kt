@@ -49,8 +49,8 @@ object PluginPortalBase {
         try {
             val apiKey = Config.getApiKey()
             if (apiKey != null) {
+                // The Premium check reports whether the key is valid; attaching it proves nothing.
                 API.enableAuthenticatedClient(apiKey)
-                plugin.logger.info("Enabled authenticated API requests")
             } else {
                 plugin.logger.info("No API key found in config - authenticated API requests not enabled")
                 plugin.logger.info("Use '/${plugin.commandName} key set <key>' to add authentication")
