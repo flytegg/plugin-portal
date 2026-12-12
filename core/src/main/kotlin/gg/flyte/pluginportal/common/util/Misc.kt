@@ -22,13 +22,17 @@ fun File.createIfNotExists() = apply {
 const val SPONGE_DESCRIPTOR = "META-INF/sponge_plugins.json"
 private val descriptorEntries = listOf("plugin.yml", "paper-plugin.yml", "velocity-plugin.json", SPONGE_DESCRIPTOR)
 
-/** The descriptor this server reads first: Sponge reads only sponge_plugins.json, even in a multi-platform JAR. */
-private fun descriptorOrder() =
-    if (ServerType.SPONGE in currentServerTypePreference()) listOf(SPONGE_DESCRIPTOR) + descriptorEntries.dropLast(1) else descriptorEntries
+/** Paper and Folia load paper-plugin.yml first when a JAR also has plugin.yml. */
+private fun descriptorOrder(serverTypes: List<ServerType>) = when {
+    ServerType.SPONGE in serverTypes -> listOf(SPONGE_DESCRIPTOR) + descriptorEntries.dropLast(1)
+    serverTypes.any { it == ServerType.FOLIA || it.platform == ServerPlatform.PAPER } ->
+        listOf("paper-plugin.yml") + (descriptorEntries - "paper-plugin.yml")
+    else -> descriptorEntries
+}
 
-fun File.getPluginYML(): Map<String, Any>? = runCatching {
+fun File.getPluginYML(serverTypes: List<ServerType> = currentServerTypePreference()): Map<String, Any>? = runCatching {
     JarFile(this).use { jar ->
-        val descriptor = descriptorOrder().firstNotNullOfOrNull { jar.getJarEntry(it) } ?: return null
+        val descriptor = descriptorOrder(serverTypes).firstNotNullOfOrNull { jar.getJarEntry(it) } ?: return null
         jar.readDescriptor(descriptor)
     }
 }.getOrNull()
@@ -70,7 +74,7 @@ fun File.requireCompatibleJar(serverTypes: List<ServerType>) {
         else jar.getJarEntry("plugin.yml") != null ||
             ((folia || serverTypes.any { it.platform == ServerPlatform.PAPER }) && jar.getJarEntry("paper-plugin.yml") != null)
         require(compatible) { "Downloaded JAR is incompatible with ${serverTypes.first().name.capitaliseFirst()}" }
-        val descriptor = getPluginYML()
+        val descriptor = getPluginYML(serverTypes)
         require(descriptor?.get("version") != null) { "Downloaded JAR has no valid plugin descriptor" }
         require(!folia || descriptor?.get("folia-supported") == true) { "Downloaded JAR is not marked as supporting Folia, so Folia would not load it" }
         val needs = (descriptor?.get("main") as? String)?.let { jar.getJarEntry(it.replace('.', '/') + ".class") }?.let(jar::javaVersionOf)

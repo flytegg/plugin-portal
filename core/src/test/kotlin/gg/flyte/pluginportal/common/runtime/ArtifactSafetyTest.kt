@@ -46,6 +46,22 @@ class ArtifactSafetyTest {
         unmarked.requireCompatibleJar(listOf(ServerType.PAPER))
         assertFailsWith<IllegalArgumentException> { paperPlugin.requireCompatibleJar(listOf(ServerType.SPIGOT, ServerType.BUKKIT)) }
     }
+    @Test fun `folia checks the paper descriptor when both descriptors exist`() {
+        fun dualJar(paperSupported: Boolean) = File(root, "dual-$paperSupported.jar").also { file ->
+            JarOutputStream(file.outputStream()).use { jar ->
+                for (name in listOf("plugin.yml", "paper-plugin.yml")) {
+                    val supported = if (name == "paper-plugin.yml") paperSupported else !paperSupported
+                    jar.putNextEntry(JarEntry(name))
+                    jar.write("name: Fixture\nversion: '1'\nmain: test.Plugin\nfolia-supported: $supported\n".toByteArray())
+                    jar.closeEntry()
+                }
+            }
+        }
+        val folia = listOf(ServerType.FOLIA)
+        assertFailsWith<IllegalArgumentException> { dualJar(false).requireCompatibleJar(folia) }
+        dualJar(true).requireCompatibleJar(folia)
+    }
+
     @Test fun `refuses a jar whose main class needs a newer Java than the server runs`() {
         fun backend(name: String, classMajor: Int) = File(root, name).also { file ->
             JarOutputStream(file.outputStream()).use {
