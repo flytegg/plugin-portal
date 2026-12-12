@@ -30,24 +30,18 @@ class CommandSenderAudience(private val sender: CommandSender) : Audience {
     override fun pointers(): Pointers = pointers
 
     override fun sendMessage(message: Component) {
-        sendNative(message) || sendFallback(message)
+        // A failed native send still runs on an Adventure server. Only Spigot needs tellraw.
+        val delivered = runCatching {
+            when {
+                nativeSendMessage != null -> nativeSendMessage.invoke(sender, message)
+                sender is Player -> SpigotChat.send(sender, message)
+                else -> return sendPlain(message)
+            }
+        }
+        if (delivered.isFailure) sendPlain(message)
     }
 
-    private fun sendNative(message: Component): Boolean = runCatching {
-        val method = nativeSendMessage ?: return false
-        method.invoke(sender, message)
-        true
-    }.getOrDefault(false)
-
-    private fun sendFallback(message: Component): Boolean = (sender as? Player)?.let { player ->
-        runCatching {
-            SpigotChat.send(player, message)
-            true
-        }.getOrDefault(false)
-    } == true || sendPlain(message)
-
-    private fun sendPlain(message: Component): Boolean = runCatching {
-        sender.sendMessage(PlainTextComponentSerializer.plainText().serialize(message))
-        true
-    }.getOrDefault(false)
+    private fun sendPlain(message: Component) {
+        runCatching { sender.sendMessage(PlainTextComponentSerializer.plainText().serialize(message)) }
+    }
 }

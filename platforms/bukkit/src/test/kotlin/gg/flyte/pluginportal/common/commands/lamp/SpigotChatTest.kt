@@ -7,6 +7,7 @@ import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
+import org.bukkit.entity.Player
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -54,6 +55,20 @@ class SpigotChatTest {
         assertTrue(dispatched.isEmpty(), "Spigot refuses commands dispatched off the main thread")
         server.scheduler.performOneTick()
         assertEquals(1, dispatched.size)
+    }
+
+    @Test
+    fun `failed native player chat falls back to plain text without scheduling tellraw`() {
+        val messages = CopyOnWriteArrayList<String>()
+        val player = object : Player by server.addPlayer() {
+            override fun sendMessage(message: Component) = error("Native delivery failed")
+            override fun sendMessage(message: String) { messages += message }
+        }
+        val audience = CommandSenderAudience(player)
+        thread { audience.sendMessage(message) }.join()
+        server.scheduler.performOneTick()
+        assertTrue(dispatched.isEmpty(), "Folia does not support the Bukkit scheduler")
+        assertEquals(listOf("List"), messages)
     }
 
     @Test
