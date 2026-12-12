@@ -1,0 +1,471 @@
+package gg.flyte.pluginportal.plugin
+
+import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.types.ModrinthPlatformEntry
+import gg.flyte.pluginportal.common.types.Platforms
+import gg.flyte.pluginportal.common.types.Plugin
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.types.enums.ServerType
+import gg.flyte.pluginportal.common.types.HangarPlatformEntry
+import gg.flyte.pluginportal.common.types.LocalPlugin
+import gg.flyte.pluginportal.common.util.currentServerTypePreference
+import gg.flyte.pluginportal.plugin.TestServer.api
+import gg.flyte.pluginportal.plugin.TestServer.catalog
+import gg.flyte.pluginportal.plugin.TestServer.console
+import gg.flyte.pluginportal.plugin.TestServer.text
+import gg.flyte.pluginportal.plugin.TestServer.version
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import java.io.File
+import java.net.ServerSocket
+import java.security.MessageDigest
+import java.util.Date
+import java.util.jar.JarFile
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+
+/** Install, update, updateAll and uninstall through the real command dispatcher against the fake API. */
+class ManagedPluginsTest {
+    @BeforeEach fun reset() = TestServer.reset()
+
+    private fun records(name: String) = LocalPluginCache.filter { it.name == name }
+
+    /** Every JAR in the plugins and update folders whose plugin.yml names [name], with its declared version. */
+    private fun jars(name: String): Map<File, String> = listOf(TestServer.installDirectory, TestServer.updateDirectory)
+        .flatMap { it.listFiles { file -> file.extension == "jar" }.orEmpty().toList() }
+        .mapNotNull { file ->
+            JarFile(file).use { jar ->
+                val yml = jar.getJarEntry("plugin.yml")?.let { jar.getInputStream(it).reader().readText() } ?: return@use null
+                if (Regex("(?m)^name: (.+)$").find(yml)?.groupValues?.get(1) != name) return@use null
+                file to Regex("(?m)^version: (.+)$").find(yml)!!.groupValues[1]
+            }
+        }.toMap()
+
+    private fun sha256(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+    private fun downloads() = api.requests.filter { it.startsWith("/files/") }
+
+    /** Replaces [name] in the catalog, as if the marketplace published new versions. */
+    private fun publish(name: String, vararg numbers: String) {
+        TestServer.fixtures.removeIf { it.name == name }
+        catalog(name, *numbers.mapIndexed { index, number -> version(name, number, released = 2_000_000_000_000 - index) }.toTypedArray())
+    }
+
+    /** A Bukkit-family server type this server doesn't run: the API skips its builds unless asked. */
+    private fun otherType(): ServerType = listOf(ServerType.PURPUR, ServerType.PUFFERFISH).first { it !in currentServerTypePreference() }
+
+    private fun premium() {
+        api.validKey = "pp_fixture_premium"
+        Config.setApiKey("pp_fixture_premium")
+        assertTrue(PortalApplication.refreshEntitlement())
+    }
+
+    @Test
+    fun `install, update and uninstall keep exactly one JAR and one matching cache record`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = records("Fixture").single()
+        val (installedFile, installedVersion) = jars("Fixture").entries.single().toPair()
+        assertEquals("1.0", installed.version)
+        assertEquals("1.0", installedVersion)
+        assertEquals(sha256(installedFile), installed.sha256)
+
+        publish("Fixture", "2.0", "1.0")
+        console("pp update Fixture")
+        val updated = records("Fixture").single()
+        assertEquals("2.0", updated.version)
+        val updateJar = jars("Fixture").entries.single { it.value == "2.0" }.key
+        assertEquals(TestServer.updateDirectory.canonicalFile, updateJar.parentFile.canonicalFile, "updates are staged for the next restart")
+        assertEquals(sha256(updateJar), updated.sha256)
+
+        console("pp uninstall Fixture")
+        assertTrue(records("Fixture").isEmpty())
+        assertEquals(emptyMap<File, String>(), jars("Fixture"))
+    }
+
+    @Test
+    fun `an update is staged under the installed JAR's file name, so Spigot's update folder applies it`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = jars("Fixture").keys.single()
+        val renamed = File(installed.parentFile, "Fixture-custom.jar")
+        assertTrue(installed.renameTo(renamed))
+
+        publish("Fixture", "2.0", "1.0")
+        console("pp update Fixture")
+        val staged = jars("Fixture").entries.single { it.value == "2.0" }.key
+        assertEquals(File(TestServer.updateDirectory, renamed.name).canonicalFile, staged.canonicalFile)
+        assertEquals(sha256(staged), records("Fixture").single().sha256)
+    }
+
+    @Test
+    fun `installing a different plugin with the same name never replaces the other plugin's JAR`() {
+        fun action(id: String) = com.google.gson.JsonObject().apply { addProperty("platform", "MODRINTH"); addProperty("id", id) }
+        catalog("Same", version("Same", "1.0"), id = "same-a")
+        catalog("Same", version("Same", "2.0"), id = "same-b")
+        assertTrue(gg.flyte.pluginportal.common.types.SocketActions().install.run(action("same-a")).success)
+        val first = jars("Same").keys.single()
+        val firstSha = sha256(first)
+
+        val refused = gg.flyte.pluginportal.common.types.SocketActions().install.run(action("same-b"))
+        assertFalse(refused.success, refused.message)
+        assertEquals(firstSha, sha256(first))
+        assertEquals(listOf("same-a"), records("Same").map { it.platformId })
+    }
+
+    @Test
+    fun `updateAll skips blacklisted, UpdateAll Exclude and Plugin Portal itself`() {
+        for (name in listOf("Wanted", "Blacklisted", "Configured")) {
+            publish(name, "1.0")
+            console("pp install $name")
+        }
+        console("pp blacklist Blacklisted")
+        assertTrue(records("Blacklisted").single().excludedFromUpdates)
+        PortalApplication.runtime.config.set("UpdateAll.Exclude", listOf("configured"))
+        PortalApplication.runtime.saveConfig()
+        for (name in listOf("Wanted", "Blacklisted", "Configured")) publish(name, "1.1", "1.0")
+        // Plugin Portal is in the catalog with a newer build; only /pp upgrade may replace it.
+        TestServer.fixtures += Plugin("pluginportal", "PluginPortal", 0, Platforms(ModrinthPlatformEntry(
+            "68813756d1528bfc8a6782f6", MarketplacePlatform.MODRINTH, "5qkQnnWO", "Flyte", null, null, 0, null,
+            listOf(version("PluginPortal", "999.0")), 0, Date(0)), null, null, null), Date(0), Date(0))
+        premium()
+        api.requests.clear()
+
+        val reply = text(console("pp updateAll"))
+
+        assertEquals(listOf("/files/Wanted/1.1.jar"), downloads())
+        assertEquals("1.1", records("Wanted").single().version)
+        assertEquals("1.0", records("Blacklisted").single().version)
+        assertEquals("1.0", records("Configured").single().version)
+        assertEquals(PortalApplication.runtime.description.version, records("PluginPortal").single().version)
+        assertEquals(emptyMap<File, String>(), jars("PluginPortal"))
+        // Plugin Portal is neither checked nor counted, and with no upgrade waiting it is not mentioned.
+        assertTrue("Checking 3 plugins" in reply && "1 updated, 0 failed, 2 skipped" in reply, reply)
+        assertFalse("PluginPortal" in reply || "Plugin Portal" in reply || "upgrade" in reply, reply)
+
+        // With an upgrade waiting, one line names it and /pp upgrade.
+        gg.flyte.pluginportal.common.PluginPortalBase.updateIsAvailable = true
+        gg.flyte.pluginportal.common.PluginPortalBase.latestVersion = "999.0"
+        try {
+            val waiting = text(console("pp updateAll"))
+            assertEquals(1, Regex("Plugin Portal ").findAll(waiting).count(), waiting)
+            assertEquals(1, Regex("/pp upgrade").findAll(waiting).count(), waiting)
+            assertTrue("999.0" in waiting, waiting)
+        } finally {
+            gg.flyte.pluginportal.common.PluginPortalBase.updateIsAvailable = false
+            gg.flyte.pluginportal.common.PluginPortalBase.latestVersion = null
+        }
+    }
+
+    @Test
+    fun `updateAll installs only what the API marks same-major and reports the rest`() {
+        for (name in listOf("Minor", "Major")) {
+            publish(name, "1.0")
+            console("pp install $name")
+        }
+        publish("Minor", "1.2", "1.0")
+        publish("Major", "2.0", "1.0")
+        premium()
+        api.requests.clear()
+
+        val reply = text(console("pp updateAll"))
+
+        assertTrue(api.requests.contains("/v4/updates"), api.requests.toString())
+        assertEquals(1, api.requests.count { it == "/v4/updates" }, "one request for every plugin: ${api.requests}")
+        assertEquals(listOf("/files/Minor/1.2.jar"), downloads())
+        assertEquals("1.2", records("Minor").single().version)
+        assertEquals("1.0", records("Major").single().version)
+        assertTrue("Major" in reply && "2.0" in reply && "a new major version" in reply && "/pp update" in reply, reply)
+
+        // An explicit update of one plugin crosses the major version.
+        console("pp update Major")
+        assertEquals("2.0", records("Major").single().version)
+    }
+
+    @Test
+    fun `an install records the v4 project and version and a hash mismatch installs nothing`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = records("Fixture").single()
+        assertEquals("prj_fixture", installed.projectId)
+        assertEquals("ver_1.0", installed.versionId)
+        assertEquals("prj_fixture", installed.ref)
+
+        publish("Fixture", "1.1", "1.0")
+        api.tamperDownloads = true
+        val refused = text(console("pp update Fixture"))
+        assertTrue("checksum does not match" in refused, refused)
+        assertEquals("1.0", records("Fixture").single().version)
+        assertEquals(listOf("1.0"), jars("Fixture").values.toList(), "nothing is staged")
+    }
+
+    /** One project on Modrinth and Hangar; [versions] maps each marketplace to its version numbers, newest first. */
+    private fun twoMarketplaces(name: String, modrinth: List<String>, hangar: List<String>): Plugin {
+        fun versions(numbers: List<String>) = numbers.mapIndexed { index, number -> version(name, number, released = 2_000_000_000_000 - index) }
+        val id = name.lowercase()
+        TestServer.fixtures.removeIf { it.name == name }
+        return Plugin(id, name, 0, Platforms(
+            ModrinthPlatformEntry("m-$id", MarketplacePlatform.MODRINTH, id, "fixture", null, null, 0, null, versions(modrinth), 0, Date(0)),
+            null,
+            HangarPlatformEntry("h-$id", MarketplacePlatform.HANGAR, "H$id", "fixture", null, null, 0, null, versions(hangar), 0),
+            null,
+        ), Date(0), Date(0)).also { TestServer.fixtures += it }
+    }
+
+    @Test
+    fun `an update stays on the tracked marketplace when it has the same version, and never uses a turned-off one`() {
+        twoMarketplaces("Twin", modrinth = listOf("1.0"), hangar = listOf("1.0"))
+        console("pp install Twin --from hangar")
+        assertEquals(MarketplacePlatform.HANGAR, records("Twin").single().platform)
+
+        twoMarketplaces("Twin", modrinth = listOf("1.1", "1.0"), hangar = listOf("1.1", "1.0"))
+        premium()
+        console("pp updateAll")
+        val sent = api.lastUpdates!!.getAsJsonArray("plugins").map { it.asJsonObject }.single { it.get("ref").asString == "prj_twin" }
+        assertEquals("hangar", sent.get("prefer").asString)
+        assertEquals("1.1", records("Twin").single().version)
+        assertEquals(MarketplacePlatform.HANGAR, records("Twin").single().platform, "same version on both: the tracked marketplace wins")
+
+        // Hangar turned off: the API is told, and the update comes from Modrinth.
+        twoMarketplaces("Twin", modrinth = listOf("1.2", "1.1", "1.0"), hangar = listOf("1.2", "1.1", "1.0"))
+        PortalApplication.runtime.config.set("DownloadPlatforms.Disabled", listOf("HANGAR"))
+        try {
+            api.requests.clear()
+            console("pp update Twin")
+            assertEquals(MarketplacePlatform.MODRINTH, records("Twin").single().platform)
+            assertEquals("1.2", records("Twin").single().version)
+        } finally {
+            PortalApplication.runtime.config.set("DownloadPlatforms.Disabled", emptyList<String>())
+        }
+    }
+
+    @Test
+    fun `recognize tracks the listing the file belongs to, never a turned-off one when another has it`() {
+        // 1.1 is only on Hangar; 1.0 is on both. Modrinth is listed first, as the old most-downloaded pick chose.
+        twoMarketplaces("Twin", modrinth = listOf("1.0"), hangar = listOf("1.1", "1.0"))
+        premium()
+        console("pp install Twin --from hangar")
+        fun recognizeByHand(): LocalPlugin {
+            LocalPluginCache.removeIf { it.name == "Twin" }
+            LocalPluginCache.save()
+            console("pp recognizeAll")
+            return records("Twin").single()
+        }
+        val hangarOnly = recognizeByHand()
+        assertEquals(MarketplacePlatform.HANGAR to "Htwin", hangarOnly.platform to hangarOnly.platformId)
+        assertEquals("1.1", hangarOnly.version)
+
+        // The same file on both listings: Modrinth by the usual order, Hangar when Modrinth is turned off.
+        console("pp uninstall Twin")
+        LocalPluginCache.removeIf { it.name == "Twin" }
+        jars("Twin").keys.forEach { it.delete() }
+        twoMarketplaces("Twin", modrinth = listOf("1.0"), hangar = listOf("1.0"))
+        console("pp install Twin --from hangar")
+        assertEquals(MarketplacePlatform.MODRINTH, recognizeByHand().platform)
+        PortalApplication.runtime.config.set("DownloadPlatforms.Disabled", listOf("MODRINTH"))
+        try {
+            assertEquals(MarketplacePlatform.HANGAR, recognizeByHand().platform)
+            assertEquals(listOf("modrinth"), api.lastIdentify!!.getAsJsonArray("exclude").map { it.asString })
+        } finally {
+            PortalApplication.runtime.config.set("DownloadPlatforms.Disabled", emptyList<String>())
+        }
+    }
+
+    @Test
+    fun `updates send each plugin's saved channel`() {
+        catalog("Beta", version("Beta", "2.0-beta", channel = "beta"), version("Beta", "1.0", released = 1))
+        console("pp install Beta --channel beta")
+        catalog("Stable", version("Stable", "1.0"))
+        console("pp install Stable")
+        premium()
+        console("pp updateAll")
+        val sent = api.lastUpdates!!.getAsJsonArray("plugins").map { it.asJsonObject }.associateBy { it.get("ref").asString }
+        assertEquals("beta", sent.getValue("prj_beta").get("channel").asString)
+        assertFalse(sent.getValue("prj_stable").has("channel"))
+    }
+
+    @Test
+    fun `a dashboard install of a project tracked from another marketplace by 3_x is refused`() {
+        twoMarketplaces("Legacy3", modrinth = listOf("1.0"), hangar = listOf("1.0"))
+        // What 3.x wrote: no project ID, tracked on Hangar.
+        LocalPluginCache.add(LocalPlugin("legacy:hangar:Hlegacy3", "Hlegacy3", "Legacy3", "1.0", MarketplacePlatform.HANGAR, "a", "b", 0))
+        val action = com.google.gson.JsonObject().apply { addProperty("platform", "MODRINTH"); addProperty("id", "legacy3") }
+
+        val refused = gg.flyte.pluginportal.common.types.SocketActions().install.run(action)
+
+        assertFalse(refused.success, refused.message)
+        assertTrue("already installed" in refused.message!!, refused.message)
+        assertEquals(emptyList<String>(), downloads())
+    }
+
+    @Test
+    fun `an install keeps a 3_x readable entry ID and names a missing dependency's exact project`() {
+        catalog("Multiverse-Core", version("Multiverse-Core", "5.0"))
+        catalog("Multiverse-Portals", version("Multiverse-Portals", "5.0"))
+        val reply = text(console("pp install Multiverse-Portals"))
+        val installed = records("Multiverse-Portals").single()
+        assertEquals("legacy:modrinth:multiverse-portals", installed.entryId)
+        assertEquals("prj_multiverse-portals", installed.projectId)
+        assertTrue("/pp install prj_multiverse-core --byId" in reply, reply)
+    }
+
+    @Test
+    fun `every install command offered after a refusal pastes into the real parser and installs`() {
+        // Its only stable build is for another Minecraft version; the beta fits this server.
+        catalog("BetaOnly", version("BetaOnly", "1.1-beta", channel = "beta"), version("BetaOnly", "1.0", minecraft = listOf("1.8.8"), released = 1))
+        catalog("OldMinecraft", version("OldMinecraft", "1.0", minecraft = listOf("1.8.8")))
+
+        // The API's override becomes the plugin's flag: --channel beta stays, --force is --ignoreMinecraftVersion.
+        for ((name, flags) in listOf("BetaOnly" to " --channel release", "OldMinecraft" to "")) {
+            val refusal = console("pp install $name$flags")
+            assertTrue(records(name).isEmpty(), "$name installed without the opt-in")
+            // The console prints the command as text; that is what an admin copies.
+            val offered = Regex("/pp install [^\\n]+").findAll(text(refusal)).single().value.trim()
+            val installed = text(console(offered.removePrefix("/")))
+            assertEquals(1, records(name).size, "$offered did not install $name: ${text(refusal)}")
+            if (name == "OldMinecraft") assertTrue("--version" !in offered && "--ignoreMinecraftVersion" in offered && "[WARNING]" in installed, "$offered\n$installed")
+            if (name == "BetaOnly") assertTrue("--channel beta" in offered, offered)
+            assertEquals(1, jars(name).size, offered)
+        }
+    }
+
+    @Test
+    fun `a refusal from one marketplace leads with the stable reason and offers the marketplace that fits, without prereleases`() {
+        TestServer.fixtures.removeIf { it.name == "Split" }
+        TestServer.fixtures += Plugin("split", "Split", 0, Platforms(
+            ModrinthPlatformEntry("m-split", MarketplacePlatform.MODRINTH, "split", "fixture", null, null, 0, null, listOf(
+                version("Split", "2.1-beta", channel = "beta", released = 2_000_000_000_000),
+                version("Split", "2.0", types = listOf(otherType()), released = 1_900_000_000_000),
+            ), 0, Date(0)),
+            null,
+            HangarPlatformEntry("h-split", MarketplacePlatform.HANGAR, "Hsplit", "fixture", null, null, 0, null, listOf(version("Split", "1.9")), 0),
+            null,
+        ), Date(0), Date(0))
+
+        val refusal = text(console("pp install Split --from modrinth"))
+        assertTrue(records("Split").isEmpty(), refusal)
+        val lines = refusal.lines().map(String::trim)
+        val stable = lines.indexOfFirst { it.startsWith("2.0: built for ${otherType().name.lowercase()}") }
+        val elsewhere = lines.indexOfFirst { it.startsWith("Hangar has 1.9 for this server.") }
+        assertTrue(stable > 0 && elsewhere > stable, refusal)
+        // The other marketplace is the next step, so the beta's reason is left out.
+        assertTrue(lines.none { it.startsWith("2.1-beta") }, refusal)
+        // The other marketplace fits as asked, so it is the only command offered, and it installs from there.
+        val offered = Regex("/pp install [^\\n]+").findAll(refusal).single().value.trim()
+        assertEquals("/pp install Hsplit --from hangar --byId", offered)
+        console(offered.removePrefix("/"))
+        assertEquals(MarketplacePlatform.HANGAR to "1.9", records("Split").single().let { it.platform to it.version })
+    }
+
+    @Test
+    fun `a build for another server type installs only with --ignoreServerType, which the API has no override hint for`() {
+        catalog("OtherType", version("OtherType", "1.0", types = listOf(otherType())))
+        val refusal = text(console("pp install OtherType"))
+        assertTrue(records("OtherType").isEmpty(), refusal)
+        assertTrue("built for ${otherType().name.lowercase()}" in refusal, refusal)
+        assertFalse("/pp install" in refusal, "no override to offer: $refusal")
+
+        console("pp install OtherType --ignoreServerType")
+        assertEquals(1, records("OtherType").size)
+    }
+
+    @Test
+    fun `update skips the Minecraft check only when asked`() {
+        publish("Legacy", "1.0")
+        console("pp install Legacy")
+        TestServer.fixtures.removeIf { it.name == "Legacy" }
+        catalog("Legacy", version("Legacy", "2.0", minecraft = listOf("1.8.8"), released = 2_000_000_000_000), version("Legacy", "1.0", released = 1))
+
+        // A plain update keeps the check: 2.0 lists only 1.8.8, so 1.0 stays.
+        val plain = text(console("pp update Legacy"))
+        assertEquals("1.0", records("Legacy").single().version, plain)
+
+        assertTrue("not listed for Minecraft" in plain && "--ignoreMinecraftVersion" in plain, plain)
+
+        val updated = text(console("pp update Legacy --ignoreMinecraftVersion"))
+        assertEquals("2.0", records("Legacy").single().version, updated)
+        assertTrue("[WARNING]" in updated, updated)
+    }
+
+    @Test
+    fun `update takes a build for another server type only with --ignoreServerType`() {
+        publish("Crossover", "1.0")
+        console("pp install Crossover")
+        TestServer.fixtures.removeIf { it.name == "Crossover" }
+        // The marketplace now lists only a build for another server type.
+        catalog("Crossover", version("Crossover", "2.0", types = listOf(otherType()), released = 2_000_000_000_000))
+
+        val refusal = text(console("pp update Crossover --refresh"))
+        assertEquals("1.0", records("Crossover").single().version, refusal)
+        assertTrue("built for" in refusal, refusal)
+
+        val updated = text(console("pp update Crossover --ignoreServerType"))
+        assertEquals("2.0", records("Crossover").single().version, updated)
+        assertTrue("2.0" in jars("Crossover").values, updated)
+    }
+
+    @Test
+    fun `a remote update takes a build for another server type only when the operation allows it`() {
+        publish("Crossremote", "1.0")
+        console("pp install Crossremote")
+        TestServer.fixtures.removeIf { it.name == "Crossremote" }
+        catalog("Crossremote", version("Crossremote", "2.0", types = listOf(otherType()), released = 2_000_000_000_000))
+        // The node runs what the relay delivers: the action from /pp update --servers.
+        fun action(ignoreServerType: Boolean) = com.google.gson.JsonObject().apply {
+            addProperty("platform", "MODRINTH"); addProperty("id", "crossremote")
+            if (ignoreServerType) addProperty("ignoreServerType", true)
+        }
+        // Nothing newer fits, so the plugin is up to date; the message names the build the API skipped.
+        val refused = gg.flyte.pluginportal.common.types.SocketActions().update.run(action(false))
+        assertTrue(refused.success && !refused.needsRestart, refused.message)
+        assertTrue("up to date" in refused.message!! && "built for" in refused.message!!, refused.message)
+        assertEquals("1.0", records("Crossremote").single().version)
+
+        val updated = gg.flyte.pluginportal.common.types.SocketActions().update.run(action(true))
+        assertTrue(updated.success, updated.message)
+        assertEquals("2.0", records("Crossremote").single().version)
+    }
+
+    @Test
+    fun `with the API down, entitlement fails closed and locked commands download nothing`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        publish("Fixture", "2.0", "1.0")
+        Config.setApiKey("pp_fixture_premium")
+        api.validKey = "pp_fixture_premium"
+        val closedPort = ServerSocket(0).use { it.localPort }
+        System.setProperty("pluginportal.apiUrl", "http://127.0.0.1:$closedPort")
+        val logs = mutableListOf<String>()
+        val capture = object : Handler() {
+            override fun publish(record: LogRecord) { logs += record.message }
+            override fun flush() {}
+            override fun close() {}
+        }
+        TestServer.plugin.logger.addHandler(capture)
+        try {
+            assertFalse(PortalApplication.refreshEntitlement())
+            val info = text(console("pp info"))
+            assertTrue(info.contains("not verified"), info)
+            api.requests.clear()
+
+            console("pp updateAll")
+            assertEquals(emptyList<String>(), downloads(), "the catalog still serves JARs; a locked command must not fetch them")
+            assertEquals("1.0", records("Fixture").single().version)
+
+            console("pp search Fixture")
+            val search = logs.filter { it.startsWith("Plugin search") }
+            assertTrue(search.isNotEmpty(), logs.toString())
+            search.forEach {
+                assertTrue(it.contains("connect") && it.contains("127.0.0.1"), it)
+                assertFalse(it.contains("unexpected response"), it)
+            }
+        } finally {
+            TestServer.plugin.logger.removeHandler(capture)
+        }
+        assertNull(logs.firstOrNull { "pp_fixture_premium" in it }, "a log line contains the key")
+    }
+}

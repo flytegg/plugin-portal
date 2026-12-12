@@ -1,0 +1,31 @@
+{
+  "_comment": "Shared contract: inventories exactly as plugin-portal builds them (NetworkInventoryTest checks this); plugin-portal-api packages/shared parses each with InventorySchema and must keep every field. Copy byte for byte to plugin-portal-api/packages/shared/src/fixtures/; make check compares the copies.",
+  "bukkit": {
+    "platform": "bukkit",
+    "pluginVersion": "4.0.0",
+    "minecraftVersion": "1.21.11",
+    "remoteControl": true,
+    "observedAt": 1760000000000,
+    "restartRequired": false,
+    "plugins": [
+      { "name": "Fixture", "version": "1", "state": "running", "runningVersion": "1", "latestVersion": "2", "platform": "MODRINTH", "id": "fixture-id" }
+    ],
+    "listen": { "port": 25565 }
+  },
+  "velocity": {
+    "platform": "velocity",
+    "pluginVersion": "4.0.0",
+    "minecraftVersion": "3.5.1",
+    "remoteControl": false,
+    "observedAt": 1760000000000,
+    "restartRequired": true,
+    "plugins": [
+      { "name": "Fixture", "version": "1", "state": "staged-update", "runningVersion": "1", "stagedVersion": "2", "platform": "MODRINTH", "id": "fixture-id" }
+    ],
+    "listen": { "host": "0.0.0.0", "port": 25577 },
+    "backends": [
+      { "name": "lobby", "address": "127.0.0.1:25566" },
+      { "name": "v6", "address": "[::1]:25567" }
+    ]
+  }
+}

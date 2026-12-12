@@ -1,0 +1,439 @@
+package gg.flyte.pluginportal.common
+
+import com.google.gson.reflect.TypeToken
+import gg.flyte.pluginportal.common.logging.logText
+import gg.flyte.pluginportal.common.types.Pagination
+import gg.flyte.pluginportal.common.types.Plugin
+import gg.flyte.pluginportal.common.types.Version
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.types.enums.ServerType
+import gg.flyte.pluginportal.common.util.GSON
+import gg.flyte.pluginportal.common.util.download
+import gg.flyte.pluginportal.common.util.HttpInfo
+import gg.flyte.pluginportal.common.util.PortalHttp
+import gg.flyte.pluginportal.common.util.PortalHttp.postJson
+import gg.flyte.pluginportal.common.v4.V4Answer
+import gg.flyte.pluginportal.common.v4.V4Api
+import gg.flyte.pluginportal.common.v4.V4Server
+import gg.flyte.pluginportal.common.v4.logText
+import gg.flyte.pluginportal.common.v4.toPlugin
+import gg.flyte.pluginportal.common.v4.v4Name
+import java.io.File
+import java.net.URL
+import java.net.URI
+import java.net.URLEncoder
+
+data class AuthCreds(
+    val mclKey: String, val serverIp: String
+)
+
+// ORPC Response Types (minimal, focused on what the plugin needs)
+private data class ORPCVersionsResponse(val versions: List<ORPCVersionInfo>)
+private data class ORPCVersionInfo(val version: String, val fullVersion: String, val channel: String, val stable: Boolean, val filename: String)
+internal data class ORPCPlatformVersionsResponse(val versions: Array<Version>, val pagination: Pagination)
+private data class ORPCUpdateResponse(val updateAvailable: Boolean, val current: ORPCVersionChannel, val latest: ORPCLatestVersion?)
+private data class ORPCVersionChannel(val version: String, val channel: String)  
+private data class ORPCLatestVersion(val version: String, val channel: String, val downloadUrl: String, val changelog: String?)
+private data class ORPCPluginsResponse(val plugins: Array<Plugin>, val pagination: Pagination)
+private data class ORPCPlugin(val _id: String, val name: String, val totalDownloads: Long?)
+
+
+private const val MAX_PLATFORM_VERSION_PAGE_SIZE = 500
+private const val MAX_PLATFORM_VERSION_PAGES = 20
+
+private fun nextPlatformVersionsOffset(pagination: Pagination, currentOffset: Int, receivedCount: Int): Int? {
+    if (!pagination.hasMore || receivedCount <= 0) return null
+
+    val nextOffset = pagination.offset + pagination.limit
+    return nextOffset.takeIf { it > currentOffset }
+}
+
+internal fun collectPlatformVersionPages(fetchPage: (Int) -> ORPCPlatformVersionsResponse?): Array<Version>? {
+    val versions = mutableListOf<Version>()
+    var offset = 0
+    repeat(MAX_PLATFORM_VERSION_PAGES) {
+        val page = fetchPage(offset) ?: return null
+        versions.addAll(page.versions)
+        if (!page.pagination.hasMore) return versions.toTypedArray()
+        offset = nextPlatformVersionsOffset(page.pagination, offset, page.versions.size) ?: return null
+    }
+    // Partial results must not masquerade as a complete version history.
+    return null
+}
+
+/** Keeps only the scheme, host and port of [baseUrl], like the former OkHttp URL builder. */
+internal fun orpcUrl(baseUrl: String, endpoint: String, params: Map<String, String>): String {
+    val base = URI(baseUrl)
+    val path = "/" + endpoint.removePrefix("/")
+    val query = params.entries.joinToString("&") { (key, value) -> "${encodeQueryComponent(key)}=${encodeQueryComponent(value)}" }
+    val url = URI(base.scheme, null, base.host, base.port, path, null, null).toASCIIString()
+    return if (query.isEmpty()) url else "$url?$query"
+}
+
+private fun encodeQueryComponent(value: String) = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+
+object API {
+    private var authKey: String? = null
+    /** [transportFailure] is set when no HTTP response arrived; [code] is then 0. */
+    private data class ApiResponse(val body: String, val code: Int, val endpoint: String, val host: String? = null, val transportFailure: Throwable? = null)
+
+    fun enableAuthenticatedClient(mclKey: String? = null) {
+        authKey = mclKey?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun orpcCall(
+        endpoint: String,
+        params: Map<String, String> = emptyMap(),
+        body: String? = null,
+        overrideAuth: String? = null
+    ): ApiResponse {
+        val url = orpcUrl(HttpInfo.getApiBaseUrl(), endpoint, params)
+
+        return try {
+            val request = PortalHttp.request(url).apply {
+                body?.let { postJson(it) }
+                (overrideAuth ?: authKey)?.let {
+                    header("Authorization", "Bearer $it")
+                    if (overrideAuth == null) header("x-api-key", it)
+                }
+            }
+
+            val response = PortalHttp.send(request.build())
+            ApiResponse(response.body, response.code, endpoint)
+        } catch (e: Exception) {
+            if (e is InterruptedException) Thread.currentThread().interrupt()
+            ApiResponse("", 0, endpoint, URI(url).host, e)
+        }
+    }
+
+    private fun ApiResponse.isSuccessful() = code in 200..299 && body.isNotEmpty()
+
+    private fun logRequestFailure(action: String, response: ApiResponse, authSensitive: Boolean = false) {
+        val reason = when (response.code) {
+            0 -> "could not connect to ${response.host} (${response.transportFailure?.logText()})"
+            401, 403 -> if (authSensitive) "authentication was rejected" else "request was not authorized"
+            404 -> "endpoint or resource was not found"
+            429 -> "API rate limit was reached"
+            in 500..599 -> "Plugin Portal API may be down"
+            else -> "server returned HTTP ${response.code}"
+        }
+        val status = if (response.code == 0) "" else ", HTTP ${response.code}"
+
+        PluginPortalBase.plugin.logger.warning("$action skipped: $reason [${response.endpoint}$status].")
+    }
+
+    private fun logParseFailure(action: String, error: Throwable) {
+        PluginPortalBase.plugin.logger.warning("$action failed: API returned an unexpected response (${error.logText()}).")
+    }
+
+    /**
+     * `GET /v4/search`, drawn as 3.x plugins for the chat views. [platform] keeps projects listed there; [server]
+     * keeps projects with a build for that server type, and null keeps every type.
+     */
+    fun getPlugins(prefix: String? = null, limit: Int? = 50, platform: MarketplacePlatform? = null, server: V4Server? = V4Server.current()): Array<Plugin>? {
+        val query = prefix?.takeIf { it.isNotBlank() } ?: return emptyArray()
+        val page = when (val answer = V4Api.search(query.take(100), server, limit = limit ?: 50, marketplace = platform)) {
+            is V4Answer.Ok -> answer.value
+            else -> {
+                PluginPortalBase.plugin.logger.warning("Plugin search skipped: ${answer.logText()}")
+                return null
+            }
+        }
+        return page.data.orEmpty().map { it.toPlugin() }.toTypedArray()
+    }
+
+    /** Plugin Portal's own listing, for its self-update until it moves to `/v4/self`. */
+    fun getPluginById(id: String): Plugin? {
+        val response = orpcCall("/plugins/$id")
+
+        if (!response.isSuccessful()) {
+            logRequestFailure("Plugin lookup", response)
+            return null
+        }
+
+        return runCatching {
+            GSON.fromJson(response.body, Plugin::class.java)
+        }.onFailure {
+            logParseFailure("Plugin lookup", it)
+        }.getOrNull()
+    }
+
+    /** Sends release telemetry: [path] is `startup` or `update-queued`. ServerTelemetryManager builds the body. */
+    fun recordReleaseTelemetry(path: String, body: Map<String, Any?>) {
+        val response = orpcCall("/versions/telemetry/$path", body = GSON.toJson(body))
+        if (!response.isSuccessful()) logRequestFailure("Release $path telemetry", response)
+    }
+    /*
+
+//                UpdateCheckResponse(
+//                    updateAvailable = updateResponse.updateAvailable,
+//                    current = VersionChannel(
+//                        version = updateResponse.current.version,
+//                        channel = updateResponse.current.channel
+//                    ),
+//                    latest = updateResponse.latest?.let { latest ->
+//                        LatestVersion(
+//                            version = latest.version,
+//                            channel = latest.channel,
+//                            downloadUrl = latest.downloadUrl,
+//                            changelog = latest.changelog
+//                        )
+//                    }
+//                )
+//    }
+
+//    fun checkForFreeUpdate(currentVersion: String): UpdateCheckResponse? {
+//        val (response, code) = orpcCall("/versions/check-update", mapOf(
+//            "current" to currentVersion,
+//            "type" to "free",
+//            "includePrerelease" to "true"
+//        ))
+//
+//        return if (code == 200 && response.isNotEmpty()) {
+//            try {
+//                val updateResponse = GSON.fromJson(response, ORPCUpdateResponse::class.java)
+//                UpdateCheckResponse(
+//                    updateAvailable = updateResponse.updateAvailable,
+//                    current = VersionChannel(
+//                        version = updateResponse.current.version,
+//                        channel = updateResponse.current.channel
+//                    ),
+//                    latest = updateResponse.latest?.let { latest ->
+//                        LatestVersion(
+//                            version = latest.version,
+//                            channel = latest.channel,
+//                            downloadUrl = latest.downloadUrl,
+//                            changelog = latest.changelog
+//                        )
+//                    }
+//                )
+//            } catch (e: Exception) {
+//                null
+//            }
+//        } else {
+//            null
+//        }
+//    }
+*/
+    // VERSION CHECK - ENDS
+
+    /** `GET /v4/projects/{marketplace:id}`; null when the catalog has no such listing or is unreachable. */
+    fun getPluginByPlatformId(platformId: PlatformId): Plugin? =
+        when (val answer = V4Api.project("${platformId.platform.v4Name}:${platformId.platformId}")) {
+            is V4Answer.Ok -> answer.value.toPlugin()
+            is V4Answer.Problem -> null
+            is V4Answer.Failed -> null.also { PluginPortalBase.plugin.logger.warning("Plugin lookup skipped for ${platformId.platform} ${platformId.platformId}: ${answer.logText()}") }
+        }
+
+    /** Plugin Portal's own version list, for its self-update until it moves to `/v4/self`. */
+
+    fun getPluginVersions(platformId: PlatformId, limit: Int = MAX_PLATFORM_VERSION_PAGE_SIZE): Array<Version>? {
+        val pageSize = limit.coerceIn(1, MAX_PLATFORM_VERSION_PAGE_SIZE)
+        return collectPlatformVersionPages { offset ->
+            val response = orpcCall(
+                "/versions/platform/${platformId.platform.name.lowercase()}/${platformId.platformId}",
+                params = mapOf(
+                    "limit" to pageSize.toString(),
+                    "offset" to offset.toString()
+                )
+            )
+
+            if (!response.isSuccessful()) {
+                logRequestFailure("Plugin version lookup", response)
+                return@collectPlatformVersionPages null
+            }
+
+            runCatching {
+                GSON.fromJson(response.body, ORPCPlatformVersionsResponse::class.java)
+            }.onFailure {
+                logParseFailure("Plugin version lookup", it)
+            }.getOrNull()
+        }
+    }
+
+    /** One project lookup per listing; null when the catalog is unreachable. */
+    fun getAllPluginsByPlatformIds(platformIds: List<PlatformId>): Map<MarketplacePlatform, Map<String, Plugin?>>? {
+        val map = mutableMapOf<MarketplacePlatform, MutableMap<String, Plugin?>>()
+        for (id in platformIds.distinct()) {
+            val plugin = when (val answer = V4Api.project("${id.platform.v4Name}:${id.platformId}")) {
+                is V4Answer.Ok -> answer.value.toPlugin()
+                is V4Answer.Problem -> null
+                is V4Answer.Failed -> {
+                    PluginPortalBase.plugin.logger.warning("Platform plugin lookup skipped at ${id.platform} ${id.platformId}: ${answer.logText()}")
+                    return null
+                }
+            }
+            map.getOrPut(id.platform, ::mutableMapOf)[id.platformId] = plugin
+        }
+        return map
+    }
+
+    fun createEditorRoom(): EditorRoomResponse? {
+        val response = orpcCall("/premium/editor", body = "{}")
+
+        return if (response.isSuccessful()) {
+            try {
+                GSON.fromJson(response.body, EditorRoomResponse::class.java)
+            } catch (e: Exception) {
+                logParseFailure("Editor room creation", e)
+                null
+            }
+        } else {
+            logRequestFailure("Editor room creation", response, authSensitive = true)
+            null
+        }
+    }
+
+    fun createTemporaryServerLink(metadata: MCServerMetadata): TemporaryServerLinkResponse? {
+        val response = orpcCall("/servers/temp", body = GSON.toJson(mapOf("body" to metadata)))
+
+        return if (response.isSuccessful()) {
+            runCatching {
+                GSON.fromJson(response.body, TemporaryServerLinkResponse::class.java)
+            }.onFailure {
+                logParseFailure("Temporary server link creation", it)
+            }.getOrNull()
+        } else {
+            logRequestFailure("Temporary server link creation", response)
+            null
+        }
+    }
+
+    fun createDeviceCode(): DeviceCodeResponse? {
+        val url = "${HttpInfo.getApiBaseUrl()}/api/auth/device/code"
+        val body = GSON.toJson(mapOf("client_id" to "plugin-portal-server", "scope" to "server"))
+
+        return try {
+            val response = PortalHttp.send(PortalHttp.request(url).postJson(body).build())
+            if (!response.isSuccessful) {
+                PluginPortalBase.plugin.logger.warning("Device code creation failed: the API returned HTTP ${response.code}.")
+                return null
+            }
+            GSON.fromJson(response.body, DeviceCodeResponse::class.java)
+        } catch (e: Exception) {
+            logParseFailure("Device code creation", e)
+            null
+        }
+    }
+
+    fun pollDeviceToken(deviceCode: String): DeviceTokenResponse? {
+        val url = "${HttpInfo.getApiBaseUrl()}/api/auth/device/token"
+        val body = GSON.toJson(mapOf(
+            "grant_type" to "urn:ietf:params:oauth:grant-type:device_code",
+            "device_code" to deviceCode,
+            "client_id" to "plugin-portal-server"
+        ))
+
+        return try {
+            val response = PortalHttp.send(PortalHttp.request(url).postJson(body).build())
+            if (!response.isSuccessful) return null
+            GSON.fromJson(response.body, DeviceTokenResponse::class.java)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun registerServer(metadata: MCServerMetadata, accessToken: String): RegisterServerResponse? {
+        val response = orpcCall("/servers/register", body = GSON.toJson(mapOf("body" to metadata)), overrideAuth = accessToken)
+
+        return if (response.isSuccessful()) {
+            runCatching {
+                GSON.fromJson(response.body, RegisterServerResponse::class.java)
+            }.onFailure {
+                logParseFailure("Server registration", it)
+            }.getOrNull()
+        } else {
+            logRequestFailure("Server registration", response, authSensitive = true)
+            null
+        }
+    }
+    // Exception classes for backward compatibility
+    private class AuthorisationException(val statusCode: Int) : RuntimeException(
+        "The request was rejected by the remote server with status code $statusCode. You may need to authenticate."
+    )
+
+    private class PluginRequestFailedException(platform: MarketplacePlatform, id: String) : RuntimeException(
+        "An unexpected error occurred when attempting to retrieve plugin $id from $platform. " + 
+        "PLEASE REPORT THIS TO THE PLUGIN PORTAL AUTHORS"
+    )
+}
+
+// Data classes for backward compatibility (these should already exist in the types package)
+data class UpdateCheckResponse(
+    val updateAvailable: Boolean,
+    val current: VersionChannel,
+    val latest: LatestVersion?,
+)
+
+data class VersionChannel(
+    val version: String,
+    val channel: String
+)
+
+data class LatestVersion(
+    val version: String,
+    val channel: String,
+    val downloadUrl: String,
+    val changelog: String?
+)
+
+data class EditorRoomResponse(
+    val roomCode: String,
+    val pluginOTP: String,
+    val userOTP: String
+)
+
+data class MCServerMetadata(
+    val name: String,
+    val serverVersion: String? = null,
+    val minecraftVersion: String? = null,
+    val pluginVersion: String? = null,
+    val capabilities: List<String> = listOf("LIST", "INSTALL", "UPDATE", "DELETE", "SETTINGS")
+)
+
+data class TemporaryServerLinkResponse(
+    val code: String,
+    val pluginToken: String,
+    val browserToken: String,
+    val url: String,
+    val websocketUrl: String,
+    val expiresInSeconds: Int
+)
+
+data class DeviceCodeResponse(
+    val device_code: String,
+    val user_code: String,
+    val verification_uri: String,
+    val verification_uri_complete: String,
+    val expires_in: Int,
+    val interval: Int
+)
+
+data class DeviceTokenResponse(
+    val access_token: String,
+    val token_type: String,
+    val expires_in: Int,
+    val scope: String?
+)
+
+data class RegisterServerResponse(
+    val serverId: String,
+    val apiKey: String,
+    val websocketUrl: String
+)
+
+// Additional types for backward compatibility
+data class VersionInfo(
+    val version: String,
+    val fullVersion: String,
+    val channel: String,
+    val stable: Boolean,
+    val filename: String
+)
+
+data class PlatformId(
+    val platformId: String,
+    val platform: MarketplacePlatform,
+) {
+    fun matches(plugin: Plugin): Boolean = plugin.platform(platform)?.platformId == platformId
+}

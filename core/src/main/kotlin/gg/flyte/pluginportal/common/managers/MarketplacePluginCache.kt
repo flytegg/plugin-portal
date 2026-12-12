@@ -1,0 +1,216 @@
+package gg.flyte.pluginportal.common.managers
+
+import gg.flyte.pluginportal.common.API
+import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.PlatformId
+import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.chat.sendFailure
+import gg.flyte.pluginportal.common.commands.lamp.Features
+import gg.flyte.pluginportal.common.types.LocalPlugin
+import gg.flyte.pluginportal.common.types.Plugin
+import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.util.*
+import net.kyori.adventure.audience.Audience
+import gg.flyte.pluginportal.common.runtime.PortalRuntime
+import gg.flyte.pluginportal.common.v4.V4Answer
+import gg.flyte.pluginportal.common.v4.V4Api
+import gg.flyte.pluginportal.common.v4.V4PluginUpdate
+import gg.flyte.pluginportal.common.v4.V4Server
+import gg.flyte.pluginportal.common.v4.logText
+import gg.flyte.pluginportal.common.v4.toPlugin
+import java.util.concurrent.TimeUnit
+
+object MarketplacePluginCache: PluginCache<Plugin>() {
+
+    internal sealed interface SearchResolution {
+        data object NotFound : SearchResolution
+        data class Exact(val plugin: Plugin) : SearchResolution
+        data class AmbiguousExact(val plugins: List<Plugin>) : SearchResolution
+        data class Results(val plugins: List<Plugin>) : SearchResolution
+    }
+
+    private val pp: PortalRuntime get() = PluginPortalBase.plugin
+
+    private val pluginCache = ExpiringCache<PlatformId, Plugin>(2, TimeUnit.HOURS, maxSize = 10_000)
+
+    private var timer: CancellableTimer<*>? = null
+
+    fun startCacheLoader() {
+        if (timer != null) return
+        timer = asyncTimer(20 * 60 * 60, 0) { loadLocalPluginData() }
+    }
+
+    fun stopCacheLoader() {
+        timer?.cancel()
+        timer = null
+    }
+
+    /** Tracked plugins that updateAll would update, from the last background check. */
+    @Volatile var pluginUpdateCount = 0
+        private set
+    @Volatile private var updatesAnnounced = false
+    @Volatile private var lastAnswers: Map<PlatformId, V4PluginUpdate> = emptyMap()
+
+    /** The update the API offered in the last check, or null when unknown or current. */
+    fun latestVersionFor(plugin: LocalPlugin): String? = lastAnswers[plugin.platformWithId]?.update?.version
+
+    /**
+     * Asks the API about every installed plugin in one `POST /v4/updates` and keeps the answers for the
+     * join notice and the list views. Null when the API gave no answer.
+     */
+    fun checkUpdates(plugins: List<LocalPlugin>): Map<LocalPlugin, V4PluginUpdate>? {
+        if (plugins.isEmpty()) return emptyMap()
+        val answer = V4Api.updates(plugins.map(LocalPlugin::toInstalled))
+        val updates = (answer as? V4Answer.Ok)?.value?.plugins
+        if (updates == null || updates.size != plugins.size) {
+            pp.logger.warning("Update check skipped: ${if (updates == null) answer.logText() else "the API answered for ${updates.size} of ${plugins.size} plugins."}")
+            return null
+        }
+        val byPlugin = plugins.zip(updates).toMap()
+        lastAnswers = lastAnswers + byPlugin.mapKeys { it.key.platformWithId }
+        return byPlugin
+    }
+
+    /** Checks every tracked plugin and returns how many updateAll would update; null when the API gave no answer. */
+    fun refreshUpdateCount(): Int? {
+        val tracked = LocalPluginCache.filter { it.name != pp.description.name }
+        checkUpdates(tracked) ?: return null
+        val configured = Config.getUpdateAllExclusions()
+        return tracked.count { latestVersionFor(it) != null && Config.updateAllExclusion(it, configured) == null }
+            .also { pluginUpdateCount = it }
+    }
+
+    /** The onboarding summary already told the console about updates this run. */
+    fun markUpdatesAnnounced() {
+        updatesAnnounced = true
+    }
+
+    private fun loadLocalPluginData() {
+        if (!Features.UPDATE.isEnabled()) return
+        refreshUpdateCount() ?: return
+        // Console hears about updates once per startup; joins read the latest count.
+        if (updatesAnnounced) return
+        updatesAnnounced = true
+        pluginUpdateNotice(pluginUpdateCount, "/${pp.commandName}", PluginPortalBase.info.hasPremiumEntitlement())
+            ?.let { pp.logger.info(it.first) }
+    }
+
+    /** The notice text and the command it suggests, or null when nothing needs an update. */
+    fun pluginUpdateNotice(count: Int, command: String, premium: Boolean): Pair<String, String>? {
+        if (count <= 0) return null
+        val subject = if (count == 1) "1 tracked plugin has an update." else "$count tracked plugins have updates."
+        return if (premium) "$subject Run $command updateAll to install ${if (count == 1) "it" else "them"}." to "$command updateAll"
+        else "$subject Run $command list --outdated to see ${if (count == 1) "it" else "them"}, then $command update <name>." to "$command list --outdated"
+    }
+
+    /** [server] keeps plugins with a build for that server type; null keeps every type. */
+    fun getFilteredPlugins(prefix: String, platform: MarketplacePlatform? = null, server: V4Server? = V4Server.current()): List<Plugin> =
+        API.getPlugins(prefix, platform = platform, server = server)?.toList() ?: listOf()
+    fun getCachedPluginById(platform: MarketplacePlatform, platformId: String): Plugin? = pluginCache[PlatformId(platformId, platform)]
+    fun getOrFetchPluginById(platform: MarketplacePlatform, platformId: String): Plugin? {
+        val hit = getCachedPluginById(platform, platformId)
+        if (hit != null) return hit
+        val lookupId = PlatformId(platformId, platform)
+        val remote = API.getPluginByPlatformId(lookupId) ?: findPluginByPlatformQuery(platform, platformId)
+        if (remote == null) {
+            pp.logger.warning("MarketplaceCache failed to fetch ($platform $platformId)")
+            return null
+        }
+        putPlugin(remote, lookupId)
+        return remote
+    }
+
+    fun refreshPluginById(platform: MarketplacePlatform, platformId: String): Plugin? {
+        val lookupId = PlatformId(platformId, platform)
+        val remote = API.getPluginByPlatformId(lookupId) ?: return null
+        putPlugin(remote, lookupId)
+        return remote
+    }
+
+    private fun findPluginByPlatformQuery(platform: MarketplacePlatform, query: String): Plugin? {
+        val normalizedQuery = query.normalizedLookup()
+        // An exact match: the install's resolve, not the search, says whether it fits the server.
+        return getFilteredPlugins(query, platform, server = null)
+            .firstOrNull { plugin ->
+                plugin.name.normalizedLookup() == normalizedQuery ||
+                    plugin.platform(platform)?.platformId?.normalizedLookup() == normalizedQuery
+            }
+    }
+
+    fun putPlugin(plugin: Plugin, primaryPlatformId: PlatformId? = null) {
+        primaryPlatformId?.let { pluginCache.put(it, plugin) }
+        plugin.platforms.asList().forEach { platformPlugin ->
+            pluginCache.put(platformPlugin.platformWithId, plugin)
+        }
+    }
+
+    /**
+     * Finds the plugin [name] means. A name search keeps plugins with a build for [server]; pass null when the
+     * plugin is for other servers, whose own resolve decides what fits them. [ifMore] gets several plugins with
+     * that exact name, or the search results when none has it; [ifFuzzy] takes the second case when given.
+     */
+    fun handlePluginSearchFeedback(
+        audience: Audience,
+        name: String,
+        platform: MarketplacePlatform?,
+        nameIsId: Boolean,
+        ifSingle: (Plugin) -> Unit,
+        ifMore: (List<Plugin>) -> Unit,
+        exact: Boolean = false,
+        server: V4Server? = V4Server.current(),
+        ifFuzzy: (List<Plugin>) -> Unit = ifMore,
+    ) = async {
+        val projectId = isProjectId(name)
+        when {
+            nameIsId || projectId -> {
+                // A prj_ ID, or without a marketplace any v4 ref: marketplace:id or an old ID.
+                val plugin = if (platform == null || projectId) V4Api.project(name).orNull()?.toPlugin() else getOrFetchPluginById(platform, name)
+                plugin?.let { ifSingle(it) } ?: audience.sendFailure("No plugin found")
+            }
+
+            else -> {
+                val found = resolvePluginSearch(name, getFilteredPlugins(name, platform, server), exact)
+                // Nothing for this server: a plugin with exactly that name for another server type still answers,
+                // so the install refuses it with the reason instead of claiming no plugin has that name.
+                val resolution = if (found != SearchResolution.NotFound || server == null) found
+                    else resolvePluginSearch(name, getFilteredPlugins(name, platform, server = null), exactOnly = true)
+                when (resolution) {
+                    SearchResolution.NotFound -> audience.sendFailure("No plugin matches \"$name\". Try a shorter name or another marketplace.")
+                    is SearchResolution.Exact -> ifSingle(resolution.plugin)
+                    is SearchResolution.AmbiguousExact -> ifMore(resolution.plugins)
+                    is SearchResolution.Results -> ifFuzzy(resolution.plugins)
+                }
+            }
+        }
+    }
+
+    internal fun resolvePluginSearch(
+        query: String,
+        plugins: List<Plugin>,
+        exactOnly: Boolean = false,
+    ): SearchResolution {
+        val ranked = plugins.sortedByRelevance(query)
+        val exactMatches = ranked.filter { it.name.equals(query, ignoreCase = true) }
+
+        return when {
+            exactMatches.size == 1 -> SearchResolution.Exact(exactMatches.first())
+            exactMatches.size > 1 -> SearchResolution.AmbiguousExact(exactMatches)
+            exactOnly || ranked.isEmpty() -> SearchResolution.NotFound
+            else -> SearchResolution.Results(ranked)
+        }
+    }
+
+    /**
+     * Sorts the plugins by relevance to the query, this also takes downloads etc. into account
+     */
+    fun List<Plugin>.sortedByRelevance(query: String): List<Plugin> = sortedByDescending {
+        it.totalDownloads * if (query.equals(it.name, true)) 50 else 1 // Arbitrary bias to exact matches
+    }
+
+    /** A Plugin Portal project ID, `prj_` and 12 letters or digits; it names one plugin, so it needs no --byId. */
+    internal fun isProjectId(name: String) = PROJECT_ID.matches(name)
+    private val PROJECT_ID = Regex("^prj_[0-9A-Za-z]{12}$")
+
+    private fun String.normalizedLookup(): String =
+        lowercase().filter { it.isLetterOrDigit() }
+}
