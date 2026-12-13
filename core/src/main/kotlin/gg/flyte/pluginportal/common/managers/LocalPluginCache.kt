@@ -200,8 +200,9 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     }
 
     /**
-     * Renames the JARs Plugin Portal named to their configured names. Call it only when no plugin runs: a running
-     * plugin reopens its own JAR by path to read bundled files, so a rename while it runs breaks those reads.
+     * Renames the JARs Plugin Portal named to their configured names. Call it only as the server stops. Plugins that
+     * stop after Plugin Portal keep reading classes from the JAR they already opened; only one that reopens its JAR
+     * by path while it stops misses it. Untested on Windows, which can refuse to rename an open file.
      * A rename is a plugin change that never waits for another: if one is still running, the names change at a later stop.
      */
     fun applyConfiguredNames() {
