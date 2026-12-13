@@ -64,24 +64,16 @@ class ManagedJarMigratorTest {
     }
 
     @Test
-    fun `non paper runtimes and migration opt out leave files unchanged`() {
-        val paperSource = tempDir.resolve("paper.jar").toFile().apply { writeText("paper") }
+    fun `migration opt out leaves files unchanged`() {
         val optedOutSource = tempDir.resolve("opted-out.jar").toFile().apply { writeText("opted-out") }
 
-        val nonPaperResult = migrateManagedJars(
-            tempDir.toFile(),
-            listOf(JarRenameRequest(paperSource, "paper-custom.jar")),
-            paperRuntime = false,
-        )
         val optedOutResult = migrateManagedJars(
             tempDir.toFile(),
             listOf(JarRenameRequest(optedOutSource, "custom.jar")),
             renameExisting = false,
         )
 
-        assertTrue(paperSource.exists())
         assertTrue(optedOutSource.exists())
-        assertEquals(listOf(paperSource), nonPaperResult.unchanged)
         assertEquals(listOf(optedOutSource), optedOutResult.unchanged)
     }
 

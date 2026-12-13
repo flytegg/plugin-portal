@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.common.util
 
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import java.util.TreeMap
+import java.io.File
 
 internal class JarNames(
     private val format: String = JarNameFormatter.LEGACY_FORMAT,
@@ -11,7 +12,7 @@ internal class JarNames(
     fun template(name: String) = formats[name] ?: format
 
     fun fileName(name: String, source: MarketplacePlatform, version: String): String =
-        JarNameFormatter.format(name, source.name, version, template(name), isPaperRuntime())
+        JarNameFormatter.format(name, source.name, version, template(name))
 
     companion object {
         fun parse(raw: Any?, warn: (String) -> Unit): JarNames {
@@ -47,58 +48,26 @@ internal class JarNames(
 object JarNameFormatter {
     const val LEGACY_FORMAT = "[PP] {plugin-name} ({source}).jar"
 
-    private val invalidFilenameCharacters = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
-    private val pluginNamePlaceholder = Regex("\\{plugin-name}", RegexOption.IGNORE_CASE)
-    private val sourcePlaceholder = Regex("\\{source}", RegexOption.IGNORE_CASE)
-    private val versionPlaceholder = Regex("\\{version}", RegexOption.IGNORE_CASE)
+    private val placeholder = Regex("""\{(plugin-name|source|version)}""", RegexOption.IGNORE_CASE)
+    private val windowsDevice = Regex("""CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]""", RegexOption.IGNORE_CASE)
 
     fun format(
         pluginName: String,
         source: String,
         version: String,
         template: String = LEGACY_FORMAT,
-        paperRuntime: Boolean = true
+        windows: Boolean = File.separatorChar == '\\',
     ): String {
-        val effectiveTemplate = if (paperRuntime) template.takeIf(String::isNotBlank) ?: LEGACY_FORMAT else LEGACY_FORMAT
-        val rendered = effectiveTemplate
-            .replace(pluginNamePlaceholder) { pluginName }
-            .replace(sourcePlaceholder) { source }
-            .replace(versionPlaceholder) { version }
-        return sanitize(rendered, pluginName)
-    }
-
-    fun managedDownloadFileName(
-        pluginName: String,
-        source: String,
-        version: String,
-        template: String,
-        legacyFileName: String,
-        paperRuntime: Boolean,
-    ): String = if (paperRuntime) {
-        format(pluginName, source, version, template, paperRuntime = true)
-    } else {
-        legacyFileName
-    }
-
-    private fun sanitize(value: String, fallbackName: String): String {
-        val safeName = value
-            .replace(invalidFilenameCharacters, "_")
-            .trim()
-            .trimEnd('.', ' ')
-            .take(240)
-            .ifBlank { fallbackName.replace(invalidFilenameCharacters, "_").trim().trimEnd('.', ' ').take(240) }
-            .ifBlank { "plugin" }
-
-        val normalizedName = if (safeName.endsWith(".jar", ignoreCase = true)) {
-            safeName.dropLast(4)
-        } else {
-            safeName
-        }.trimEnd('.', ' ').ifBlank { "plugin" }
-
-        val windowsReservedName = normalizedName.substringBefore('.').uppercase() in setOf(
-            "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
-        )
-        return "${if (windowsReservedName) "_" else ""}$normalizedName.jar"
+        val rendered = placeholder.replace(template) { match ->
+            when (match.groupValues[1].lowercase()) {
+                "plugin-name" -> pluginName
+                "source" -> source
+                else -> version
+            }
+        }
+        val safe = rendered.filterNot { it == '/' || it == '\\' || it.isISOControl() || (windows && it in ":*?\"<>|") }
+        val stem = (if (safe.endsWith(".jar", true)) safe.dropLast(4) else safe).ifBlank { "plugin" }
+        val reserved = windows && windowsDevice.matches(stem.substringBefore('.').trimEnd())
+        return "${if (reserved) "_" else ""}$stem.jar"
     }
 }

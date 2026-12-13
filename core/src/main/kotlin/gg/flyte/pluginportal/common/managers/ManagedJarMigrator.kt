@@ -25,10 +25,9 @@ internal data class JarMigrationResult(
 internal fun migrateManagedJars(
     pluginDirectory: File,
     requests: List<JarRenameRequest>,
-    paperRuntime: Boolean = true,
     renameExisting: Boolean = true,
 ): JarMigrationResult {
-    if (!paperRuntime || !renameExisting) {
+    if (!renameExisting) {
         return JarMigrationResult(emptyList(), requests.map(JarRenameRequest::source), emptyList(), emptyList())
     }
 

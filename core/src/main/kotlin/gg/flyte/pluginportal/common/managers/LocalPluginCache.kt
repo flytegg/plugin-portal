@@ -273,13 +273,11 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     )
 
     private fun migrateExistingManagedJarNames(plugins: List<LocalPlugin>, filesByHash: Map<String, List<File>>) {
-        val paperRuntime = isPaperRuntime()
-        val renameExisting = Config.jarNames.renameExisting
-        if (!paperRuntime || !renameExisting) return
+        if (!Config.jarNames.renameExisting) return
 
         val requests = plugins.mapNotNull { plugin ->
             if (plugin.isPluginPortal || plugin.manualUpdateUnresolved) return@mapNotNull null
-            val file = filesByHash[plugin.sha256.lowercase()]?.firstOrNull() ?: return@mapNotNull null
+            val file = filesByHash[plugin.sha256.lowercase()]?.firstOrNull { it.parentFile == Constants.INSTALL_DIRECTORY } ?: return@mapNotNull null
             JarRenameRequest(
                 source = file,
                 targetName = Config.jarNames.fileName(plugin.name, plugin.platform, plugin.version),
@@ -287,7 +285,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         }
         if (requests.isEmpty()) return
 
-        val result = migrateManagedJars(Constants.INSTALL_DIRECTORY, requests, paperRuntime, renameExisting)
+        val result = migrateManagedJars(Constants.INSTALL_DIRECTORY, requests)
         result.renamed.forEach { (source, target) ->
             PluginPortalBase.plugin.logger.info("Renamed managed plugin JAR ${source.name} to ${target.name}.")
         }

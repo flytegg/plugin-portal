@@ -88,6 +88,39 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `versioned names change only after the staged JAR is applied`() {
+        val runtime = PortalApplication.runtime
+        val previous = runtime.config.get("JarNames")
+        try {
+            runtime.config.set("JarNames.Format", "{plugin-name}-{version}")
+            runtime.saveConfig()
+            Config.reload()
+            publish("Fixture", "1.0")
+            console("pp install Fixture")
+            val installed = jars("Fixture").keys.single()
+            assertEquals("Fixture-1.0.jar", installed.name)
+            publish("Fixture", "2.0", "1.0")
+            console("pp update Fixture")
+            val staged = File(TestServer.updateDirectory, installed.name)
+            assertEquals("2.0", jars("Fixture")[staged])
+            // TestServer.reset removes the mock plugin JAR along with the fixtures.
+            java.util.jar.JarOutputStream(runtime.jarFile.outputStream()).close()
+            LocalPluginCache.load()
+            assertTrue(staged.isFile)
+            assertTrue(installed.isFile)
+            staged.copyTo(installed, overwrite = true)
+            staged.delete()
+            LocalPluginCache.load()
+            assertEquals("Fixture-2.0.jar", jars("Fixture").keys.single().name)
+            assertEquals(records("Fixture").single().sha256, sha256(jars("Fixture").keys.single()))
+        } finally {
+            runtime.config.set("JarNames", previous)
+            runtime.saveConfig()
+            Config.reload()
+        }
+    }
+
+    @Test
     fun `an update is staged under the installed JAR's file name, so Spigot's update folder applies it`() {
         publish("Fixture", "1.0")
         console("pp install Fixture")

@@ -23,43 +23,18 @@ class JarNameFormatterTest {
     }
 
     @Test
-    fun `filename sanitization prevents paths and reserved names`() {
-        assertEquals(".._bad_name.jar", JarNameFormatter.format("../bad:name", "MODRINTH", "1", "{plugin-name}"))
-        assertEquals("_CON.jar", JarNameFormatter.format("CON", "MODRINTH", "1", "{plugin-name}"))
+    fun `default preserves punctuation and literal placeholder text wherever legal`() {
+        val name = """A: | ? * " < > {source} {version}"""
+        assertEquals("[PP] $name (MODRINTH).jar", JarNameFormatter.format(name, "MODRINTH", "1", windows = false))
+        assertEquals("[PP] Hello (HANGAR).jar", JarNameFormatter.format("He/l\\lo", "HANGAR", "1"))
+        assertEquals("Example-1.2.jar", JarNames("{plugin-name}-{version}").fileName("Example", MarketplacePlatform.ORE, "1.2"))
+    }
+
+    @Test
+    fun `strip separators and controls everywhere and device names only on Windows`() {
+        assertEquals("..badname.jar", JarNameFormatter.format("../bad:\nname", "MODRINTH", "1", "{plugin-name}", true))
+        assertEquals("CON.jar", JarNameFormatter.format("CON", "MODRINTH", "1", "{plugin-name}", false))
+        assertEquals("_CON.jar", JarNameFormatter.format("CON", "MODRINTH", "1", "{plugin-name}", true))
         assertEquals("plugin.jar", JarNameFormatter.format("", "MODRINTH", "1", "{plugin-name}"))
-    }
-
-    @Test
-    fun `non paper runtimes retain legacy format`() {
-        assertEquals(
-            "[PP] Example (SPIGOTMC).jar",
-            JarNameFormatter.format("Example", "SPIGOTMC", "2.4.0", "custom {version}", paperRuntime = false)
-        )
-    }
-
-    @Test
-    fun `managed updates use the Paper target name without depending on installed basename`() {
-        assertEquals(
-            "[PP] QOL Example MODRINTH 2.4.0.jar",
-            JarNameFormatter.managedDownloadFileName(
-                pluginName = "Example",
-                source = "MODRINTH",
-                version = "2.4.0",
-                template = "[PP] QOL {plugin-name} {source} {version}",
-                legacyFileName = "[PP] Example (MODRINTH).jar",
-                paperRuntime = true,
-            )
-        )
-        assertEquals(
-            "[PP] Example (MODRINTH).jar",
-            JarNameFormatter.managedDownloadFileName(
-                pluginName = "Example",
-                source = "MODRINTH",
-                version = "2.4.0",
-                template = "[PP] QOL {plugin-name} {source} {version}",
-                legacyFileName = "[PP] Example (MODRINTH).jar",
-                paperRuntime = false,
-            )
-        )
     }
 }

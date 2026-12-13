@@ -23,8 +23,6 @@ data class Plugin(
     val createdAt: Date,
     val updatedAt: Date
 ) {
-    val downloadableName get() = name.replace(Regex("[/\\\\]"), "")
-    fun getFullDownloadedName(platform: MarketplacePlatform) = "[PP] $downloadableName ($platform).jar"
     val sanitisedDescription get() = platforms.bestDownloadable?.description?.replace("\n", " ") ?: platforms.best?.description?.replace("\n", " ")
     val bestPlatform get() = platforms.bestDownloadable?.platform
     val iconURL

@@ -12,8 +12,6 @@ fun currentPluginFolder(): String = if (ServerType.SPONGE in currentServerTypePr
 /** What messages call the machine Plugin Portal runs on: "proxy" on Velocity, else "server". */
 fun currentServerNoun(): String = if (ServerType.VELOCITY in currentServerTypePreference()) "proxy" else "server"
 
-fun isPaperRuntime(): Boolean = currentServerTypePreference().any { it == ServerType.PAPER || it == ServerType.FOLIA }
-
 fun currentMinecraftVersion(): String? = runCatching {
     Regex("""\b\d+\.\d+(?:\.\d+)?\b""").find(PluginPortalBase.plugin.server.minecraftVersion)?.value
 }.getOrNull()

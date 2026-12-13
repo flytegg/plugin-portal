@@ -19,7 +19,6 @@ import gg.flyte.pluginportal.common.util.getPluginYML
 import gg.flyte.pluginportal.common.util.isJarFile
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.util.JarPluginMetadataReader
-import gg.flyte.pluginportal.common.util.isPaperRuntime
 import java.io.File
 import java.net.URL
 
@@ -142,7 +141,7 @@ object V4Installer {
         if (replacing != null && installedName == null) {
             return InstallOutcome.Failed("Could not find ${replacing.name}'s JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing")
         }
-        val fileName = if (isPaperRuntime()) Config.jarNames.fileName(target.name, platform, pick.version) else installedName ?: "[PP] ${target.name.replace(UNSAFE_NAME, "")} ($platform).jar"
+        val fileName = installedName ?: Config.jarNames.fileName(target.name, platform, pick.version)
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
         if (jar.exists()) {
             val sha256 = HashType.SHA256.hash(jar)
@@ -207,7 +206,6 @@ object V4Installer {
     private fun V4Target.anyListing(): Pair<MarketplacePlatform, String>? =
         MarketplacePlatform.entries.firstNotNullOfOrNull { platform -> listingId(platform)?.let { platform to it } }
 
-    private val UNSAFE_NAME = Regex("[/\\\\]")
 }
 
 /** The entry ID 3.x writes for a listing it has not resolved yet, and resolves itself on load. */

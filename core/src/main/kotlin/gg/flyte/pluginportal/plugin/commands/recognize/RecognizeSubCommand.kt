@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.plugin.commands.recognize
 
 import gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth
 
+import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.chat.sendFailure
 import gg.flyte.pluginportal.common.chat.sendInfo
@@ -117,7 +118,7 @@ class RecognizeSubCommand {
             LocalPluginCache.save()
             // instantly rename file
             // Never replace another JAR that already has this name; the plugin is tracked by hash either way.
-            File(pluginFile.parentFile, "[PP] ${local.name.replace(Regex("[/\\\\]"), "")} (${local.platform}).jar")
+            File(pluginFile.parentFile, Config.jarNames.fileName(local.name, local.platform, local.version))
                 .takeUnless(File::exists)?.let(pluginFile::renameTo)
 
             audience.sendSuccess("Found plugin: ${local.name} from ${local.platform}.")
