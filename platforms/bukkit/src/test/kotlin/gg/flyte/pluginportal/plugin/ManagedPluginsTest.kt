@@ -15,6 +15,7 @@ import gg.flyte.pluginportal.plugin.TestServer.catalog
 import gg.flyte.pluginportal.plugin.TestServer.console
 import gg.flyte.pluginportal.plugin.TestServer.text
 import gg.flyte.pluginportal.plugin.TestServer.version
+import org.bukkit.event.server.ServerLoadEvent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -92,6 +93,7 @@ class ManagedPluginsTest {
         val jar = PortalApplication.runtime.jarFile
         if (!jar.exists()) java.util.jar.JarOutputStream(jar.outputStream()).close()
         LocalPluginCache.load()
+        TestServer.server.pluginManager.callEvent(ServerLoadEvent(ServerLoadEvent.LoadType.STARTUP))
     }
 
     private fun replacement(name: String, version: String = "2.0"): File {
@@ -196,6 +198,8 @@ class ManagedPluginsTest {
             staged.copyTo(installed, overwrite = true)
             staged.delete()
             LocalPluginCache.load()
+            assertTrue(installed.isFile, "other plugins still need the original path during onEnable")
+            TestServer.server.pluginManager.callEvent(ServerLoadEvent(ServerLoadEvent.LoadType.STARTUP))
             assertEquals("Fixture-2.0.jar", jars("Fixture").keys.single().name)
             assertEquals(records("Fixture").single().sha256, sha256(jars("Fixture").keys.single()))
         } finally {

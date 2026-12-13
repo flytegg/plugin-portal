@@ -109,7 +109,9 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             }
             clear()
             addAll(tracked)
-            migrateExistingManagedJarNames(tracked, filesByHash)
+            if (Config.jarNames.renameExisting) {
+                PluginPortalBase.plugin.afterPluginsEnabled { migrateExistingManagedJarNames(tracked, filesByHash) }
+            }
             save()
             PortalLogger.info(PortalLogger.Action.LOAD_PLUGINS, "Loaded ${tracked.size} plugins from local cache")
         } catch (error: JsonSyntaxException) {
@@ -209,10 +211,10 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     }
 
     private fun migrateExistingManagedJarNames(plugins: List<LocalPlugin>, filesByHash: Map<String, List<File>>) {
-        if (!Config.jarNames.renameExisting) return
         renameManagedJars(plugins.mapNotNull { plugin ->
             val file = filesByHash[plugin.sha256.lowercase()]?.firstOrNull { it.parentFile == Constants.INSTALL_DIRECTORY }
-            file?.let(plugin::renameRequest)
+            file?.takeIf { PluginPortalBase.plugin.inventory.jarHash(it).equals(plugin.sha256, true) }
+                ?.let(plugin::renameRequest)
         })
     }
 
