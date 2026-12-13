@@ -90,14 +90,12 @@ class ListSubCommand {
             fun restartTag(plugin: LocalPlugin): Component = restartTag(restartEntries.firstOrNull {
                 it.managed?.platform == plugin.platform && it.managed.platformId == plugin.platformId
             })
-            val plugins = if (externalOnly) emptyList() else LocalPluginCache
+            val (pending, plugins) = (if (externalOnly) emptyList() else LocalPluginCache
                     .sortedBy { plugin -> plugin.name }
-                    .filter { plugin -> plugin.name != PluginPortalBase.plugin.description.name }
+                    .filter { plugin -> plugin.name != PluginPortalBase.plugin.description.name })
+                    .partition { it.manualUpdateUnresolved }
             val failedMarketplaceChecks = mutableListOf<Pair<LocalPlugin, String>>()
             val marketplaceUpdates = if (outdated && plugins.isNotEmpty()) {
-                plugins.filter { it.manualUpdateUnresolved }.forEach {
-                    failedMarketplaceChecks += it to "Changed JAR requires administrator confirmation"
-                }
                 val answers = MarketplacePluginCache.checkUpdates(plugins)
                     ?: return@async audience.sendFailure("Could not check marketplace plugins for updates")
                 answers.mapNotNull { (local, answer) ->
@@ -120,12 +118,12 @@ class ListSubCommand {
             } else emptyList()
             val unrecognizedJars = if (all) findUnrecognizedJars() else emptyList()
 
-            if (outdated && marketplaceUpdates.isEmpty() && externalPlugins.isEmpty() && failedExternalChecks.isEmpty() && failedMarketplaceChecks.isEmpty()) {
+            if (outdated && pending.isEmpty() && marketplaceUpdates.isEmpty() && externalPlugins.isEmpty() && failedExternalChecks.isEmpty() && failedMarketplaceChecks.isEmpty()) {
                 return@async audience.sendSuccess(
                     if (externalOnly) "All external plugins are up to date" else "All plugins are up to date"
                 )
             }
-            if (!outdated && plugins.isEmpty() && externalPlugins.isEmpty() && unrecognizedJars.isEmpty() && removals.isEmpty()) {
+            if (!outdated && pending.isEmpty() && plugins.isEmpty() && externalPlugins.isEmpty() && unrecognizedJars.isEmpty() && removals.isEmpty()) {
                 val emptyMessage = if (externalOnly) "No external plugins configured" else "No plugins found"
                 return@async audience.sendMessage(Component.text(emptyMessage, NamedTextColor.GRAY).boxed())
             }
@@ -133,6 +131,13 @@ class ListSubCommand {
             val console = audience.isConsole()
             val showDetails = detailed || console
             val rows = mutableListOf<Pair<String, () -> Component>>()
+            pending.forEach { plugin ->
+                rows += "Review replacement JARs" to {
+                    textDark(" - ").appendPrimary(plugin.name).appendSecondary("  ")
+                        .append(textPrimary("/pp manual-update list").showOnHover("Show possible matches")
+                            .clickEvent(ClickEvent.runCommand("/pp manual-update list")))
+                }
+            }
             if (outdated) marketplaceUpdates.forEach { update ->
                 rows += "Installed plugins" to {
                     (if (showDetails) getOutdatedMarketplaceLine(update, true, console) else pluginRow(update.plugin, update.version, console))

@@ -1,78 +1,78 @@
 package gg.flyte.pluginportal.common.commands
 
 import gg.flyte.pluginportal.common.PlatformId
-import gg.flyte.pluginportal.common.chat.sendFailure
-import gg.flyte.pluginportal.common.chat.sendInfo
-import gg.flyte.pluginportal.common.chat.sendSuccess
+import gg.flyte.pluginportal.common.chat.*
+import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.LocalPluginCache.ManualUpdateConfirmationResult
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.util.async
 import net.kyori.adventure.audience.Audience
+import net.kyori.adventure.text.Component
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.Named
 import revxrsal.commands.annotation.Subcommand
-import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
 
 @Command("pp", "pluginportal", "ppm")
 class ConfirmManualUpdateSubCommand {
     @Subcommand("manual-update list")
-    @CommandPermission("pluginportal.manage.config")
+    @CommandPermission("pluginportal.maintain.update")
     fun list(audience: Audience) {
         val pending = LocalPluginCache.getPendingManualUpdates()
-        if (pending.isEmpty()) return audience.sendInfo("There are no pending manual JAR matches.")
+        if (pending.isEmpty()) return audience.sendInfo("No replacement JARs need review.")
 
-        audience.sendInfo("Manual JAR matches need administrator review:")
-        pending.forEach { match ->
-            match.candidates.forEach { candidate ->
-                val hashPrefix = candidate.sha256.take(12)
-                val descriptorVersion = candidate.version?.let { " v$it" }.orEmpty()
-                audience.sendInfo(
-                    "${match.plugin.name} (${match.plugin.platform} ${match.plugin.platformId}) may match " +
-                        "${candidate.file.name} (${candidate.identity}$descriptorVersion, sha256 $hashPrefix). " +
-                        "Accept: /pp manual-update accept ${match.plugin.platform} ${match.plugin.platformId} $hashPrefix; " +
-                        "reject: /pp manual-update reject ${match.plugin.platform} ${match.plugin.platformId} $hashPrefix"
-                )
+        pending.forEach { (plugin, candidates) ->
+            val hashes = candidates.map { it.sha256 }.distinct()
+            candidates.forEach { jar ->
+                val prefix = jar.sha256.take((12..64).first { length ->
+                    hashes.count { it.startsWith(jar.sha256.take(length)) } == 1
+                })
+                val args = "${plugin.platform.commandName} ${plugin.platformId.quotedArgument()} $prefix"
+                val accept = "/pp manual-update accept $args"
+                val reject = "/pp manual-update reject $args"
+                val actions = if (audience.isConsole()) {
+                    textPrimary(accept).append(Component.newline()).appendPrimary(reject)
+                } else {
+                    Component.empty()
+                        .append(textPrimary("[Accept]").showOnHover("Track this JAR and resume updates").suggestCommand(accept))
+                        .appendSecondary("  ")
+                        .append(textPrimary("[Reject]").showOnHover("Stop tracking this plugin and keep the JAR").suggestCommand(reject))
+                }
+                audience.sendMessage(status(Status.INFO, "Review ").appendPrimary(plugin.name)
+                    .appendSecondary(" (${plugin.platform.displayName})")
+                    .append(Component.newline()).appendPrimary(jar.file.name)
+                    .appendSecondary(jar.version?.let { "  $it" }.orEmpty())
+                    .append(Component.newline()).appendSecondary("SHA-256  $prefix")
+                    .append(Component.newline()).append(actions).boxed())
             }
         }
     }
 
     @Subcommand("manual-update accept")
-    @CommandPermission("pluginportal.manage.config")
-    fun accept(
-        audience: Audience,
-        @Named("platform") platform: MarketplacePlatform,
-        @Named("plugin-id") pluginId: String,
-        @Named("hash-prefix") hashPrefix: String,
-    ) = decide(audience, platform, pluginId, hashPrefix, accept = true)
+    @CommandPermission("pluginportal.maintain.update")
+    fun accept(audience: Audience, @Named("platform") platform: MarketplacePlatform,
+               @Named("plugin-id") pluginId: String, @Named("hash-prefix") hashPrefix: String) {
+        decide(audience, PlatformId(pluginId, platform), hashPrefix, accept = true)
+    }
 
     @Subcommand("manual-update reject")
-    @CommandPermission("pluginportal.manage.config")
-    fun reject(
-        audience: Audience,
-        @Named("platform") platform: MarketplacePlatform,
-        @Named("plugin-id") pluginId: String,
-        @Named("hash-prefix") hashPrefix: String,
-    ) = decide(audience, platform, pluginId, hashPrefix, accept = false)
+    @CommandPermission("pluginportal.maintain.update")
+    fun reject(audience: Audience, @Named("platform") platform: MarketplacePlatform,
+               @Named("plugin-id") pluginId: String, @Named("hash-prefix") hashPrefix: String) {
+        decide(audience, PlatformId(pluginId, platform), hashPrefix, accept = false)
+    }
 
-    private fun decide(
-        audience: Audience,
-        platform: MarketplacePlatform,
-        pluginId: String,
-        hashPrefix: String,
-        accept: Boolean,
-    ) {
-        if (hashPrefix.length < 8) return audience.sendFailure("Use at least the 8-character hash prefix shown by /pp manual-update list.")
-
-        when (LocalPluginCache.confirmManualUpdate(PlatformId(pluginId, platform), hashPrefix, accept)) {
-            LocalPluginCache.ManualUpdateConfirmationResult.ACCEPTED ->
-                audience.sendSuccess("Accepted the replacement JAR for $pluginId on $platform; future update checks will use its recovered version.")
-            LocalPluginCache.ManualUpdateConfirmationResult.REJECTED ->
-                audience.sendSuccess("Rejected the replacement match for $pluginId on $platform; the JAR was left untouched and is no longer tracked.")
-            LocalPluginCache.ManualUpdateConfirmationResult.AMBIGUOUS ->
-                audience.sendFailure("That hash prefix matches multiple candidates. Use a longer prefix from /pp manual-update list.")
-            LocalPluginCache.ManualUpdateConfirmationResult.STALE_FILE ->
-                audience.sendFailure("The candidate JAR changed or disappeared. Reload the server cache and review /pp manual-update list again.")
-            LocalPluginCache.ManualUpdateConfirmationResult.NOT_FOUND ->
-                audience.sendFailure("No pending candidate matches that marketplace identity and hash prefix.")
+    private fun decide(audience: Audience, id: PlatformId, prefix: String, accept: Boolean) {
+        async {
+            val name = LocalPluginCache.firstOrNull { it.platformWithId == id }?.name ?: id.platformId
+            when (LocalPluginCache.confirmManualUpdate(id, prefix, accept)) {
+                ManualUpdateConfirmationResult.ACCEPTED -> audience.sendSuccess("Tracking the replacement JAR for $name.")
+                ManualUpdateConfirmationResult.REJECTED -> audience.sendSuccess("Stopped tracking $name. Kept the JAR.")
+                ManualUpdateConfirmationResult.STALE_FILE ->
+                    audience.sendFailure("$name changed. Restart to check the JAR.")
+                ManualUpdateConfirmationResult.NOT_FOUND, ManualUpdateConfirmationResult.AMBIGUOUS ->
+                    audience.sendFailure("No unique match for $name.", "Use the hash from ", "/pp manual-update list")
+            }
         }
     }
 }

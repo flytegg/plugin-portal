@@ -111,6 +111,9 @@ class UpdateSubCommand {
             }
             is ChangeResult.Refused -> sendNoCompatibleUpdate(audience, localPlugin, result.answer)
             is ChangeResult.Failed -> {
+                if (localPlugin.manualUpdateUnresolved) {
+                    return audience.sendFailure("${localPlugin.name} needs review.", "Run ", "/pp manual-update list")
+                }
                 PortalLogger.log(audience, PortalLogger.Action.FAILED_UPDATE, targetMessage)
                 audience.sendFailure("Plugin failed to update: ${result.reason}")
             }

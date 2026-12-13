@@ -305,7 +305,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
         return ByteArrayOutputStream().also { ImageIO.write(image, "png", it) }.toByteArray()
     }
 
-    private fun pluginJar(name: String, version: String): ByteArray = ByteArrayOutputStream().also { bytes ->
+    fun pluginJar(name: String, version: String): ByteArray = ByteArrayOutputStream().also { bytes ->
         JarOutputStream(bytes).use { jar ->
             if (name in VELOCITY_PLUGINS) {
                 jar.putNextEntry(JarEntry("velocity-plugin.json").apply { time = 0 }) // same bytes on every request

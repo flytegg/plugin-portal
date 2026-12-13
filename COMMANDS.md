@@ -84,6 +84,9 @@ They look for plugins that fit this server. If none has the name, `view` and `in
 | `/pp install <name> [--from <marketplace>] [--channel <channel>] [--byId] [--exact] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion] [--page <number>]` | `pluginportal.manage.install` | Downloads a compatible plugin JAR. |
 | `/pp update <name> [--byId] [--ignoreOutdated] [--refresh] [--channel <channel>] [--version <version>] [--ignoreServerType] [--ignoreMinecraftVersion]` | `pluginportal.maintain.update` | Updates one tracked plugin. |
 | `/pp updateAll [--ignoreOutdated]` | `pluginportal.maintain.update` | Updates tracked marketplace plugins. Premium. |
+| `/pp manual-update list` | `pluginportal.maintain.update` | Shows replacement JARs that need review. |
+| `/pp manual-update accept <platform> <plugin-id> <hash-prefix>` | `pluginportal.maintain.update` | Tracks the selected replacement. |
+| `/pp manual-update reject <platform> <plugin-id> <hash-prefix>` | `pluginportal.maintain.update` | Stops tracking the plugin and keeps the file. |
 | `/pp blacklist [name] [--byId] [--page <number>] [--full]` | `pluginportal.maintain.update` | Changes the exclusion from `updateAll`. If you omit the name, lists exclusions. |
 | `/pp platform <name> --from <marketplace> [--byId]` | `pluginportal.maintain.update` | Downloads a compatible version from another linked marketplace. |
 | `/pp uninstall <name> [--byId]` | `pluginportal.manage.uninstall` | Removes a tracked plugin JAR. Alias: `/pp delete`. |
@@ -183,6 +186,38 @@ After startup, Plugin Portal checks tracked plugins for updates in the backgroun
 If updates are available, the console shows the count and the command to apply them, once per startup.
 On Bukkit, players with `pluginportal.maintain.update` see the same notice when they join.
 The count skips excluded plugins. Disable `EnabledFeatures.UPDATE` to turn off the notice.
+
+## JAR names and manual replacements
+
+Use `JarNames` in `config.yml` to name marketplace downloads. This example gives two plugins versioned filenames.
+
+```yaml
+JarNames:
+  Format: "[PP] {plugin-name} ({source}).jar"
+  RenameExisting: true
+  Groups:
+    Network:
+      Format: "{plugin-name}-{version}.jar"
+      Plugins: [ViaVersion, LuckPerms]
+```
+
+The first group that lists a plugin wins. Use names from `/pp list`. Capitalization does not matter.
+`{source}` is the marketplace name, such as `MODRINTH`. `{version}` is the tracked version label.
+Plugin Portal adds `.jar` if needed. Choose a pattern that gives each plugin a unique name.
+
+Run `/pp reload` to use new names for future installs. An update keeps the installed filename until the server applies it.
+On startup, Plugin Portal renames tracked files unless you set `RenameExisting` to `false`.
+If the destination exists, check the console and resolve the conflict by hand.
+
+If you replace a tracked JAR by hand, restart the server. Plugin Portal checks the plugin ID or name in the JAR.
+A unique match with the saved ID or name resumes tracking. If no file matches, tracking stops.
+If a match needs review, Plugin Portal skips updates for that plugin.
+
+1. Run `/pp manual-update list` or `/ppv manual-update list` on Velocity.
+2. Check the filename, version and SHA-256 prefix.
+3. Select **Accept** to track the file or **Reject** to stop tracking the plugin. In the console, run the command shown for your choice.
+
+Both actions keep the JAR on disk. Review applies only to previously tracked plugins.
 
 ## Recognize installed JARs
 

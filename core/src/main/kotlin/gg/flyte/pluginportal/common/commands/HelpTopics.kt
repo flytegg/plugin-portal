@@ -68,11 +68,16 @@ val helpTopics: List<CommandHelp> = listOf(
         example = "list --outdated",
     ),
     CommandHelp(
-        "manual-update", "Review replacement JARs", "Review replacement JARs that could not be matched confidently.",
-        "<list | accept | reject>",
-        notes = listOf("Use /pp manual-update list, then accept or reject a candidate using its hash prefix.",
-            "Rejecting only removes marketplace tracking; it never deletes the JAR."),
-        permission = "pluginportal.manage.config",
+        "manual-update", "Review JARs", "Review a JAR replaced by hand.", "<action>",
+        options = listOf(
+            HelpOption("list", text = "Show possible matches"),
+            HelpOption("accept", text = "Track the selected JAR"),
+            HelpOption("reject", text = "Stop tracking and keep the JAR"),
+        ),
+        notes = listOf("Use list to get the full command for each JAR.",
+            "After accept or reject, give the marketplace, plugin ID and hash prefix."),
+        example = "manual-update list",
+        permission = "pluginportal.maintain.update",
     ),
     CommandHelp(
         "search", "Find a plugin", "Search the marketplace catalog.", "<query>",

@@ -63,6 +63,15 @@ class PluginPortalTest {
     ), null, null, null), Date(0), Date(0))
 
     @Test
+    fun `manual update uses the update permission and preserves the proxy alias`() {
+        val denied = dispatchAs("ppv", "pp manual-update list") { it != "pluginportal.maintain.update" }
+        assertFalse(denied.any { plain.serialize(it).contains("No replacement") })
+        val invalid = dispatchAs("ppv", "pp manual-update accept modrinth absent deadbeef").single()
+        assertTrue("/ppv manual-update list" in TestServer.clicks(invalid))
+        assertTrue("/ppv manual-update list" in plain.serialize(invalid))
+    }
+
+    @Test
     fun `existing on-disk key remains compatible across reloads`() {
         val licenseFile = plugin.dataFolder.resolve("mclicense.txt")
         licenseFile.writeText("existing-fixture-license")
