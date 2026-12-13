@@ -6,7 +6,6 @@ import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.managers.LEGACY_ENTRY_ID_PREFIX
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
-import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.managedFiles
 import gg.flyte.pluginportal.common.managers.PluginModificationManager
 import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
@@ -76,7 +75,7 @@ class V4Target(
 }
 
 sealed interface InstallOutcome {
-    data class Installed(val plugin: LocalPlugin) : InstallOutcome
+    data class Installed(val plugin: LocalPlugin, val file: File) : InstallOutcome
     /** [reason] is one or two sentences for chat, the dashboard and the console alike; [code] is its telemetry reason code. */
     data class Failed(val reason: String, val code: String) : InstallOutcome
 }
@@ -136,7 +135,8 @@ object V4Installer {
             ?: return InstallOutcome.Failed("Could not find ${target.name}'s ${platform.displayName} listing.", "no_listing")
         // Every resolve and updates call excludes the marketplaces config.yml turns off, so the source is enabled.
         val replaced = replacing ?: LocalPluginCache.find(target::tracks)
-        val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
+        val hashes = mutableMapOf<File, String>()
+        val installedName = replacing?.let { runCatching { it.managedFiles(hashes) }.getOrNull()?.firstOrNull()?.name }
         // The update folder replaces a JAR by its file name; without the installed file there is nothing to replace.
         if (replacing != null && installedName == null) {
             return InstallOutcome.Failed("Could not find ${replacing.name}'s JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing")
@@ -144,7 +144,7 @@ object V4Installer {
         val fileName = installedName ?: Config.jarNames.fileName(target.name, platform, pick.version)
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
         if (jar.exists()) {
-            val sha256 = HashType.SHA256.hash(jar)
+            val sha256 = hashes[jar] ?: HashType.SHA256.hash(jar)
             val ownedHere = LocalPluginCache.any { owner ->
                 owner.sha256.equals(sha256, true) && (owner === replacing || owner.projectId == target.projectId ||
                     (owner.platform == platform && owner.platformId == platformId))
@@ -182,8 +182,8 @@ object V4Installer {
             name = replacing?.name ?: target.name,
             version = pick.version,
             platform = platform,
-            sha256 = HashType.SHA256.hash(file),
-            sha512 = HashType.SHA512.hash(file),
+            sha256 = plan.sha256?.lowercase() ?: HashType.SHA256.hash(file),
+            sha512 = plan.sha512?.lowercase() ?: HashType.SHA512.hash(file),
             descriptorName = descriptorMetadata?.name,
             descriptorMainClass = descriptorMetadata?.mainClass,
             descriptorVersion = descriptorMetadata?.version,
@@ -200,7 +200,7 @@ object V4Installer {
         if (replacing == null) DiscordWebhookNotifier.managedPluginInstalled(installed, link)
         else if (replacing.platform != platform) DiscordWebhookNotifier.managedPluginPlatformSwitched(replacing, installed, link)
         else DiscordWebhookNotifier.managedPluginUpdated(replacing, installed, link = link)
-        return InstallOutcome.Installed(installed)
+        return InstallOutcome.Installed(installed, file)
     }
 
     private fun V4Target.anyListing(): Pair<MarketplacePlatform, String>? =

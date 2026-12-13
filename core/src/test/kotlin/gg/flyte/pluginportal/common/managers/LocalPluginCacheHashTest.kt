@@ -25,7 +25,7 @@ class LocalPluginCacheHashTest {
     @Test
     fun `custom managed filenames are identified by content hash`() {
         val managedFile = tempDir.resolve("anything-custom.jar").toFile().apply { writeText("managed content") }
-        val unmanagedFile = tempDir.resolve("unrelated.jar").toFile().apply { writeText("unmanaged content") }
+        val unmanagedFile = tempDir.resolve("[PP] Example (MODRINTH).jar").toFile().apply { writeText("unmanaged content") }
         val managedHash = HashType.SHA256.hash(managedFile)
         LocalPluginCache.add(
             LocalPlugin(
@@ -40,7 +40,7 @@ class LocalPluginCacheHashTest {
             )
         )
 
-        assertTrue(LocalPluginCache.hasManagedDownloadedFile(managedFile))
-        assertFalse(LocalPluginCache.hasManagedDownloadedFile(unmanagedFile))
+        assertTrue(LocalPluginCache.hasPluginByHash(managedHash))
+        assertFalse(LocalPluginCache.hasPluginByHash(HashType.SHA256.hash(unmanagedFile)))
     }
 }

@@ -109,6 +109,8 @@ class PluginInventory(private val runtime: PortalRuntime) {
         return Snapshot(entries, count)
     }
 
+    @Synchronized internal fun jarHash(file: File): String? = readJar(file).hash
+
     private fun readJar(file: File): Jar {
         val modified = file.lastModified()
         val size = file.length()

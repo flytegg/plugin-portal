@@ -20,7 +20,7 @@ import java.util.jar.JarEntry
 import java.util.jar.JarFile
 
 /** The owner's plugin JARs: [tracked] already has a record; [untracked] has none. Plugin Portal and external plugins are left out. */
-data class FolderScan(val tracked: Int, val untracked: List<File>)
+data class FolderScan(val tracked: Int, val untracked: Map<File, String>)
 
 /** What one recognition found: plugins now tracked, and JARs the catalog doesn't know. */
 data class Recognition(val recognized: List<LocalPlugin>, val unrecognized: List<File>)
@@ -36,13 +36,13 @@ object Recognize {
         val externalFileNames = ExternalPluginManager.managedFileNames()
         val jars = Constants.INSTALL_DIRECTORY.listFiles()?.filter(File::isJarFile) ?: return null
         var tracked = 0
-        val untracked = mutableListOf<File>()
+        val untracked = mutableMapOf<File, String>()
         for (file in jars) {
             val sha256 = HashType.SHA256.hash(file)
             when {
                 sha256.lowercase() in externalHashes || file.name.lowercase() in externalFileNames || file.isPluginPortal -> Unit
-                LocalPluginCache.hasPluginByHash(sha256) || LocalPluginCache.hasManagedDownloadedFile(file) -> tracked++
-                else -> untracked += file
+                LocalPluginCache.hasPluginByHash(sha256) -> tracked++
+                else -> untracked[file] = sha256
             }
         }
         return FolderScan(tracked, untracked)
@@ -53,10 +53,10 @@ object Recognize {
      * `POST /v4/identify` by hash. Never by name. Null when the catalog could not be asked.
      * [renameFiles] renames recognized JARs to Plugin Portal's file names, as `/pp recognizeAll` always has.
      */
-    fun recognize(files: List<File>, channel: String?, renameFiles: Boolean): Recognition? {
+    fun recognize(files: Map<File, String>, channel: String?, renameFiles: Boolean): Recognition? {
         val unrecognized = mutableListOf<File>()
         val recognized = mutableListOf<LocalPlugin>()
-        val withPolymart = files.associateWith(::getPolymartData)
+        val withPolymart = files.keys.associateWith(::getPolymartData)
 
         withPolymart.forEach { (file, data) ->
             if (data == null) return@forEach
@@ -67,10 +67,10 @@ object Recognize {
                 return@forEach
             }
             log("Found Polymart plugin - ID: ${data.id}, Title: ${data.title}, Version: ${data.version}")
-            recognized += data.getNewLocalPlugin(project.id, HashType.SHA256.hash(file), HashType.SHA512.hash(file)).also(LocalPluginCache::add)
+            recognized += data.getNewLocalPlugin(project.id, files.getValue(file), HashType.SHA512.hash(file)).also(LocalPluginCache::add)
         }
 
-        val byHash = withPolymart.filterValues { it == null }.keys.associateBy { JarHashes(HashType.SHA256.hash(it), HashType.SHA512.hash(it)) }
+        val byHash = withPolymart.filterValues { it == null }.keys.associateBy { JarHashes(files.getValue(it), HashType.SHA512.hash(it)) }
         val identified = V4Identify.identify(byHash.keys.toList()) ?: run {
             if (recognized.isNotEmpty()) LocalPluginCache.save()
             return null

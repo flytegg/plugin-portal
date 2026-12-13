@@ -29,11 +29,6 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     fun hasPlugin(id: String) = any { it.platformId == id }
     fun hasPlugin(platformId: String, platform: MarketplacePlatform) = any { it.platform == platform && it.platformId == platformId }
     fun hasPluginByHash(sha256: String) = any { it.sha256.equals(sha256, ignoreCase = true) }
-    fun hasManagedDownloadedFile(file: File): Boolean {
-        if (!file.isFile) return false
-        val hash = runCatching { HashType.SHA256.hash(file) }.getOrNull() ?: return false
-        return hasPluginByHash(hash)
-    }
 
     fun fromPlugin(plugin: Plugin): LocalPlugin? = find { it.projectId == plugin.id || plugin.isParentOf(it) }
 
@@ -68,10 +63,9 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             installedAt = System.currentTimeMillis(),
         )
 
-        val jarsInFolder = (Constants.INSTALL_DIRECTORY.listFiles().orEmpty().toList() + Constants.UPDATE_DIRECTORY.listFiles().orEmpty().toList())
-            .filter(File::isJarFile)
-            .map { file -> file to HashType.SHA256.hash(file).lowercase() }
-            .orEmpty()
+        val jarsInFolder = pluginJars().map { file ->
+            file to if (file.absoluteFile == PluginPortalBase.info.pluginJarFile.absoluteFile) ppLocalPlugin.sha256 else HashType.SHA256.hash(file)
+        }
         val filesByHash = jarsInFolder.groupBy({ it.second }, { it.first })
 
         val text = getPluginsFile().readText()
@@ -239,8 +233,8 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     private val updateFolder get() = Constants.UPDATE_DIRECTORY.apply { mkdirs() }
 
     /** Resolve installed and staged copies from the verified managed JAR, including after a crash. */
-    fun LocalPlugin.managedFiles(): List<File> {
-        val anchor = findFile() ?: return emptyList()
+    fun LocalPlugin.managedFiles(hashes: MutableMap<File, String> = mutableMapOf()): List<File> {
+        val anchor = findFile(hashes) ?: return emptyList()
         require(!Files.isSymbolicLink(anchor.toPath())) { "Symbolic-link plugin JAR" }
         val metadata = requireNotNull(anchor.getPluginYML()) { "Missing plugin descriptor" }
         val identity = requireNotNull(metadata["id"] ?: metadata["name"]) { "Missing plugin identity" }
@@ -255,15 +249,11 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         }
     }
 
-    fun LocalPlugin.findFile(): File? {
-        val files = mutableListOf<File>().apply {
-            addAll(pluginsFolder.listFiles() ?: emptyArray())
-            addAll(updateFolder.listFiles() ?: emptyArray())
-        }
+    private fun pluginJars() = listOf(pluginsFolder, updateFolder).distinctBy { it.canonicalPath }
+        .flatMap { it.listFiles().orEmpty().filter(File::isJarFile) }
 
-        return files.filter { file -> file.isFile }
-            .filter { file -> file.name.endsWith(".jar", ignoreCase = true) }
-            .firstOrNull { file -> HashType.SHA256.hash(file).equals(sha256, ignoreCase = true) }
+    fun LocalPlugin.findFile(hashes: MutableMap<File, String> = mutableMapOf()) = pluginJars().firstOrNull { file ->
+        hashes.getOrPut(file) { HashType.SHA256.hash(file) }.equals(sha256, ignoreCase = true)
     }
 
     private fun LocalPlugin.withDescriptorMetadata(metadata: JarPluginMetadata?): LocalPlugin = copy(

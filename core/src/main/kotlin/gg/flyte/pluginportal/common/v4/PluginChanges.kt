@@ -8,7 +8,7 @@ import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 
 /** What an install or update did. Local commands, the editor and network operations all show these. */
 sealed interface ChangeResult {
-    data class Done(val plugin: LocalPlugin, val answer: V4Resolve, val pick: V4Pick) : ChangeResult
+    data class Done(val plugin: LocalPlugin, val answer: V4Resolve, val pick: V4Pick, val file: java.io.File) : ChangeResult
     /** The API picked nothing: its reason and skipped versions say why. */
     data class Refused(val answer: V4Resolve) : ChangeResult
     data class UpToDate(val answer: V4Resolve) : ChangeResult
@@ -47,7 +47,7 @@ object PluginChanges {
             excludedFromUpdates = options.version != null,
         )
         return when (outcome) {
-            is InstallOutcome.Installed -> ChangeResult.Done(outcome.plugin, answer, pick)
+            is InstallOutcome.Installed -> ChangeResult.Done(outcome.plugin, answer, pick, outcome.file)
             is InstallOutcome.Failed -> ChangeResult.Failed(outcome.reason)
         }
     }
@@ -82,7 +82,7 @@ object PluginChanges {
             excludedFromUpdates = options.version != null || local.excludedFromUpdates,
         )
         return when (outcome) {
-            is InstallOutcome.Installed -> ChangeResult.Done(outcome.plugin, answer, pick)
+            is InstallOutcome.Installed -> ChangeResult.Done(outcome.plugin, answer, pick, outcome.file)
             is InstallOutcome.Failed -> ChangeResult.Failed(outcome.reason)
         }
     }

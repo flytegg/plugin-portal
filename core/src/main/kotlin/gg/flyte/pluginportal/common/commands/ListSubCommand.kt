@@ -16,7 +16,6 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.runtime.PluginInventory
 import gg.flyte.pluginportal.common.types.LocalPlugin
-import gg.flyte.pluginportal.common.util.HashType
 import gg.flyte.pluginportal.common.util.SharedComponents
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.util.isJarFile
@@ -73,7 +72,7 @@ class ListSubCommand {
                 return@async audience.sendFailure("Use --untracked without --all, --outdated, or --external")
             }
             if (untracked) {
-                val jars = findUnrecognizedJars(LocalPluginCache.toList())
+                val jars = findUnrecognizedJars()
                 if (jars.isEmpty()) return@async audience.sendSuccess("No untracked JARs found")
                 val rows = jars.map { jar ->
                     "Unrecognized JARs" to {
@@ -119,7 +118,7 @@ class ListSubCommand {
             val failedExternalChecks = if (outdated) {
                 checkedExternalPlugins.filter { entry -> entry.state?.installed != null && !entry.check.success }
             } else emptyList()
-            val unrecognizedJars = if (all) findUnrecognizedJars(plugins) else emptyList()
+            val unrecognizedJars = if (all) findUnrecognizedJars() else emptyList()
 
             if (outdated && marketplaceUpdates.isEmpty() && externalPlugins.isEmpty() && failedExternalChecks.isEmpty() && failedMarketplaceChecks.isEmpty()) {
                 return@async audience.sendSuccess(
@@ -404,15 +403,8 @@ class ListSubCommand {
         return line
     }
 
-    private fun findUnrecognizedJars(
-        plugins: List<LocalPlugin>
-    ): List<UnrecognizedJar> {
-        val managedHashes = buildSet {
-            addAll(plugins.map { it.sha256.lowercase() })
-            addAll(ExternalPluginManager.managedHashes())
-            addAll(adapterManagedHashes())
-            add(HashType.SHA256.hash(PluginPortalBase.info.pluginJarFile).lowercase())
-        }
+    private fun findUnrecognizedJars(): List<UnrecognizedJar> {
+        val managedHashes = ExternalPluginManager.managedHashes() + adapterManagedHashes()
         val externalFileNames = ExternalPluginManager.managedFileNames()
 
         return Constants.INSTALL_DIRECTORY
@@ -421,8 +413,8 @@ class ListSubCommand {
             .filter(File::isJarFile)
             .filterNot { it.name.lowercase() in externalFileNames }
             .mapNotNull { file ->
-                val hash = runCatching { HashType.SHA256.hash(file) }.getOrNull() ?: return@mapNotNull null
-                file.takeUnless { hash.lowercase() in managedHashes }?.let { UnrecognizedJar(it, hash) }
+                val hash = PluginPortalBase.plugin.inventory.jarHash(file) ?: return@mapNotNull null
+                file.takeUnless { LocalPluginCache.hasPluginByHash(hash) || hash.lowercase() in managedHashes }?.let { UnrecognizedJar(it, hash) }
             }
             .sortedBy { it.file.name.lowercase() }
     }

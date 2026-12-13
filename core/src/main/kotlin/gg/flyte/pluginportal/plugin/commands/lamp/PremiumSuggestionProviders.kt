@@ -19,7 +19,6 @@ class PluginJarFilesUnrecognisedSP: CustomSuggestionProvider({
             !LocalPluginCache.hasPluginByHash(hash) &&
                 hash.lowercase() !in externalHashes &&
                 file.name.lowercase() !in externalFileNames &&
-                !LocalPluginCache.hasManagedDownloadedFile(file) &&
                 !file.isPluginPortal
         }
         .map { it.name }

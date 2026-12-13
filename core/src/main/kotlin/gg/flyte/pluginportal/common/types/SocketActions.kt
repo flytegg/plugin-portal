@@ -5,7 +5,6 @@ import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
-import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.managers.PluginModificationManager
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
@@ -183,11 +182,8 @@ private fun refusal(answer: V4Resolve, platformId: String, marketplace: Marketpl
 /** What the local command says after an install or update, as one text for the dashboard or proxy. */
 private fun notes(name: String, result: ChangeResult.Done, options: ChangeOptions, marketplace: MarketplacePlatform): String? =
     (listOfNotNull(changeNotes(name, result.pick, result.answer, options).text()) +
-        result.plugin.missingDependencies().map { networkDependencyHint(name, it, result.answer.knownDependencies(), marketplace) })
+        PluginPortalBase.plugin.missingDependencies(result.file).map { networkDependencyHint(name, it, result.answer.knownDependencies(), marketplace) })
         .joinToString(" ").ifEmpty { null }
-
-private fun LocalPlugin.missingDependencies(): List<String> =
-    findFile()?.let(PluginPortalBase.plugin::missingDependencies).orEmpty()
 
 class SocketAction<T>(
     val name: String, 

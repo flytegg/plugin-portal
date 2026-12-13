@@ -32,7 +32,6 @@ import gg.flyte.pluginportal.common.v4.marketplaceOf
 import gg.flyte.pluginportal.common.v4.knownDependencies
 import gg.flyte.pluginportal.common.util.sendMissingDependencies
 import gg.flyte.pluginportal.common.PluginPortalBase
-import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
@@ -114,8 +113,8 @@ class InstallSubCommand {
                             val newPlugin = result.plugin
                             audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.version, newPlugin.platform))
                             changeNotes(plugin.name, result.pick, result.answer, options).forEach { audience.sendNote(it) }
-                            newPlugin.findFile()?.let(PluginPortalBase.plugin::missingDependencies)
-                                ?.let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, result.answer.knownDependencies()) }
+                            PluginPortalBase.plugin.missingDependencies(result.file)
+                                .let { audience.sendMissingDependencies(plugin.name, it, PluginPortalBase.plugin.commandName, result.answer.knownDependencies()) }
                             if (options.version != null) audience.sendInfo("${plugin.name} is excluded from updateAll because you installed a specific version.")
                         }
                         is ChangeResult.Refused -> {

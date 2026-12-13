@@ -8,7 +8,6 @@ import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
-import gg.flyte.pluginportal.common.managers.LocalPluginCache.findFile
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.managedFiles
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.managers.PluginModificationManager
@@ -94,7 +93,8 @@ private fun Plugin.downloadExclusive(
 
     // Spigot's update folder replaces the installed JAR with the same file name, so an update keeps that name.
     val replacing = if (update) LocalPluginCache.find(::isParentOf) else null
-    val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
+    val hashes = mutableMapOf<File, String>()
+    val installedName = replacing?.let { runCatching { it.managedFiles(hashes) }.getOrNull()?.firstOrNull()?.name }
     if (update && installedName == null) {
         audience.logFailure("Could not find $name's installed JAR.", "Could not find $name's installed JAR.")
         return null
@@ -102,7 +102,7 @@ private fun Plugin.downloadExclusive(
     val jarFile = File(if (update) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY,
         installedName ?: Config.jarNames.fileName(name, platform, version.versionNumber))
     if (jarFile.exists()) {
-        val sha256 = HashType.SHA256.hash(jarFile)
+        val sha256 = hashes[jarFile] ?: HashType.SHA256.hash(jarFile)
         val ownedHere = LocalPluginCache.any { owner ->
             owner.sha256.equals(sha256, true) &&
                 (owner === replacing || (owner.platform == platform && owner.platformId == platformPlugin.platformId))
@@ -159,7 +159,7 @@ private fun Plugin.downloadExclusive(
         name = name,
         version = version.versionNumber,
         platform = platform,
-        sha256 = HashType.SHA256.hash(file),
+        sha256 = version.sha256?.lowercase() ?: HashType.SHA256.hash(file),
         sha512 = HashType.SHA512.hash(file),
         descriptorName = descriptorMetadata?.name,
         descriptorMainClass = descriptorMetadata?.mainClass,
