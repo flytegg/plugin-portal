@@ -39,6 +39,8 @@ object PluginModificationManager {
         if (localPlugin.isPluginPortal) {
             return ActionResponseString(false, "You cannot delete Plugin Portal")
         }
+        // Which JAR stays is the owner's choice, as for an update; removing one and restarting links the other.
+        if (localPlugin.manualUpdateUnresolved) return ActionResponseString(false, LocalPluginCache.heldReason(localPlugin))
 
         val files = try { localPlugin.managedFiles() } catch (failure: IllegalArgumentException) {
             PortalLogger.warn("Uninstall of $targetMessage failed: ${failure.message}")

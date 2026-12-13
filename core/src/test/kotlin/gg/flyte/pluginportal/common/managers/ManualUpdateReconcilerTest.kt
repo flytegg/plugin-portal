@@ -61,6 +61,22 @@ class ManualUpdateReconcilerTest {
         assertEquals(listOf(older), deleted)
     }
 
+    @Test fun `a JAR with an entry's ID goes to it before a newer entry matched only by name`() {
+        val bridge = plugin.copy(platformId = "bridge", name = "Example", descriptorIdentity = null, installedAt = 2)
+        reconcile(listOf(plugin, bridge), jar("new.jar"))
+        assertEquals(plugin.platformId, recovered.single().platformId)
+        assertEquals(listOf(bridge), deleted)
+    }
+
+    @Test fun `a copy beside the tracked JAR holds it, and the tracked JAR alone does not`() {
+        val own = jar("tracked.jar")
+        assertNull(copiesBeside(plugin, listOf(own), listOf(jar("other.jar", "other-id"))))
+        val held = copiesBeside(plugin, listOf(own), listOf(jar("copy.jar")))!!
+        assertEquals(listOf("copy.jar", "tracked.jar"), held.files.map { it.file.name }.sorted())
+        assertTrue(held.plugin.manualUpdateUnresolved)
+        assertEquals(2, copiesBeside(plugin, listOf(own, jar("same-bytes.jar")), emptyList())?.files?.size)
+    }
+
     @Test fun `an entry saved before identities links by the plugin's name, ignoring case`() {
         reconcile(listOf(plugin.copy(descriptorIdentity = null)), jar("new.jar", "other-id"))
         assertEquals("other-id", recovered.single().descriptorIdentity)

@@ -83,37 +83,42 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             }
             val filesByHash = jars.entries.groupBy({ it.value }, { it.key })
             val (present, missing) = plugins.partition { it.sha256.lowercase() in filesByHash }
+            val known = present.map { it.sha256.lowercase() }.toSet() + ppLocalPlugin.sha256 + ExternalPluginManager.managedHashes()
+            val external = ExternalPluginManager.managedFileNames()
+            val untracked = jars.mapNotNull { (file, hash) ->
+                if (file.parentFile != pluginsFolder || hash in known || file.name.lowercase() in external ||
+                    AdapterPluginCache.hasPluginByHash(hash) || Files.isSymbolicLink(file.toPath())) null
+                else manualUpdateJar(file, hash)
+            }
+            val held = mutableMapOf<PlatformId, DuplicateJars>()
+            fun hold(match: DuplicateJars): LocalPlugin {
+                held[match.plugin.platformWithId] = match
+                logger.warning(match.reason)
+                return match.plugin
+            }
             val tracked = present.map { plugin ->
-                val file = filesByHash.getValue(plugin.sha256.lowercase()).first()
-                plugin.copy(descriptorIdentity = plugin.descriptorIdentity ?: file.getPluginYML()?.pluginIdentity,
+                val hash = plugin.sha256.lowercase()
+                val files = filesByHash.getValue(hash)
+                val file = files.first()
+                val kept = plugin.copy(descriptorIdentity = plugin.descriptorIdentity ?: file.getPluginYML()?.pluginIdentity,
                     manualUpdateUnresolved = false,
                     // Releases before 4.0 recorded no name; the name they gave every install still marks it as theirs.
                     fileName = file.name.takeIf {
                         it == plugin.fileName || it == JarNameFormatter.format(plugin.name, plugin.platform.name, plugin.version)
                     })
+                // A plugin whose JAR is only staged has its installed side in the plugins folder, which is no copy.
+                val own = files.filter { it.parentFile == pluginsFolder }.mapNotNull { manualUpdateJar(it, hash) }
+                own.takeIf { it.isNotEmpty() }?.let { copiesBeside(kept, it, untracked) }?.let(::hold) ?: kept
             }.toMutableList()
             tracked.add(ppLocalPlugin)
-            if (missing.isNotEmpty()) {
-                val known = tracked.map { it.sha256.lowercase() }.toSet() + ExternalPluginManager.managedHashes()
-                val external = ExternalPluginManager.managedFileNames()
-                val candidates = jars.mapNotNull { (file, hash) ->
-                    if (file.parentFile != pluginsFolder || hash in known || file.name.lowercase() in external ||
-                        AdapterPluginCache.hasPluginByHash(hash) || Files.isSymbolicLink(file.toPath())) null
-                    else manualUpdateJar(file, hash)
-                }
-                val held = mutableMapOf<PlatformId, DuplicateJars>()
-                reconcileManualUpdates(missing, candidates, recovered = { plugin, jar ->
-                    tracked += plugin.recoveredWith(jar)
-                    logger.info("Linked ${plugin.name} to ${jar.file.name} by its plugin descriptor.")
-                }, duplicates = { match ->
-                    tracked += match.plugin
-                    held[match.plugin.platformWithId] = match
-                    logger.warning(match.reason)
-                }, deleted = { plugin ->
-                    PortalLogger.info(PortalLogger.Action.NOTICED_DELETE, "of ${plugin.name} (${plugin.platformId}) while Plugin Portal was disabled.")
-                })
-                duplicateJars = held
-            }
+            val claimed = held.values.flatMap { it.files }.toSet()
+            reconcileManualUpdates(missing, untracked - claimed, recovered = { plugin, jar ->
+                tracked += plugin.recoveredWith(jar)
+                logger.info("Linked ${plugin.name} to ${jar.file.name} by its plugin descriptor.")
+            }, duplicates = { tracked += hold(it) }, deleted = { plugin ->
+                PortalLogger.info(PortalLogger.Action.NOTICED_DELETE, "of ${plugin.name} (${plugin.platformId}) while Plugin Portal was disabled.")
+            })
+            duplicateJars = held
             clear()
             addAll(tracked)
             save()
@@ -158,7 +163,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     }
 
     private val pluginsFolder get() = Constants.INSTALL_DIRECTORY
-    private val updateFolder get() = Constants.UPDATE_DIRECTORY.apply { mkdirs() }
+    private val updateFolder get() = Constants.UPDATE_DIRECTORY
 
     /** Resolve installed and staged copies from the verified managed JAR, including after a crash. */
     fun LocalPlugin.managedFiles(hashes: MutableMap<File, String> = mutableMapOf()): List<File> {

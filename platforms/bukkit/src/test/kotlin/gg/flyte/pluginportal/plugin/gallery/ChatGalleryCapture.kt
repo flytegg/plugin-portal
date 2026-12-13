@@ -385,6 +385,18 @@ class ChatGalleryCapture {
         add("console-duplicate-list", "Console: a plugin with two JARs", "/pp list", console = true)
         add("duplicate-update-blocked", "Update a plugin with two JARs", "/pp update MapTools")
         add("duplicate-recognize-blocked", "Recognize one of two JARs", "/pp recognize MapTools-2.1.jar")
+        add("duplicate-uninstall-blocked", "Uninstall a plugin with two JARs", "/pp uninstall MapTools")
+        add("install-external-name", "Install refused: an external plugin uses the file name", "/pp install LuckPerms", before = {
+            LocalPluginCache.removeIf { it.name == "LuckPerms" }
+            LocalPluginCache.save()
+            PortalApplication.runtime.installDirectory.listFiles().orEmpty().filter { "LuckPerms" in it.name }.forEach(File::delete)
+            PortalApplication.runtime.config.set("JarNames.Format", "{plugin-name}.jar")
+            PortalApplication.runtime.saveConfig()
+            gg.flyte.pluginportal.common.Config.reload()
+            File(PortalApplication.runtime.dataFolder, "external-plugins.yml").writeText(
+                "plugins:\n  luckperms:\n    source: github:LuckPerms/LuckPerms\n    asset: LuckPerms-Bukkit\n    file: LuckPerms.jar\n")
+            gg.flyte.pluginportal.common.managers.ExternalPluginManager.reload()
+        })
 
         for (scenario in scenarios) {
             try {

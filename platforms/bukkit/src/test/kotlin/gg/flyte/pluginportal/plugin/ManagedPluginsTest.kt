@@ -174,6 +174,24 @@ class ManagedPluginsTest {
         assertTrue(first.isFile)
     }
 
+    @Test
+    fun `a copy left beside the tracked JAR holds updates and uninstall until one is removed`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val tracked = jars("Fixture").keys.single()
+        val copy = replacement("Fixture")
+        startWithCache()
+        assertTrue(records("Fixture").single().manualUpdateUnresolved)
+        val refusal = text(console("pp uninstall Fixture"))
+        assertTrue(tracked.name in refusal && copy.name in refusal, refusal)
+        assertTrue(tracked.isFile && copy.isFile)
+
+        assertTrue(copy.delete())
+        startWithCache()
+        assertFalse(records("Fixture").single().manualUpdateUnresolved)
+        assertEquals(sha256(tracked), records("Fixture").single().sha256)
+    }
+
     private fun withJarFormat(format: String, block: () -> Unit) {
         val runtime = PortalApplication.runtime
         val previous = runtime.config.get("JarNames")
