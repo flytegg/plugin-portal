@@ -43,6 +43,16 @@ class JarIdentityTest {
         assertEquals("proxy", file.getPluginYML(listOf(ServerType.VELOCITY))?.pluginIdentity)
     }
 
+    @Test fun `a universal JAR is known by the descriptor the running server loads`() {
+        val file = tempDir.resolve("universal.jar").toFile()
+        JarOutputStream(file.outputStream()).use {
+            it.writeDescriptor("plugin.yml", "name: Bridge\nmain: bukkit.Main\nversion: 1\n")
+            it.writeDescriptor("velocity-plugin.json", """{"id":"proxy-a","name":"Bridge","version":"1"}""")
+        }
+        assertEquals("proxy-a", file.getPluginYML(listOf(ServerType.VELOCITY))?.pluginIdentity)
+        assertEquals("Bridge", file.getPluginYML(listOf(ServerType.PAPER))?.pluginIdentity)
+    }
+
     private fun JarOutputStream.writeDescriptor(path: String, contents: String) {
         putNextEntry(JarEntry(path))
         write(contents.toByteArray())

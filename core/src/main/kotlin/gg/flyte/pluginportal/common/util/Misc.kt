@@ -22,9 +22,10 @@ fun File.createIfNotExists() = apply {
 const val SPONGE_DESCRIPTOR = "META-INF/sponge_plugins.json"
 private val descriptorEntries = listOf("plugin.yml", "paper-plugin.yml", "velocity-plugin.json", SPONGE_DESCRIPTOR)
 
-/** Paper and Folia load paper-plugin.yml first when a JAR also has plugin.yml. */
+/** The descriptor the running server loads comes first. Paper and Folia load paper-plugin.yml before plugin.yml. */
 private fun descriptorOrder(serverTypes: List<ServerType>) = when {
     ServerType.SPONGE in serverTypes -> listOf(SPONGE_DESCRIPTOR) + descriptorEntries.dropLast(1)
+    ServerType.VELOCITY in serverTypes -> listOf("velocity-plugin.json") + (descriptorEntries - "velocity-plugin.json")
     serverTypes.any { it == ServerType.FOLIA || it.platform == ServerPlatform.PAPER } ->
         listOf("paper-plugin.yml") + (descriptorEntries - "paper-plugin.yml")
     else -> descriptorEntries
