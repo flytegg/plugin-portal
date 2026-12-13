@@ -14,7 +14,11 @@ internal data class ManualUpdateJar(
     val version: String?,
 )
 
-internal data class PendingManualUpdate(val plugin: LocalPlugin, val candidates: List<ManualUpdateJar>)
+/** A plugin replaced by hand with more than one JAR. Updates wait until a restart finds one. */
+internal data class DuplicateJars(val plugin: LocalPlugin, val files: List<ManualUpdateJar>) {
+    val fileNames get() = files.map { it.file.name }.sorted().joinToString()
+    val reason get() = "${plugin.name} has ${files.size} JARs. Remove one and restart.\n$fileNames"
+}
 
 internal fun manualUpdateJar(file: File, sha256: String): ManualUpdateJar? {
     val descriptor = file.getPluginYML() ?: return null
@@ -22,12 +26,16 @@ internal fun manualUpdateJar(file: File, sha256: String): ManualUpdateJar? {
     return ManualUpdateJar(file, sha256, identity, descriptor["name"]?.toString(), descriptor["version"]?.toString())
 }
 
-/** An automatic match must be unique in both directions, even when two files have identical bytes. */
+/**
+ * Links each tracked plugin whose JAR is gone to the untracked JAR that replaced it: the one with its plugin ID,
+ * or its name for entries saved before IDs were recorded (a server loads one plugin per name). A JAR that matches
+ * several entries belongs to the newest; the older entries were duplicates. Two JARs for one plugin hold it.
+ */
 internal fun reconcileManualUpdates(
     missing: List<LocalPlugin>,
     jars: List<ManualUpdateJar>,
     recovered: (LocalPlugin, ManualUpdateJar) -> Unit,
-    review: (PendingManualUpdate) -> Unit,
+    duplicates: (DuplicateJars) -> Unit,
     deleted: (LocalPlugin) -> Unit,
 ) {
     val matches = missing.associateWith { plugin ->
@@ -36,13 +44,13 @@ internal fun reconcileManualUpdates(
             else (jar.name ?: jar.identity).equals(plugin.name, ignoreCase = true)
         }
     }
-    val owners = matches.values.flatten().groupingBy { it }.eachCount()
+    val owners = jars.associateWith { jar -> matches.filterValues { jar in it }.keys.maxByOrNull(LocalPlugin::installedAt) }
     matches.forEach { (plugin, candidates) ->
-        val only = candidates.singleOrNull()
-        when {
-            candidates.isEmpty() -> deleted(plugin)
-            only != null && owners[only] == 1 && plugin.descriptorIdentity != null -> recovered(plugin, only)
-            else -> review(PendingManualUpdate(plugin.copy(manualUpdateUnresolved = true), candidates))
+        val owned = candidates.filter { owners[it] == plugin }
+        when (owned.size) {
+            0 -> deleted(plugin)
+            1 -> recovered(plugin, owned.single())
+            else -> duplicates(DuplicateJars(plugin.copy(manualUpdateUnresolved = true), owned))
         }
     }
 }

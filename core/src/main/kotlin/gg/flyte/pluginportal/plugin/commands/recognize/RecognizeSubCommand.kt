@@ -69,9 +69,7 @@ class RecognizeSubCommand {
             val sha256 = HashType.SHA256.hash(pluginFile)
             val sha512 = HashType.SHA512.hash(pluginFile)
 
-            if (LocalPluginCache.awaitingReview(sha256)) {
-                return@async audience.sendFailure("${pluginFile.name} needs review.", "Run ", "/pp manual-update list")
-            }
+            LocalPluginCache.duplicateJar(sha256)?.let { return@async audience.sendFailure(it.reason) }
             val identity = pluginFile.getPluginYML()?.pluginIdentity
 
             // Check if already installed

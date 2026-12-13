@@ -139,39 +139,39 @@ class ManagedPluginsTest {
     }
 
     @Test
-    fun `an uncertain replacement stays out of updates until accepted or rejected`() {
+    fun `an old entry follows a JAR swapped by hand, and two copies hold updates until one is removed`() {
         publish("Fixture", "1.0")
         console("pp install Fixture")
         val installed = records("Fixture").single()
+        // Saved before plugin IDs were recorded, then the JAR was swapped by hand.
         LocalPluginCache.remove(installed)
         LocalPluginCache.add(installed.copy(descriptorIdentity = null))
         LocalPluginCache.save()
         assertTrue(jars("Fixture").keys.single().delete())
-        val file = replacement("Fixture")
-        val hash = sha256(file)
+        val swapped = replacement("Fixture")
         startWithCache()
-        assertTrue(records("Fixture").single().manualUpdateUnresolved)
-        premium()
-        api.requests.clear()
-        console("pp update Fixture")
-        console("pp updateAll")
-        console("pp list --outdated")
-        assertFalse(api.requests.any { it.startsWith("/v4/updates") || it.startsWith("/v4/resolve") }, api.requests.toString())
-        val args = "modrinth fixture ${hash.take(12)}"
-        assertTrue(text(console("pp manual-update list")).contains(file.name))
-        console("pp manual-update accept $args")
-        LocalPluginCache.reloadCache()
-        assertEquals(hash, records("Fixture").single().sha256)
+        assertEquals(sha256(swapped), records("Fixture").single().sha256)
         assertFalse(records("Fixture").single().manualUpdateUnresolved)
-        assertTrue(file.delete())
+
+        assertTrue(swapped.delete())
         val first = replacement("Fixture", "3.0")
         val second = replacement("Fixture", "4.0")
         startWithCache()
         assertTrue(records("Fixture").single().manualUpdateUnresolved)
-        console("pp manual-update reject modrinth fixture ${sha256(first).take(12)}")
+        premium()
+        api.requests.clear()
+        val refusal = text(console("pp update Fixture"))
+        assertTrue(first.name in refusal && second.name in refusal, refusal)
+        console("pp updateAll")
+        console("pp list --outdated")
+        assertFalse(api.requests.any { it.startsWith("/v4/updates") || it.startsWith("/v4/resolve") }, api.requests.toString())
+
+        assertTrue(second.delete())
+        startWithCache()
         LocalPluginCache.reloadCache()
-        assertTrue(records("Fixture").isEmpty())
-        assertTrue(first.isFile && second.isFile)
+        assertEquals(sha256(first), records("Fixture").single().sha256)
+        assertFalse(records("Fixture").single().manualUpdateUnresolved)
+        assertTrue(first.isFile)
     }
 
     private fun withJarFormat(format: String, block: () -> Unit) {

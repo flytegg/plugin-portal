@@ -132,10 +132,9 @@ class ListSubCommand {
             val showDetails = detailed || console
             val rows = mutableListOf<Pair<String, () -> Component>>()
             pending.forEach { plugin ->
-                rows += "Review replacement JARs" to {
-                    textDark(" - ").appendPrimary(plugin.name).appendSecondary("  ")
-                        .append(textPrimary("/pp manual-update list").showOnHover("Show possible matches")
-                            .clickEvent(ClickEvent.runCommand("/pp manual-update list")))
+                val files = LocalPluginCache.duplicatesOf(plugin)?.fileNames.orEmpty()
+                rows += "Remove a duplicate JAR and restart" to {
+                    textDark(" - ").appendPrimary(plugin.name).appendSecondary("  $files")
                 }
             }
             if (outdated) marketplaceUpdates.forEach { update ->
@@ -419,7 +418,7 @@ class ListSubCommand {
             .filterNot { it.name.lowercase() in externalFileNames }
             .mapNotNull { file ->
                 val hash = PluginPortalBase.plugin.inventory.jarHash(file) ?: return@mapNotNull null
-                file.takeUnless { LocalPluginCache.hasPluginByHash(hash) || LocalPluginCache.awaitingReview(hash) || hash.lowercase() in managedHashes }?.let { UnrecognizedJar(it, hash) }
+                file.takeUnless { LocalPluginCache.hasPluginByHash(hash) || LocalPluginCache.duplicateJar(hash) != null || hash.lowercase() in managedHashes }?.let { UnrecognizedJar(it, hash) }
             }
             .sortedBy { it.file.name.lowercase() }
     }

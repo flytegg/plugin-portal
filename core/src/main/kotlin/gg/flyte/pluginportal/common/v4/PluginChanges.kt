@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.common.v4
 
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
 import gg.flyte.pluginportal.common.types.InstallChoice
 import gg.flyte.pluginportal.common.types.LocalPlugin
@@ -57,7 +58,7 @@ object PluginChanges {
      * a version to install rather than an update, so it may name the running one.
      */
     fun update(local: LocalPlugin, options: ChangeOptions, reinstall: Boolean = false, onInstalling: () -> Unit = {}): ChangeResult {
-        if (local.manualUpdateUnresolved) return ChangeResult.Failed("Review ${local.name} with /pp manual-update list.")
+        if (local.manualUpdateUnresolved) return ChangeResult.Failed(LocalPluginCache.heldReason(local))
         val channel = options.channel ?: local.preferredChannel
         val asUpdate = options.version == null && !reinstall
         val query = ResolveQuery(ref = local.ref, channel = channel, version = options.version, current = local.version.takeIf { asUpdate }, prefer = local.platform)

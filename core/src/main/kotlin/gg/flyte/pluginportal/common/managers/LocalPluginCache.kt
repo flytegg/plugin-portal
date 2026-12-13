@@ -19,18 +19,21 @@ import java.nio.file.Files
 
 object LocalPluginCache : PluginCache<LocalPlugin>() {
     data class FailedPluginDelete(val file: File, val reason: String)
-    internal enum class ManualUpdateConfirmationResult { ACCEPTED, REJECTED, NOT_FOUND, AMBIGUOUS, STALE_FILE }
 
-    @Volatile private var pendingManualUpdates = emptyMap<PlatformId, PendingManualUpdate>()
+    @Volatile private var duplicateJars = emptyMap<PlatformId, DuplicateJars>()
 
     fun hasPlugin(plugin: Plugin) = any { it.projectId == plugin.id || plugin.isParentOf(it) }
     fun hasPlugin(id: String) = any { it.platformId == id }
     fun hasPlugin(platformId: String, platform: MarketplacePlatform) = any { it.platform == platform && it.platformId == platformId }
     fun hasPluginByHash(sha256: String) = any { it.sha256.equals(sha256, ignoreCase = true) }
 
-    fun awaitingReview(hash: String) = pendingManualUpdates.values.any { match ->
-        match.candidates.any { it.sha256.equals(hash, true) }
-    }
+    /** The held plugin whose duplicate JARs include this file. */
+    internal fun duplicateJar(hash: String) = duplicateJars.values.firstOrNull { held -> held.files.any { it.sha256.equals(hash, true) } }
+
+    internal fun duplicatesOf(plugin: LocalPlugin) = duplicateJars[plugin.platformWithId]
+
+    /** Why a held plugin is not updated. */
+    fun heldReason(plugin: LocalPlugin) = duplicatesOf(plugin)?.reason ?: "${plugin.name} has more than one JAR. Remove one and restart."
 
     fun fromPlugin(plugin: Plugin): LocalPlugin? = find { it.projectId == plugin.id || plugin.isParentOf(it) }
 
@@ -53,7 +56,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
 
 
     fun load() {
-        pendingManualUpdates = emptyMap()
+        duplicateJars = emptyMap()
         val ppLocalPlugin = LocalPlugin(
             entryId = "68813756d1528bfc8a6782f6",
             platformId = "5qkQnnWO",
@@ -98,18 +101,18 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
                         AdapterPluginCache.hasPluginByHash(hash) || Files.isSymbolicLink(file.toPath())) null
                     else manualUpdateJar(file, hash)
                 }
-                val pending = mutableMapOf<PlatformId, PendingManualUpdate>()
+                val held = mutableMapOf<PlatformId, DuplicateJars>()
                 reconcileManualUpdates(missing, candidates, recovered = { plugin, jar ->
                     tracked += plugin.recoveredWith(jar)
                     logger.info("Linked ${plugin.name} to ${jar.file.name} by its plugin descriptor.")
-                }, review = { match ->
+                }, duplicates = { match ->
                     tracked += match.plugin
-                    pending[match.plugin.platformWithId] = match
-                    logger.warning("Review the replacement JAR for ${match.plugin.name} with /${PluginPortalBase.plugin.commandName} manual-update list.")
+                    held[match.plugin.platformWithId] = match
+                    logger.warning(match.reason)
                 }, deleted = { plugin ->
                     PortalLogger.info(PortalLogger.Action.NOTICED_DELETE, "of ${plugin.name} (${plugin.platformId}) while Plugin Portal was disabled.")
                 })
-                pendingManualUpdates = pending
+                duplicateJars = held
             }
             clear()
             addAll(tracked)
@@ -123,36 +126,6 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             PluginPortalBase.plugin.logger.severe("plugins.json could not be read (${error.message}). $kept; run /${PluginPortalBase.plugin.commandName} recognizeAll to rebuild it.")
             if (none(LocalPlugin::isPluginPortal)) add(ppLocalPlugin)
         }
-    }
-
-    internal fun getPendingManualUpdates(): List<PendingManualUpdate> = pendingManualUpdates.values.toList()
-
-    internal fun confirmManualUpdate(
-        identity: PlatformId,
-        hashPrefix: String,
-        accept: Boolean,
-    ): ManualUpdateConfirmationResult = PluginModificationManager.exclusive {
-        if (hashPrefix.length < 8) return ManualUpdateConfirmationResult.NOT_FOUND
-        val pending = pendingManualUpdates[identity] ?: return ManualUpdateConfirmationResult.NOT_FOUND
-        val candidates = pending.candidates.filter { it.sha256.startsWith(hashPrefix, ignoreCase = true) }.distinctBy { it.sha256 }
-        if (candidates.isEmpty()) return ManualUpdateConfirmationResult.NOT_FOUND
-        if (candidates.size > 1) return ManualUpdateConfirmationResult.AMBIGUOUS
-
-        val candidate = candidates.single()
-        val savedPlugin = firstOrNull { it.platformWithId == identity && it.manualUpdateUnresolved }
-            ?: return ManualUpdateConfirmationResult.NOT_FOUND
-        val updated = if (accept) {
-            if (hasPluginByHash(candidate.sha256) || !candidate.file.isFile || Files.isSymbolicLink(candidate.file.toPath()) ||
-                !HashType.SHA256.hash(candidate.file).equals(candidate.sha256, ignoreCase = true)) {
-                return ManualUpdateConfirmationResult.STALE_FILE
-            }
-            savedPlugin.recoveredWith(candidate)
-        } else null
-        remove(savedPlugin)
-        if (updated != null) add(updated)
-        pendingManualUpdates = pendingManualUpdates - identity
-        save()
-        return if (accept) ManualUpdateConfirmationResult.ACCEPTED else ManualUpdateConfirmationResult.REJECTED
     }
 
     @Synchronized fun save() {

@@ -15,7 +15,7 @@ class ManualUpdateReconcilerTest {
     private val plugin = LocalPlugin("entry", "listing", "Example", "1", MarketplacePlatform.MODRINTH,
         "old", "older", 1, projectId = "prj_1", versionId = "ver_1", descriptorIdentity = "unique-id")
     private val recovered = mutableListOf<LocalPlugin>()
-    private val pending = mutableListOf<PendingManualUpdate>()
+    private val held = mutableListOf<DuplicateJars>()
     private val deleted = mutableListOf<LocalPlugin>()
 
     private fun jar(path: String, id: String = "unique-id"): ManualUpdateJar {
@@ -24,7 +24,7 @@ class ManualUpdateReconcilerTest {
     }
 
     private fun reconcile(plugins: List<LocalPlugin>, vararg jars: ManualUpdateJar) =
-        reconcileManualUpdates(plugins, jars.toList(), { p, j -> recovered += p.recoveredWith(j) }, pending::add, deleted::add)
+        reconcileManualUpdates(plugins, jars.toList(), { p, j -> recovered += p.recoveredWith(j) }, held::add, deleted::add)
 
     @Test fun `only a unique descriptor relinks the hashes and clears the catalog version`() {
         val replacement = jar("new.jar")
@@ -35,32 +35,35 @@ class ManualUpdateReconcilerTest {
         assertNull(linked.versionId)
         assertEquals(replacement.sha256, linked.toInstalled().sha256)
         assertEquals(HashType.SHA512.hash(replacement.file), linked.toInstalled().sha512)
-        assertTrue(pending.isEmpty())
+        assertTrue(held.isEmpty())
     }
 
     @Test fun `an unrelated jar does not retain a deleted plugin even with the same display name`() {
         reconcile(listOf(plugin), jar("other.jar", "other-id"))
         assertEquals(listOf(plugin), deleted)
-        assertTrue(pending.isEmpty())
+        assertTrue(held.isEmpty())
     }
 
-    @Test fun `two files with the recorded identity need review even with identical bytes`() {
+    @Test fun `two files with the plugin's identity hold it out of update checks, even with identical bytes`() {
         reconcile(listOf(plugin), jar("first.jar"), jar("second.jar"))
-        assertEquals(2, pending.single().candidates.size)
+        val duplicate = held.single()
+        assertEquals(listOf("first.jar", "second.jar"), duplicate.files.map { it.file.name }.sorted())
+        assertTrue(duplicate.plugin.manualUpdateUnresolved)
+        assertEquals(emptyMap(), MarketplacePluginCache.checkUpdates(listOf(duplicate.plugin)))
         assertTrue(recovered.isEmpty())
     }
 
-    @Test fun `a jar shared by two listings needs review for both`() {
-        reconcile(listOf(plugin, plugin.copy(platformId = "other")), jar("new.jar"))
-        assertEquals(2, pending.size)
-        assertTrue(recovered.isEmpty())
+    @Test fun `a jar matching two entries for the same plugin goes to the newest and forgets the other`() {
+        val older = plugin.copy(platformId = "older", installedAt = 1)
+        val newer = plugin.copy(platformId = "newer", installedAt = 2)
+        reconcile(listOf(older, newer), jar("new.jar"))
+        assertEquals("newer", recovered.single().platformId)
+        assertEquals(listOf(older), deleted)
     }
 
-    @Test fun `a case insensitive display name alone requires review and skips the API`() {
-        reconcile(listOf(plugin.copy(descriptorIdentity = null)), jar("new.jar"))
-        val flagged = pending.single().plugin
-        assertTrue(flagged.manualUpdateUnresolved)
-        assertEquals(emptyMap(), MarketplacePluginCache.checkUpdates(listOf(flagged)))
-        assertTrue(recovered.isEmpty())
+    @Test fun `an entry saved before identities links by the plugin's name, ignoring case`() {
+        reconcile(listOf(plugin.copy(descriptorIdentity = null)), jar("new.jar", "other-id"))
+        assertEquals("other-id", recovered.single().descriptorIdentity)
+        assertTrue(held.isEmpty())
     }
 }

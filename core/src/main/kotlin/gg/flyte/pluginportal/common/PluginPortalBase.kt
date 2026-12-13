@@ -143,7 +143,6 @@ object PluginPortalBase {
             DumpSubCommand(),
             SupportSubCommand(),
             ConfigSubCommand(),
-            ConfirmManualUpdateSubCommand(),
             VersionSubCommand(),
             AuthSubCommand(),  // Authentication key management
             UpgradeSubCommand(), // Self-Upgrade

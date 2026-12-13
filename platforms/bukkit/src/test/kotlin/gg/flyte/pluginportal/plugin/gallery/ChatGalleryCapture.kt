@@ -373,30 +373,18 @@ class ChatGalleryCapture {
         add("console-search", "Console: search", "/pp search Luck", console = true)
         add("console-link-status", "Console: link status", "/pp link", console = true)
 
-        val replacement = File(PortalApplication.runtime.installDirectory, "MapTools.jar")
-        val bytes = api.pluginJar("MapTools", "2.0")
-        val prefix = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).take(6).joinToString("") { "%02x".format(it) }
-        fun pendingReplacement() {
-            replacement.writeBytes(bytes)
+        fun duplicateJars() {
             LocalPluginCache.clear()
             LocalPluginCache.add(local("maptools", "MapTools", "1.0"))
             LocalPluginCache.save()
+            File(PortalApplication.runtime.installDirectory, "MapTools-2.0.jar").writeBytes(api.pluginJar("MapTools", "2.0"))
+            File(PortalApplication.runtime.installDirectory, "MapTools-2.1.jar").writeBytes(api.pluginJar("MapTools", "2.1"))
             LocalPluginCache.load()
         }
-        val decision = "modrinth maptools $prefix"
-        add("manual-empty", "No replacements to review", "/pp manual-update list")
-        add("manual-list", "Review a replacement JAR", "/pp manual-update list", before = ::pendingReplacement)
-        add("console-manual-list", "Console replacement commands", "/pp manual-update list", console = true)
-        add("manual-pending", "List a pending replacement", "/pp list")
-        add("manual-update-blocked", "Update while awaiting review", "/pp update MapTools")
-        add("manual-recognize-blocked", "Recognize while awaiting review", "/pp recognize MapTools.jar")
-        add("manual-invalid", "Unknown replacement hash", "/pp manual-update accept modrinth maptools 00000000")
-        add("manual-accept", "Track the replacement", "/pp manual-update accept $decision")
-        add("manual-reject", "Stop tracking and keep the JAR", "/pp manual-update reject $decision", before = ::pendingReplacement)
-        add("manual-stale", "Replacement disappeared", "/pp manual-update accept $decision", before = {
-            pendingReplacement()
-            replacement.delete()
-        })
+        add("duplicate-list", "A plugin with two JARs", "/pp list", before = ::duplicateJars)
+        add("console-duplicate-list", "Console: a plugin with two JARs", "/pp list", console = true)
+        add("duplicate-update-blocked", "Update a plugin with two JARs", "/pp update MapTools")
+        add("duplicate-recognize-blocked", "Recognize one of two JARs", "/pp recognize MapTools-2.1.jar")
 
         for (scenario in scenarios) {
             try {
