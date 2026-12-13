@@ -142,7 +142,7 @@ object V4Installer {
         if (replacing != null && installedName == null) {
             return InstallOutcome.Failed("Could not find ${replacing.name}'s JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing")
         }
-        val fileName = if (isPaperRuntime()) Config.getJarName(platform, platformId, target.name, pick.version) else installedName ?: "[PP] ${target.name.replace(UNSAFE_NAME, "")} ($platform).jar"
+        val fileName = if (isPaperRuntime()) Config.jarNames.fileName(target.name, platform, pick.version) else installedName ?: "[PP] ${target.name.replace(UNSAFE_NAME, "")} ($platform).jar"
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
         if (jar.exists()) {
             val sha256 = HashType.SHA256.hash(jar)

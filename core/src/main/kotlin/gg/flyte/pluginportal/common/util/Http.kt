@@ -95,7 +95,7 @@ private fun Plugin.downloadExclusive(
     // Spigot's update folder replaces the installed JAR with the same file name, so an update keeps that name.
     val replacing = if (update) LocalPluginCache.find(::isParentOf) else null
     val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
-    val jarFile = if (isPaperRuntime()) File(if (update) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, Config.getJarName(platform, platformPlugin.platformId, name, version.versionNumber))
+    val jarFile = if (isPaperRuntime()) File(if (update) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, Config.jarNames.fileName(name, platform, version.versionNumber))
         else if (update) File(Constants.UPDATE_DIRECTORY, installedName ?: getFullDownloadedName(platform))
         else File(Constants.INSTALL_DIRECTORY, getFullDownloadedName(platform))
     if (jarFile.exists()) {

@@ -274,7 +274,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
 
     private fun migrateExistingManagedJarNames(plugins: List<LocalPlugin>, filesByHash: Map<String, List<File>>) {
         val paperRuntime = isPaperRuntime()
-        val renameExisting = Config.shouldRenameExistingJars()
+        val renameExisting = Config.jarNames.renameExisting
         if (!paperRuntime || !renameExisting) return
 
         val requests = plugins.mapNotNull { plugin ->
@@ -282,7 +282,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             val file = filesByHash[plugin.sha256.lowercase()]?.firstOrNull() ?: return@mapNotNull null
             JarRenameRequest(
                 source = file,
-                targetName = Config.getJarName(plugin.platform, plugin.platformId, plugin.name, plugin.version),
+                targetName = Config.jarNames.fileName(plugin.name, plugin.platform, plugin.version),
             )
         }
         if (requests.isEmpty()) return
