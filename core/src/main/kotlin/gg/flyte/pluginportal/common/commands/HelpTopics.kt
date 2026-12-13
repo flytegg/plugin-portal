@@ -158,7 +158,7 @@ val helpTopics: List<CommandHelp> = listOf(
     CommandHelp(
         "recognize", "Track a local JAR", "Track a JAR that a marketplace recognizes.", "<file>",
         options = listOf(savedChannel),
-        notes = listOf("Premium.", "The file must be in plugins/.", "Plugin Portal renames the file at the next stop."),
+        notes = listOf("Premium.", "The file must be in plugins/.", "JarNames can rename it when the server stops."),
         example = "recognize LuckPerms.jar",
     ),
     CommandHelp(
