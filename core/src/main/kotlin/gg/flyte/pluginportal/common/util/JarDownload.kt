@@ -30,7 +30,7 @@ fun downloadJar(
     require(url.protocol == "https" || (java.lang.Boolean.getBoolean("pluginportal.dev") && url.protocol == "http")) { "Downloads require HTTPS" }
     require(!Files.isSymbolicLink(destination.toPath())) { "Refusing a symbolic-link destination" }
     destination.absoluteFile.parentFile.mkdirs()
-    val temporary = Files.createTempFile(destination.absoluteFile.parentFile.toPath(), ".download-", ".jar")
+    val temporary = Files.createTempFile(destination.absoluteFile.parentFile.toPath(), ".download-", ".part")
     try {
         var location = url
         var completed = false
