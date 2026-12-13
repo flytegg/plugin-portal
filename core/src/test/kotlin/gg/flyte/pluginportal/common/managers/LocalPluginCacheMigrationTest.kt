@@ -78,18 +78,14 @@ class LocalPluginCacheMigrationTest {
               "sha256": "old-sha256",
               "sha512": "old-sha512",
               "installedAt": 1,
-              "descriptorName": "ExamplePlugin",
-              "descriptorMainClass": "example.Main",
-              "descriptorVersion": "1.0.0",
+              "descriptorIdentity": "ExamplePlugin",
               "manualUpdateUnresolved": true
             }]
         """.trimIndent()
 
         val result = readLocalPluginCache(cache)
 
-        assertEquals("ExamplePlugin", result.single().descriptorName)
-        assertEquals("example.Main", result.single().descriptorMainClass)
-        assertEquals("1.0.0", result.single().descriptorVersion)
+        assertEquals("ExamplePlugin", result.single().descriptorIdentity)
         assertEquals(true, result.single().manualUpdateUnresolved)
     }
 }

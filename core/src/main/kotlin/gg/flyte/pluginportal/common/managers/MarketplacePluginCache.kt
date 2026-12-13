@@ -52,7 +52,8 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
     @Volatile private var lastAnswers: Map<PlatformId, V4PluginUpdate> = emptyMap()
 
     /** The update the API offered in the last check, or null when unknown or current. */
-    fun latestVersionFor(plugin: LocalPlugin): String? = lastAnswers[plugin.platformWithId]?.update?.version
+    fun latestVersionFor(plugin: LocalPlugin): String? =
+        if (plugin.manualUpdateUnresolved) null else lastAnswers[plugin.platformWithId]?.update?.version
 
     /**
      * Asks the API about every installed plugin in one `POST /v4/updates` and keeps the answers for the

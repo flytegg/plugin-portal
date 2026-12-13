@@ -414,7 +414,7 @@ class ListSubCommand {
             .filterNot { it.name.lowercase() in externalFileNames }
             .mapNotNull { file ->
                 val hash = PluginPortalBase.plugin.inventory.jarHash(file) ?: return@mapNotNull null
-                file.takeUnless { LocalPluginCache.hasPluginByHash(hash) || hash.lowercase() in managedHashes }?.let { UnrecognizedJar(it, hash) }
+                file.takeUnless { LocalPluginCache.hasPluginByHash(hash) || LocalPluginCache.awaitingReview(hash) || hash.lowercase() in managedHashes }?.let { UnrecognizedJar(it, hash) }
             }
             .sortedBy { it.file.name.lowercase() }
     }

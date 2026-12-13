@@ -6,6 +6,8 @@ import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.types.LocalPlugin
+import gg.flyte.pluginportal.common.util.getPluginYML
+import gg.flyte.pluginportal.common.util.pluginIdentity
 import gg.flyte.pluginportal.common.util.HashType
 import gg.flyte.pluginportal.common.util.isJarFile
 import gg.flyte.pluginportal.common.util.isPluginPortal
@@ -38,9 +40,10 @@ object Recognize {
         var tracked = 0
         val untracked = mutableMapOf<File, String>()
         for (file in jars) {
-            val sha256 = HashType.SHA256.hash(file)
+            val sha256 = PortalApplication.runtime.inventory.jarHash(file) ?: continue
             when {
                 sha256.lowercase() in externalHashes || file.name.lowercase() in externalFileNames || file.isPluginPortal -> Unit
+                LocalPluginCache.awaitingReview(sha256) -> Unit
                 LocalPluginCache.hasPluginByHash(sha256) -> tracked++
                 else -> untracked[file] = sha256
             }
@@ -67,7 +70,8 @@ object Recognize {
                 return@forEach
             }
             log("Found Polymart plugin - ID: ${data.id}, Title: ${data.title}, Version: ${data.version}")
-            recognized += data.getNewLocalPlugin(project.id, files.getValue(file), HashType.SHA512.hash(file)).also(LocalPluginCache::add)
+            recognized += data.getNewLocalPlugin(project.id, files.getValue(file), HashType.SHA512.hash(file))
+                .copy(descriptorIdentity = file.getPluginYML()?.pluginIdentity).also(LocalPluginCache::add)
         }
 
         val byHash = withPolymart.filterValues { it == null }.keys.associateBy { JarHashes(files.getValue(it), HashType.SHA512.hash(it)) }
@@ -77,6 +81,7 @@ object Recognize {
         }
         byHash.forEach { (hashes, file) ->
             val local = identified[hashes]?.toLocalPlugin(hashes, channel?.takeIf { it.isNotBlank() })
+                ?.copy(descriptorIdentity = file.getPluginYML()?.pluginIdentity)
             if (local == null) {
                 unrecognized += file
                 return@forEach

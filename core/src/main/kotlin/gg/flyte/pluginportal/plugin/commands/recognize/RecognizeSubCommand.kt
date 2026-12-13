@@ -13,6 +13,8 @@ import gg.flyte.pluginportal.common.commands.lamp.Features
 import gg.flyte.pluginportal.common.commands.lamp.ReleaseChannelSuggestionProvider
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.util.getPluginYML
+import gg.flyte.pluginportal.common.util.pluginIdentity
 import gg.flyte.pluginportal.common.util.HashType
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.util.isPluginPortal
@@ -69,6 +71,11 @@ class RecognizeSubCommand {
             val sha256 = HashType.SHA256.hash(pluginFile)
             val sha512 = HashType.SHA512.hash(pluginFile)
 
+            if (LocalPluginCache.awaitingReview(sha256)) {
+                return@async audience.sendInfo("This JAR needs review.", "Run ", "/pp manual-update list")
+            }
+            val identity = pluginFile.getPluginYML()?.pluginIdentity
+
             // Check if already installed
             if (LocalPluginCache.hasPluginByHash(sha256)) {
                 return@async audience.sendInfo("Plugin already installed")
@@ -97,7 +104,7 @@ class RecognizeSubCommand {
 
                 logger.info("Adding Polymart plugin to cache - ID: $productId, Title: $title, Version: $version")
 
-                LocalPluginCache.add(polymartData.getNewLocalPlugin(project.id, sha256, sha512))
+                LocalPluginCache.add(polymartData.getNewLocalPlugin(project.id, sha256, sha512).copy(descriptorIdentity = identity))
                 LocalPluginCache.save()
 
                 return@async audience.sendSuccess("Found Polymart plugin: $title v$version")
@@ -114,7 +121,7 @@ class RecognizeSubCommand {
             }
 
             logger.info("Adding ${local.platform} plugin to cache ${local.platformId} ${local.name}")
-            LocalPluginCache.add(local)
+            LocalPluginCache.add(local.copy(descriptorIdentity = identity))
 
             LocalPluginCache.save()
             renameManagedJars(listOfNotNull(local.renameRequest(pluginFile)))

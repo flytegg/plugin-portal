@@ -50,7 +50,7 @@ class UpdateAllSubCommand {
         async {
             try {
                 // Plugin Portal replaces itself only through /pp upgrade: it is not one of the plugins checked here.
-                val tracked = LocalPluginCache.filterNot { it.isPluginPortal }
+                val tracked = LocalPluginCache.filterNot { it.isPluginPortal || it.manualUpdateUnresolved }
                 val numLocalPlugins = tracked.size
                 if (numLocalPlugins == 0) return@async audience.sendInfo("No plugins installed to update")
 

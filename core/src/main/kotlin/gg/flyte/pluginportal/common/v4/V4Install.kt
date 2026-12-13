@@ -17,7 +17,7 @@ import gg.flyte.pluginportal.common.util.download
 import gg.flyte.pluginportal.common.util.getPluginYML
 import gg.flyte.pluginportal.common.util.isJarFile
 import gg.flyte.pluginportal.common.Config
-import gg.flyte.pluginportal.common.util.JarPluginMetadataReader
+import gg.flyte.pluginportal.common.util.pluginIdentity
 import java.io.File
 import java.net.URL
 
@@ -159,10 +159,10 @@ object V4Installer {
             ?: return InstallOutcome.Failed(failure ?: "Download failed", "download_failed")
 
         // A copy Plugin Portal doesn't track (installed by hand) would load twice. Keep the existing one.
+        val identity = file.getPluginYML()?.pluginIdentity
         if (replacing == null) {
-            val identity = file.pluginIdentity()
             val twin = identity?.let { id ->
-                Constants.INSTALL_DIRECTORY.listFiles().orEmpty().firstOrNull { it != file && it.isJarFile() && it.pluginIdentity() == id }
+                Constants.INSTALL_DIRECTORY.listFiles().orEmpty().firstOrNull { it != file && it.isJarFile() && it.getPluginYML()?.pluginIdentity == id }
             }
             if (twin != null) {
                 file.delete()
@@ -173,7 +173,6 @@ object V4Installer {
         LocalPluginCache.removeIf { plugin ->
             plugin === replacing || target.tracks(plugin) || (plugin.platform == platform && plugin.platformId == platformId)
         }
-        val descriptorMetadata = JarPluginMetadataReader.read(file)
         val installed = LocalPlugin(
             // 3.x reads entryId; one it resolves itself keeps a rollback working. The project ID has its own field.
             entryId = replacing?.entryId?.takeIf { replacing.platform == platform && replacing.platformId == platformId }
@@ -184,9 +183,7 @@ object V4Installer {
             platform = platform,
             sha256 = plan.sha256?.lowercase() ?: HashType.SHA256.hash(file),
             sha512 = plan.sha512?.lowercase() ?: HashType.SHA512.hash(file),
-            descriptorName = descriptorMetadata?.name,
-            descriptorMainClass = descriptorMetadata?.mainClass,
-            descriptorVersion = descriptorMetadata?.version,
+            descriptorIdentity = identity,
             installedAt = System.currentTimeMillis(),
             preferredChannel = preferredChannel,
             excludedFromUpdates = excludedFromUpdates,
@@ -218,6 +215,3 @@ fun manualDownload(target: V4Target, pick: V4Pick, marketplace: String?): String
     return "${target.name} ${pick.version} has no direct download. Download it from ${url ?: "its marketplace page"}, " +
         "put it in the ${currentPluginFolder()}, then run /${runCatching { PluginPortalBase.plugin.commandName }.getOrDefault("pp")} recognize."
 }
-
-/** The name a server loads this JAR as (plugin.yml name or Velocity id), or null when it has none. */
-private fun File.pluginIdentity(): String? = runCatching { getPluginYML()?.let { it["name"] ?: it["id"] } }.getOrNull()?.toString()

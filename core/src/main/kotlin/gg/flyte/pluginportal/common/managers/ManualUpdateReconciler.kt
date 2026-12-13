@@ -1,122 +1,57 @@
 package gg.flyte.pluginportal.common.managers
 
 import gg.flyte.pluginportal.common.types.LocalPlugin
-import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
-import gg.flyte.pluginportal.common.util.JarPluginMetadata
+import gg.flyte.pluginportal.common.util.HashType
+import gg.flyte.pluginportal.common.util.getPluginYML
+import gg.flyte.pluginportal.common.util.pluginIdentity
 import java.io.File
-
-internal data class RecognizedPlatformIdentity(
-    val platformId: String,
-    val entryId: String,
-)
-
-internal data class RecognizedJar(
-    val pluginName: String,
-    val version: String,
-    val platforms: Map<MarketplacePlatform, RecognizedPlatformIdentity>,
-)
 
 internal data class ManualUpdateJar(
     val file: File,
     val sha256: String,
-    val sha512: String,
-    val metadata: JarPluginMetadata?,
-    val recognized: RecognizedJar? = null,
+    val identity: String,
+    val name: String?,
+    val version: String?,
 )
 
-internal data class ManualUpdateLink(
-    val plugin: LocalPlugin,
-    val jar: ManualUpdateJar,
-)
+internal data class PendingManualUpdate(val plugin: LocalPlugin, val candidates: List<ManualUpdateJar>)
 
-internal data class PendingManualUpdate(
-    val plugin: LocalPlugin,
-    val candidates: List<ManualUpdateJar>,
-)
+internal fun manualUpdateJar(file: File, sha256: String): ManualUpdateJar? {
+    val descriptor = file.getPluginYML() ?: return null
+    val identity = descriptor.pluginIdentity ?: return null
+    return ManualUpdateJar(file, sha256, identity, descriptor["name"]?.toString(), descriptor["version"]?.toString())
+}
 
-internal data class ManualUpdateReconciliation(
-    val recovered: List<ManualUpdateLink>,
-    val pending: List<PendingManualUpdate>,
-    val unresolved: List<LocalPlugin>,
-)
-
+/** An automatic match must be unique in both directions, even when two files have identical bytes. */
 internal fun reconcileManualUpdates(
-    stalePlugins: List<LocalPlugin>,
-    candidateJars: List<ManualUpdateJar>,
-): ManualUpdateReconciliation {
-    data class Edge(val pluginIndex: Int, val jarIndex: Int, val confident: Boolean)
-
-    val edges = mutableListOf<Edge>()
-    stalePlugins.forEachIndexed { pluginIndex, plugin ->
-        val recognizedMatches = candidateJars.mapIndexedNotNull { jarIndex, jar ->
-            val identity = jar.recognized?.platforms?.get(plugin.platform)
-            if (identity?.platformId == plugin.platformId && jar.recognized.version.isNotBlank()) {
-                Edge(pluginIndex, jarIndex, confident = true)
-            } else null
-        }
-
-        if (recognizedMatches.isNotEmpty()) {
-            edges += recognizedMatches
-            return@forEachIndexed
-        }
-
-        candidateJars.forEachIndexed { jarIndex, jar ->
-            val metadata = jar.metadata ?: return@forEachIndexed
-            if (jar.recognized != null) return@forEachIndexed
-            val descriptorName = metadata.name ?: return@forEachIndexed
-            val savedDescriptorName = plugin.descriptorName
-            val expectedName = savedDescriptorName ?: plugin.name
-            if (!descriptorName.equals(expectedName, ignoreCase = true)) return@forEachIndexed
-
-            val savedMainClass = plugin.descriptorMainClass
-            val mainClassMatches = savedMainClass == null || metadata.mainClass == savedMainClass
-            val identityWasPreviouslyObserved = savedDescriptorName != null && mainClassMatches
-            edges += Edge(pluginIndex, jarIndex, confident = identityWasPreviouslyObserved)
+    missing: List<LocalPlugin>,
+    jars: List<ManualUpdateJar>,
+    recovered: (LocalPlugin, ManualUpdateJar) -> Unit,
+    review: (PendingManualUpdate) -> Unit,
+    deleted: (LocalPlugin) -> Unit,
+) {
+    val matches = missing.associateWith { plugin ->
+        jars.filter { jar ->
+            if (plugin.descriptorIdentity != null) jar.identity == plugin.descriptorIdentity
+            else (jar.name ?: jar.identity).equals(plugin.name, ignoreCase = true)
         }
     }
-
-    val edgesByPlugin = edges.groupBy(Edge::pluginIndex)
-    val edgesByJar = edges.groupBy(Edge::jarIndex)
-    val recovered = mutableListOf<ManualUpdateLink>()
-    val recoveredPluginIndexes = mutableSetOf<Int>()
-    val recoveredJarIndexes = mutableSetOf<Int>()
-
-    edges.forEach { edge ->
-        if (
-            edge.confident && edgesByPlugin[edge.pluginIndex]?.size == 1 &&
-            edgesByJar[edge.jarIndex]?.size == 1 &&
-            recoveredPluginIndexes.add(edge.pluginIndex) && recoveredJarIndexes.add(edge.jarIndex)
-        ) {
-            recovered += ManualUpdateLink(stalePlugins[edge.pluginIndex], candidateJars[edge.jarIndex])
+    val owners = matches.values.flatten().groupingBy { it }.eachCount()
+    matches.forEach { (plugin, candidates) ->
+        val only = candidates.singleOrNull()
+        when {
+            candidates.isEmpty() -> deleted(plugin)
+            only != null && owners[only] == 1 && plugin.descriptorIdentity != null -> recovered(plugin, only)
+            else -> review(PendingManualUpdate(plugin.copy(manualUpdateUnresolved = true), candidates))
         }
     }
-
-    val pending = edgesByPlugin
-        .filterKeys { it !in recoveredPluginIndexes }
-        .map { (pluginIndex, pluginEdges) ->
-            PendingManualUpdate(
-                plugin = stalePlugins[pluginIndex],
-                candidates = pluginEdges.map { candidateJars[it.jarIndex] },
-            )
-        }
-    val unresolved = stalePlugins.filterIndexed { index, _ -> index !in edgesByPlugin }
-
-    return ManualUpdateReconciliation(recovered, pending, unresolved)
 }
 
-internal fun LocalPlugin.recoveredWith(jar: ManualUpdateJar): LocalPlugin {
-    val recognizedIdentity = jar.recognized?.platforms?.get(platform)
-        ?.takeIf { it.platformId == platformId }
-    val metadata = jar.metadata
-    return copy(
-        entryId = recognizedIdentity?.entryId ?: entryId,
-        name = jar.recognized?.pluginName ?: name,
-        version = jar.recognized?.version ?: metadata?.version ?: version,
-        sha256 = jar.sha256,
-        sha512 = jar.sha512,
-        descriptorName = metadata?.name ?: descriptorName,
-        descriptorMainClass = metadata?.mainClass ?: descriptorMainClass,
-        descriptorVersion = metadata?.version ?: descriptorVersion,
-        manualUpdateUnresolved = false,
-    )
-}
+internal fun LocalPlugin.recoveredWith(jar: ManualUpdateJar) = copy(
+    version = jar.version?.takeIf(String::isNotBlank) ?: "Unknown",
+    versionId = null,
+    sha256 = jar.sha256,
+    sha512 = HashType.SHA512.hash(jar.file),
+    descriptorIdentity = jar.identity,
+    manualUpdateUnresolved = false,
+)

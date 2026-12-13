@@ -37,6 +37,9 @@ fun File.getPluginYML(serverTypes: List<ServerType> = currentServerTypePreferenc
     }
 }.getOrNull()
 
+internal val Map<String, Any>.pluginIdentity: String?
+    get() = (get("id") ?: get("name"))?.toString()?.takeIf(String::isNotBlank)
+
 /** Every descriptor in the JAR by entry name; unreadable ones are left out. */
 fun File.getPluginDescriptors(): Map<String, Map<String, Any>> = runCatching {
     JarFile(this).use { jar ->

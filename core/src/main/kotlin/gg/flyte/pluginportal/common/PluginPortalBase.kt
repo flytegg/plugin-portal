@@ -63,8 +63,9 @@ object PluginPortalBase {
             WhatsNew.lines(previous, plugin.description.version, "/${plugin.commandName}").forEach(plugin.logger::info)
         }
 
-        LocalPluginCache.load()
         ExternalPluginManager.load().forEach { plugin.logger.warning("Invalid external plugin config: $it") }
+        gg.flyte.pluginportal.plugin.adapters.AdapterPluginCache.load()
+        LocalPluginCache.load()
         ExternalPluginManager.executeAsync {
             runCatching { ExternalPluginManager.verifyInstalledPluginStates() }.onFailure {
                 plugin.logger.warning("Could not verify external plugin state: ${it.message ?: it::class.simpleName}")

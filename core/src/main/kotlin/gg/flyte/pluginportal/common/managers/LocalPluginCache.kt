@@ -3,9 +3,7 @@ package gg.flyte.pluginportal.common.managers
 import gg.flyte.pluginportal.common.logging.logText
 import com.google.gson.JsonSyntaxException
 import gg.flyte.pluginportal.common.Config
-import gg.flyte.pluginportal.common.v4.JarHashes
-import gg.flyte.pluginportal.common.v4.V4Identify
-import gg.flyte.pluginportal.common.v4.legacyEntryId
+import gg.flyte.pluginportal.plugin.adapters.AdapterPluginCache
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.PluginPortalBase
@@ -23,12 +21,16 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     data class FailedPluginDelete(val file: File, val reason: String)
     internal enum class ManualUpdateConfirmationResult { ACCEPTED, REJECTED, NOT_FOUND, AMBIGUOUS, STALE_FILE }
 
-    private val pendingManualUpdates = mutableMapOf<PlatformId, PendingManualUpdate>()
+    @Volatile private var pendingManualUpdates = emptyMap<PlatformId, PendingManualUpdate>()
 
     fun hasPlugin(plugin: Plugin) = any { it.projectId == plugin.id || plugin.isParentOf(it) }
     fun hasPlugin(id: String) = any { it.platformId == id }
     fun hasPlugin(platformId: String, platform: MarketplacePlatform) = any { it.platform == platform && it.platformId == platformId }
     fun hasPluginByHash(sha256: String) = any { it.sha256.equals(sha256, ignoreCase = true) }
+
+    fun awaitingReview(hash: String) = pendingManualUpdates.values.any { match ->
+        match.candidates.any { it.sha256.equals(hash, true) }
+    }
 
     fun fromPlugin(plugin: Plugin): LocalPlugin? = find { it.projectId == plugin.id || plugin.isParentOf(it) }
 
@@ -51,7 +53,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
 
 
     fun load() {
-        pendingManualUpdates.clear()
+        pendingManualUpdates = emptyMap()
         val ppLocalPlugin = LocalPlugin(
             entryId = "68813756d1528bfc8a6782f6",
             platformId = "5qkQnnWO",
@@ -63,11 +65,6 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             installedAt = System.currentTimeMillis(),
         )
 
-        val jarsInFolder = pluginJars().map { file ->
-            file to if (file.absoluteFile == PluginPortalBase.info.pluginJarFile.absoluteFile) ppLocalPlugin.sha256 else HashType.SHA256.hash(file)
-        }
-        val filesByHash = jarsInFolder.groupBy({ it.second }, { it.first })
-
         val text = getPluginsFile().readText()
         // If the config is empty, add the local pp plugin
         if (text.isEmpty()) {
@@ -76,89 +73,45 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         }
 
         try {
-            val plugins = readLocalPluginCache(text)
-
-            val stalePlugins = plugins.filter { !it.isPluginPortal && it.sha256.lowercase() !in filesByHash }
-            val cachedHashes = plugins.map { it.sha256.lowercase() }.toSet() + ppLocalPlugin.sha256.lowercase()
-            val candidateFiles = jarsInFolder
-                .filter { (_, hash) -> hash !in cachedHashes }
-                .distinctBy { it.second }
-            val deletedIdentities = if (candidateFiles.isEmpty()) {
-                stalePlugins.map { PlatformId(it.platformId, it.platform) }.toSet()
-            } else {
-                emptySet()
+            val plugins = readLocalPluginCache(text).filterNot { it.isPluginPortal }
+            val jars = pluginJars().associateWith { file ->
+                if (file.absoluteFile == PluginPortalBase.info.pluginJarFile.absoluteFile) ppLocalPlugin.sha256
+                else requireNotNull(PluginPortalBase.plugin.inventory.jarHash(file)) { "Cannot read ${file.name}" }
             }
-            val candidateHashes = candidateFiles.map { (file, hash) -> JarHashes(hash, HashType.SHA512.hash(file)) }
-            val recognition = if (stalePlugins.isNotEmpty() && candidateFiles.isNotEmpty()) {
-                V4Identify.identify(candidateHashes)
-            } else null
-            val candidateJars = candidateFiles.mapIndexed { index, (file, hash) ->
-                val recognized = recognition?.get(candidateHashes[index])?.let {
-                    RecognizedJar(it.project.name, it.version, mapOf(it.marketplace to
-                        RecognizedPlatformIdentity(it.listingId, legacyEntryId(it.marketplace, it.listingId))))
+            val filesByHash = jars.entries.groupBy({ it.value }, { it.key })
+            val (present, missing) = plugins.partition { it.sha256.lowercase() in filesByHash }
+            val tracked = present.map { plugin ->
+                val file = filesByHash.getValue(plugin.sha256.lowercase()).first()
+                plugin.copy(descriptorIdentity = plugin.descriptorIdentity ?: file.getPluginYML()?.pluginIdentity,
+                    manualUpdateUnresolved = false)
+            }.toMutableList()
+            tracked.add(ppLocalPlugin)
+            if (missing.isNotEmpty()) {
+                val known = tracked.map { it.sha256.lowercase() }.toSet() + ExternalPluginManager.managedHashes()
+                val external = ExternalPluginManager.managedFileNames()
+                val candidates = jars.mapNotNull { (file, hash) ->
+                    if (file.parentFile != pluginsFolder || hash in known || file.name.lowercase() in external ||
+                        AdapterPluginCache.hasPluginByHash(hash) || Files.isSymbolicLink(file.toPath())) null
+                    else manualUpdateJar(file, hash)
                 }
-                ManualUpdateJar(
-                    file = file,
-                    sha256 = hash,
-                    sha512 = candidateHashes[index].sha512,
-                    metadata = JarPluginMetadataReader.read(file),
-                    recognized = recognized,
-                )
+                val pending = mutableMapOf<PlatformId, PendingManualUpdate>()
+                reconcileManualUpdates(missing, candidates, recovered = { plugin, jar ->
+                    tracked += plugin.recoveredWith(jar)
+                    logger.info("Linked ${plugin.name} to ${jar.file.name} by its plugin descriptor.")
+                }, review = { match ->
+                    tracked += match.plugin
+                    pending[match.plugin.platformWithId] = match
+                    logger.warning("Review the replacement JAR for ${match.plugin.name} with /${PluginPortalBase.plugin.commandName} manual-update list.")
+                }, deleted = { plugin ->
+                    PortalLogger.info(PortalLogger.Action.NOTICED_DELETE, "of ${plugin.name} (${plugin.platformId}) while Plugin Portal was disabled.")
+                })
+                pendingManualUpdates = pending
             }
-            val reconciliation = reconcileManualUpdates(stalePlugins, candidateJars)
-            reconciliation.pending.forEach { pending ->
-                pendingManualUpdates[PlatformId(pending.plugin.platformId, pending.plugin.platform)] = pending
-            }
-            reconciliation.unresolved.forEach { plugin ->
-                if (candidateFiles.isEmpty()) {
-                    PortalLogger.info(
-                        PortalLogger.Action.NOTICED_DELETE,
-                        "of ${plugin.name} (${plugin.platformId}) after its managed JAR disappeared from the plugins folder."
-                    )
-                } else {
-                    PluginPortalBase.plugin.logger.warning(
-                        "Unable to safely reconcile the changed JAR for ${plugin.name} (${plugin.platformId}); " +
-                            "keeping its cache entry unresolved."
-                    )
-                }
-            }
-
-            val recovered = reconciliation.recovered.associateBy { PlatformId(it.plugin.platformId, it.plugin.platform) }
-            val finalPlugins = plugins.mapNotNull { saved ->
-                val identity = PlatformId(saved.platformId, saved.platform)
-                if (saved.isPluginPortal || identity in deletedIdentities) return@mapNotNull null
-
-                val currentFile = filesByHash[saved.sha256.lowercase()]?.firstOrNull()
-                val enriched = currentFile?.let { saved.withDescriptorMetadata(JarPluginMetadataReader.read(it)) } ?: saved
-                val recoveredJar = recovered[PlatformId(saved.platformId, saved.platform)]?.jar
-                when {
-                    recoveredJar != null -> enriched.recoveredWith(recoveredJar)
-                    currentFile != null -> enriched.copy(manualUpdateUnresolved = false)
-                    else -> enriched.copy(manualUpdateUnresolved = true)
-                }
-            }.toMutableList().apply { add(ppLocalPlugin) }
-
             clear()
-            addAll(finalPlugins)
-            migrateExistingManagedJarNames(finalPlugins, filesByHash)
-
-            reconciliation.recovered.forEach { recoveredPlugin ->
-                PluginPortalBase.plugin.logger.info(
-                    "Reconciled manually replaced ${recoveredPlugin.plugin.name} JAR using " +
-                        if (recoveredPlugin.jar.recognized != null) "marketplace hash recognition."
-                        else "its unique saved plugin descriptor."
-                )
-            }
-            reconciliation.pending.forEach { pending ->
-                PluginPortalBase.plugin.logger.warning(
-                    "Could not safely match a replacement JAR for ${pending.plugin.name} (${pending.plugin.platformId}). " +
-                        "Review candidates with /pp manual-update list."
-                )
-            }
-
+            addAll(tracked)
+            migrateExistingManagedJarNames(tracked, filesByHash)
             save()
-
-            PortalLogger.info(PortalLogger.Action.LOAD_PLUGINS, "Loaded ${finalPlugins.size} plugins from local cache")
+            PortalLogger.info(PortalLogger.Action.LOAD_PLUGINS, "Loaded ${tracked.size} plugins from local cache")
         } catch (error: JsonSyntaxException) {
             // Keep the unreadable file for recovery before anything saves over it.
             val file = getPluginsFile()
@@ -175,27 +128,26 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         identity: PlatformId,
         hashPrefix: String,
         accept: Boolean,
-    ): ManualUpdateConfirmationResult {
+    ): ManualUpdateConfirmationResult = PluginModificationManager.exclusive {
         if (hashPrefix.length < 8) return ManualUpdateConfirmationResult.NOT_FOUND
         val pending = pendingManualUpdates[identity] ?: return ManualUpdateConfirmationResult.NOT_FOUND
-        val candidates = pending.candidates.filter { it.sha256.startsWith(hashPrefix, ignoreCase = true) }
+        val candidates = pending.candidates.filter { it.sha256.startsWith(hashPrefix, ignoreCase = true) }.distinctBy { it.sha256 }
         if (candidates.isEmpty()) return ManualUpdateConfirmationResult.NOT_FOUND
         if (candidates.size > 1) return ManualUpdateConfirmationResult.AMBIGUOUS
 
         val candidate = candidates.single()
-        if (!candidate.file.isFile || !HashType.SHA256.hash(candidate.file).equals(candidate.sha256, ignoreCase = true)) {
-            return ManualUpdateConfirmationResult.STALE_FILE
-        }
-
-        val savedPlugin = firstOrNull { it.platform == identity.platform && it.platformId == identity.platformId }
-            ?: pending.plugin
-        if (accept) {
-            remove(savedPlugin)
-            add(savedPlugin.recoveredWith(candidate))
-        } else {
-            remove(savedPlugin)
-        }
-        pendingManualUpdates.remove(identity)
+        val savedPlugin = firstOrNull { it.platformWithId == identity && it.manualUpdateUnresolved }
+            ?: return ManualUpdateConfirmationResult.NOT_FOUND
+        val updated = if (accept) {
+            if (hasPluginByHash(candidate.sha256) || !candidate.file.isFile || Files.isSymbolicLink(candidate.file.toPath()) ||
+                !HashType.SHA256.hash(candidate.file).equals(candidate.sha256, ignoreCase = true)) {
+                return ManualUpdateConfirmationResult.STALE_FILE
+            }
+            savedPlugin.recoveredWith(candidate)
+        } else null
+        remove(savedPlugin)
+        if (updated != null) add(updated)
+        pendingManualUpdates = pendingManualUpdates - identity
         save()
         return if (accept) ManualUpdateConfirmationResult.ACCEPTED else ManualUpdateConfirmationResult.REJECTED
     }
@@ -237,11 +189,11 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         val anchor = findFile(hashes) ?: return emptyList()
         require(!Files.isSymbolicLink(anchor.toPath())) { "Symbolic-link plugin JAR" }
         val metadata = requireNotNull(anchor.getPluginYML()) { "Missing plugin descriptor" }
-        val identity = requireNotNull(metadata["id"] ?: metadata["name"]) { "Missing plugin identity" }
+        val identity = requireNotNull(metadata.pluginIdentity) { "Missing plugin identity" }
         return listOf(pluginsFolder, updateFolder).distinctBy { it.canonicalPath }.flatMap { directory ->
             val matches = directory.listFiles { file -> file.isFile && file.extension == "jar" }.orEmpty().filter { file ->
                 val descriptor = file.getPluginYML()
-                descriptor != null && (descriptor["id"] ?: descriptor["name"]) == identity
+                descriptor?.pluginIdentity == identity
             }
             require(matches.size <= 1) { "Multiple JARs have this plugin identity; inspect them manually" }
             require(matches.none { Files.isSymbolicLink(it.toPath()) }) { "Symbolic-link plugin JAR" }
@@ -255,12 +207,6 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     fun LocalPlugin.findFile(hashes: MutableMap<File, String> = mutableMapOf()) = pluginJars().firstOrNull { file ->
         hashes.getOrPut(file) { HashType.SHA256.hash(file) }.equals(sha256, ignoreCase = true)
     }
-
-    private fun LocalPlugin.withDescriptorMetadata(metadata: JarPluginMetadata?): LocalPlugin = copy(
-        descriptorName = descriptorName ?: metadata?.name,
-        descriptorMainClass = descriptorMainClass ?: metadata?.mainClass,
-        descriptorVersion = descriptorVersion ?: metadata?.version,
-    )
 
     private fun migrateExistingManagedJarNames(plugins: List<LocalPlugin>, filesByHash: Map<String, List<File>>) {
         if (!Config.jarNames.renameExisting) return

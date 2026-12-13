@@ -24,10 +24,10 @@ class ConfirmManualUpdateSubCommand {
         pending.forEach { match ->
             match.candidates.forEach { candidate ->
                 val hashPrefix = candidate.sha256.take(12)
-                val descriptorVersion = candidate.metadata?.version?.let { " v$it" }.orEmpty()
+                val descriptorVersion = candidate.version?.let { " v$it" }.orEmpty()
                 audience.sendInfo(
                     "${match.plugin.name} (${match.plugin.platform} ${match.plugin.platformId}) may match " +
-                        "${candidate.file.name} (${candidate.metadata?.name ?: "unknown"}$descriptorVersion, sha256 $hashPrefix). " +
+                        "${candidate.file.name} (${candidate.identity}$descriptorVersion, sha256 $hashPrefix). " +
                         "Accept: /pp manual-update accept ${match.plugin.platform} ${match.plugin.platformId} $hashPrefix; " +
                         "reject: /pp manual-update reject ${match.plugin.platform} ${match.plugin.platformId} $hashPrefix"
                 )

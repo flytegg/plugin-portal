@@ -152,7 +152,6 @@ private fun Plugin.downloadExclusive(
         plugin.platformId == platformPlugin.platformId || plugin.entryId == platformPlugin.entryId || isParentOf(plugin)
     }
 
-    val descriptorMetadata = JarPluginMetadataReader.read(file)
     val newPlugin = LocalPlugin(
         entryId = platformPlugin.entryId,
         platformId = platformPlugin.platformId,
@@ -161,9 +160,7 @@ private fun Plugin.downloadExclusive(
         platform = platform,
         sha256 = version.sha256?.lowercase() ?: HashType.SHA256.hash(file),
         sha512 = HashType.SHA512.hash(file),
-        descriptorName = descriptorMetadata?.name,
-        descriptorMainClass = descriptorMetadata?.mainClass,
-        descriptorVersion = descriptorMetadata?.version,
+        descriptorIdentity = file.getPluginYML()?.pluginIdentity,
         installedAt = System.currentTimeMillis(),
         preferredChannel = preferredChannel,
         excludedFromUpdates = excludedFromUpdates,

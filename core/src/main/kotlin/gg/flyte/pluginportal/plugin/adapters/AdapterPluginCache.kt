@@ -22,15 +22,11 @@ object AdapterPluginCache : PluginCache<AdapterPlugin>() {
     fun fromPlugin(plugin: Plugin) = find { plugin.platforms.asList().any { mp -> mp.platformId == it.platformId } }
 
     fun load() {
-        val pluginsInFolder: Map<String, File> = Constants.INSTALL_DIRECTORY
-            .listFiles()
-            ?.filter(File::isJarFile)
-            ?.associateBy { HashType.SHA256.hash(it) }
-            ?: mapOf()
-
         val text = getPluginsFile().readText()
         try {
             val plugins = GSON.fromJson(text, Array<AdapterPlugin>::class.java) ?: emptyArray()
+            val pluginsInFolder = if (plugins.isEmpty()) emptySet() else Constants.INSTALL_DIRECTORY.listFiles()
+                .orEmpty().filter(File::isJarFile).mapNotNull(PortalApplication.runtime.inventory::jarHash).toSet()
             var loaded = 0
             plugins.forEach { plugin ->
 //                if (plugin.isPluginPortal) {
@@ -40,7 +36,7 @@ object AdapterPluginCache : PluginCache<AdapterPlugin>() {
 
                 if (!plugin.hasValidPlatform()) {
                     PortalLogger.warn("Skipped ${plugin.name} (${plugin.platformId}) from adapter cache because it has an unknown adapter platform.")
-                } else if (!pluginsInFolder.containsKey(plugin.sha256)) {
+                } else if (plugin.sha256 !in pluginsInFolder) {
                     // Plugin no longer present in plugins folder upon opening server
                     PortalLogger.info(PortalLogger.Action.NOTICED_DELETE,"of ${plugin.name} (${plugin.platformId}) while Plugin Portal was Disabled.")
                 } else {

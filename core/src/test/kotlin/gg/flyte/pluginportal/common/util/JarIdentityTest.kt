@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.util
 
+import gg.flyte.pluginportal.common.types.enums.ServerType
 import java.nio.file.Path
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
@@ -8,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.junit.jupiter.api.io.TempDir
 
-class JarPluginMetadataReaderTest {
+class JarIdentityTest {
     @TempDir
     lateinit var tempDir: Path
 
@@ -20,10 +21,8 @@ class JarPluginMetadataReaderTest {
             jar.writeDescriptor("paper-plugin.yml", "name: PaperName\nmain: paper.Main\nversion: 2.0\n")
         }
 
-        assertEquals(
-            JarPluginMetadata("PaperName", "paper.Main", "2.0"),
-            JarPluginMetadataReader.read(jarFile.toFile()),
-        )
+        assertEquals("PaperName", jarFile.toFile().getPluginYML(listOf(ServerType.PAPER))?.pluginIdentity)
+        assertEquals("BukkitName", jarFile.toFile().getPluginYML(listOf(ServerType.SPIGOT))?.pluginIdentity)
     }
 
     @Test
@@ -33,10 +32,15 @@ class JarPluginMetadataReaderTest {
             jar.writeDescriptor("plugin.yml", "name: Example\nmain: example.Main\nversion: 1.2.3\n")
         }
 
-        assertEquals(
-            JarPluginMetadata("Example", "example.Main", "1.2.3"),
-            JarPluginMetadataReader.read(jarFile.toFile()),
-        )
+        assertEquals("Example", jarFile.toFile().getPluginYML()?.pluginIdentity)
+    }
+
+    @Test fun `Velocity uses id before display name`() {
+        val file = tempDir.resolve("proxy.jar").toFile()
+        JarOutputStream(file.outputStream()).use {
+            it.writeDescriptor("velocity-plugin.json", """{"id":"proxy","name":"Display","version":"2"}""")
+        }
+        assertEquals("proxy", file.getPluginYML(listOf(ServerType.VELOCITY))?.pluginIdentity)
     }
 
     private fun JarOutputStream.writeDescriptor(path: String, contents: String) {

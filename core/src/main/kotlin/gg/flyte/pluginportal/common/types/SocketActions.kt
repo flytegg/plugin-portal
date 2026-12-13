@@ -155,6 +155,7 @@ class SocketActions {
  * as an update. Null on success, else the reason.
  */
 fun switchMarketplace(localPlugin: LocalPlugin, target: MarketplacePlatform): String? {
+    if (localPlugin.manualUpdateUnresolved) return "Review ${localPlugin.name} with /pp manual-update list."
     val options = ChangeOptions(channel = localPlugin.preferredChannel)
     val answer = when (val resolved = V4Api.resolve(ResolveQuery(localPlugin.ref, channel = options.channel, from = target), options.server)) {
         is V4Answer.Ok -> resolved.value

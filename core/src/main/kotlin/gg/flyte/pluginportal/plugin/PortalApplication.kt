@@ -3,7 +3,6 @@ package gg.flyte.pluginportal.plugin
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
-import gg.flyte.pluginportal.plugin.adapters.AdapterPluginCache
 import gg.flyte.pluginportal.plugin.commands.*
 import gg.flyte.pluginportal.plugin.commands.lamp.SafeFileNameValidator
 import gg.flyte.pluginportal.plugin.commands.recognize.RecognizeAllSubCommand
@@ -31,7 +30,6 @@ object PortalApplication {
             ImportSubCommand(), ExportSubCommand(), UpdateAllSubCommand(), ScanSubCommand(),
             RecognizeSubCommand(), RecognizeAllSubCommand(), EditorSubCommand(), ExternalSubCommand(), ServerCommands(),
         )) { it.parameterValidator(String::class.java, SafeFileNameValidator()) }
-        AdapterPluginCache.load()
         network = NetworkClient(runtime)
         network.start()
     }

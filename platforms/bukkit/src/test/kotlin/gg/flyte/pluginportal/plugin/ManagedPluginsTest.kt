@@ -87,6 +87,93 @@ class ManagedPluginsTest {
         assertEquals(emptyMap<File, String>(), jars("Fixture"))
     }
 
+    private fun startWithCache() {
+        // TestServer.reset removes the mock plugin JAR along with the fixtures.
+        val jar = PortalApplication.runtime.jarFile
+        if (!jar.exists()) java.util.jar.JarOutputStream(jar.outputStream()).close()
+        LocalPluginCache.load()
+    }
+
+    private fun replacement(name: String, version: String = "2.0"): File {
+        val file = File(TestServer.installDirectory, "$name-$version.jar")
+        java.util.jar.JarOutputStream(file.outputStream()).use { jar ->
+            jar.putNextEntry(java.util.jar.JarEntry("plugin.yml"))
+            jar.write("name: $name\nversion: '$version'\nmain: fixture.Main\n".toByteArray())
+        }
+        return file
+    }
+
+    @Test
+    fun `a deleted plugin is forgotten even with an unrelated untracked jar`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        assertTrue(jars("Fixture").keys.single().delete())
+        val unrelated = replacement("Other")
+        startWithCache()
+        LocalPluginCache.reloadCache()
+        assertTrue(records("Fixture").isEmpty())
+        assertTrue(unrelated.exists())
+    }
+
+    @Test
+    fun `an old cache learns the descriptor and recovers a later replacement offline`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = records("Fixture").single()
+        assertEquals("Fixture", installed.descriptorIdentity)
+        LocalPluginCache.remove(installed)
+        LocalPluginCache.add(installed.copy(descriptorIdentity = null, name = "Catalog title"))
+        LocalPluginCache.save()
+        startWithCache()
+        assertEquals("Fixture", records("Catalog title").single().descriptorIdentity)
+        assertTrue(jars("Fixture").keys.single().delete())
+        val hash = sha256(replacement("Fixture"))
+        api.requests.clear()
+        startWithCache()
+        LocalPluginCache.reloadCache()
+        val linked = records("Catalog title").single()
+        assertEquals("2.0", linked.version)
+        assertEquals(hash, linked.sha256)
+        assertNull(linked.versionId)
+        assertTrue(api.requests.isEmpty(), api.requests.toString())
+    }
+
+    @Test
+    fun `an uncertain replacement stays out of updates until accepted or rejected`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = records("Fixture").single()
+        LocalPluginCache.remove(installed)
+        LocalPluginCache.add(installed.copy(descriptorIdentity = null))
+        LocalPluginCache.save()
+        assertTrue(jars("Fixture").keys.single().delete())
+        val file = replacement("Fixture")
+        val hash = sha256(file)
+        startWithCache()
+        assertTrue(records("Fixture").single().manualUpdateUnresolved)
+        premium()
+        api.requests.clear()
+        console("pp update Fixture")
+        console("pp updateAll")
+        console("pp list --outdated")
+        assertFalse(api.requests.any { it.startsWith("/v4/updates") || it.startsWith("/v4/resolve") }, api.requests.toString())
+        val args = "modrinth fixture ${hash.take(12)}"
+        assertTrue(text(console("pp manual-update list")).contains(file.name))
+        console("pp manual-update accept $args")
+        LocalPluginCache.reloadCache()
+        assertEquals(hash, records("Fixture").single().sha256)
+        assertFalse(records("Fixture").single().manualUpdateUnresolved)
+        assertTrue(file.delete())
+        val first = replacement("Fixture", "3.0")
+        val second = replacement("Fixture", "4.0")
+        startWithCache()
+        assertTrue(records("Fixture").single().manualUpdateUnresolved)
+        console("pp manual-update reject modrinth fixture ${sha256(first).take(12)}")
+        LocalPluginCache.reloadCache()
+        assertTrue(records("Fixture").isEmpty())
+        assertTrue(first.isFile && second.isFile)
+    }
+
     @Test
     fun `versioned names change only after the staged JAR is applied`() {
         val runtime = PortalApplication.runtime
@@ -103,9 +190,7 @@ class ManagedPluginsTest {
             console("pp update Fixture")
             val staged = File(TestServer.updateDirectory, installed.name)
             assertEquals("2.0", jars("Fixture")[staged])
-            // TestServer.reset removes the mock plugin JAR along with the fixtures.
-            java.util.jar.JarOutputStream(runtime.jarFile.outputStream()).close()
-            LocalPluginCache.load()
+            startWithCache()
             assertTrue(staged.isFile)
             assertTrue(installed.isFile)
             staged.copyTo(installed, overwrite = true)

@@ -1,133 +1,66 @@
 package gg.flyte.pluginportal.common.managers
 
 import gg.flyte.pluginportal.common.types.LocalPlugin
-import gg.flyte.pluginportal.common.types.ModrinthPlatformEntry
-import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
-import gg.flyte.pluginportal.common.types.enums.ServerType
-import gg.flyte.pluginportal.common.util.JarPluginMetadata
+import gg.flyte.pluginportal.common.util.HashType
+import org.junit.jupiter.api.io.TempDir
 import java.io.File
-import java.time.Instant
-import java.util.Date
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ManualUpdateReconcilerTest {
-    @Test
-    fun `recognized artifact hash authoritatively refreshes version and cache hash`() {
-        val saved = plugin()
-        val jar = jar("replacement-hash").copy(
-            recognized = RecognizedJar(
-                pluginName = "Example",
-                version = "2.0",
-                platforms = mapOf(
-                    MarketplacePlatform.MODRINTH to RecognizedPlatformIdentity("project-id", "new-entry-id")
-                ),
-            )
-        )
+    @TempDir lateinit var root: File
+    private val plugin = LocalPlugin("entry", "listing", "Example", "1", MarketplacePlatform.MODRINTH,
+        "old", "older", 1, projectId = "prj_1", versionId = "ver_1", descriptorIdentity = "unique-id")
+    private val recovered = mutableListOf<LocalPlugin>()
+    private val pending = mutableListOf<PendingManualUpdate>()
+    private val deleted = mutableListOf<LocalPlugin>()
 
-        val reconciliation = reconcileManualUpdates(listOf(saved), listOf(jar))
-        val recovered = reconciliation.recovered.single().plugin.recoveredWith(jar)
-
-        assertEquals("2.0", recovered.version)
-        assertEquals("replacement-hash", recovered.sha256)
-        assertEquals("new-entry-id", recovered.entryId)
-        assertEquals(emptyList(), reconciliation.pending)
-        assertEquals(emptyList(), reconciliation.unresolved)
+    private fun jar(path: String, id: String = "unique-id"): ManualUpdateJar {
+        val file = root.resolve(path).apply { writeText("same bytes") }
+        return ManualUpdateJar(file, HashType.SHA256.hash(file), id, "EXAMPLE", "2")
     }
 
-    @Test
-    fun `unique previously saved descriptor match recovers manual replacement`() {
-        val saved = plugin(descriptorName = "Example", descriptorMainClass = "example.Main")
-        val jar = jar("replacement-hash", JarPluginMetadata("Example", "example.Main", "2.0"))
+    private fun reconcile(plugins: List<LocalPlugin>, vararg jars: ManualUpdateJar) =
+        reconcileManualUpdates(plugins, jars.toList(), { p, j -> recovered += p.recoveredWith(j) }, pending::add, deleted::add)
 
-        val reconciliation = reconcileManualUpdates(listOf(saved), listOf(jar))
-        val recovered = reconciliation.recovered.single().plugin.recoveredWith(jar)
-
-        assertEquals("2.0", recovered.version)
-        assertEquals("replacement-hash", recovered.sha256)
-        assertEquals("Example", recovered.descriptorName)
-        assertEquals(emptyList(), reconciliation.pending)
+    @Test fun `only a unique descriptor relinks the hashes and clears the catalog version`() {
+        val replacement = jar("new.jar")
+        reconcile(listOf(plugin), replacement, jar("other.jar", "other"))
+        val linked = recovered.single()
+        assertEquals("2", linked.version)
+        assertEquals(plugin.projectId, linked.projectId)
+        assertNull(linked.versionId)
+        assertEquals(replacement.sha256, linked.toInstalled().sha256)
+        assertEquals(HashType.SHA512.hash(replacement.file), linked.toInstalled().sha512)
+        assertTrue(pending.isEmpty())
     }
 
-    @Test
-    fun `descriptor matches shared by multiple identities require confirmation`() {
-        val saved = listOf(
-            plugin(platformId = "first-id", descriptorName = "Example", descriptorMainClass = "example.Main"),
-            plugin(platformId = "second-id", descriptorName = "Example", descriptorMainClass = "example.Main"),
-        )
-        val jar = jar("replacement-hash", JarPluginMetadata("Example", "example.Main", "2.0"))
-
-        val reconciliation = reconcileManualUpdates(saved, listOf(jar))
-
-        assertEquals(emptyList(), reconciliation.recovered)
-        assertEquals(2, reconciliation.pending.size)
-        assertEquals(listOf("replacement-hash"), reconciliation.pending.first().candidates.map { it.sha256 })
+    @Test fun `an unrelated jar does not retain a deleted plugin even with the same display name`() {
+        reconcile(listOf(plugin), jar("other.jar", "other-id"))
+        assertEquals(listOf(plugin), deleted)
+        assertTrue(pending.isEmpty())
     }
 
-    @Test
-    fun `marketplace-name-only matches require administrator confirmation`() {
-        val saved = plugin()
-        val jar = jar("replacement-hash", JarPluginMetadata("Example", "example.Main", "2.0"))
-
-        val reconciliation = reconcileManualUpdates(listOf(saved), listOf(jar))
-
-        assertEquals(emptyList(), reconciliation.recovered)
-        assertEquals(listOf(saved), reconciliation.pending.map { it.plugin })
-        assertEquals(emptyList(), reconciliation.unresolved)
+    @Test fun `two files with the recorded identity need review even with identical bytes`() {
+        reconcile(listOf(plugin), jar("first.jar"), jar("second.jar"))
+        assertEquals(2, pending.single().candidates.size)
+        assertTrue(recovered.isEmpty())
     }
 
-    @Test
-    fun `unrecognized unrelated jar leaves old identity unresolved`() {
-        val saved = plugin(descriptorName = "Example", descriptorMainClass = "example.Main")
-        val jar = jar("unrelated-hash", JarPluginMetadata("Other", "other.Main", "1.0"))
-
-        val reconciliation = reconcileManualUpdates(listOf(saved), listOf(jar))
-
-        assertEquals(emptyList(), reconciliation.recovered)
-        assertEquals(emptyList(), reconciliation.pending)
-        assertEquals(listOf(saved), reconciliation.unresolved)
+    @Test fun `a jar shared by two listings needs review for both`() {
+        reconcile(listOf(plugin, plugin.copy(platformId = "other")), jar("new.jar"))
+        assertEquals(2, pending.size)
+        assertTrue(recovered.isEmpty())
     }
 
-    @Test
-    fun `recovered marketplace version continues to expose later update targets`() {
-        val saved = plugin()
-        val jar = jar("replacement-hash").copy(
-            recognized = RecognizedJar(
-                pluginName = "Example",
-                version = "2.0",
-                platforms = mapOf(
-                    MarketplacePlatform.MODRINTH to RecognizedPlatformIdentity("project-id", "entry-id")
-                ),
-            )
-        )
-        val recovered = saved.recoveredWith(jar)
-        assertEquals("2.0", recovered.toInstalled().version)
-        assertEquals(emptyMap(), MarketplacePluginCache.checkUpdates(listOf(recovered.copy(manualUpdateUnresolved = true))))
+    @Test fun `a case insensitive display name alone requires review and skips the API`() {
+        reconcile(listOf(plugin.copy(descriptorIdentity = null)), jar("new.jar"))
+        val flagged = pending.single().plugin
+        assertTrue(flagged.manualUpdateUnresolved)
+        assertEquals(emptyMap(), MarketplacePluginCache.checkUpdates(listOf(flagged)))
+        assertTrue(recovered.isEmpty())
     }
-
-    private fun plugin(
-        platformId: String = "project-id",
-        descriptorName: String? = null,
-        descriptorMainClass: String? = null,
-    ) = LocalPlugin(
-        entryId = "entry-id",
-        platformId = platformId,
-        name = "Example",
-        version = "1.0",
-        platform = MarketplacePlatform.MODRINTH,
-        sha256 = "old-hash-$platformId",
-        sha512 = "old-sha512-$platformId",
-        installedAt = 1L,
-        descriptorName = descriptorName,
-        descriptorMainClass = descriptorMainClass,
-    )
-
-    private fun jar(hash: String, metadata: JarPluginMetadata? = null) = ManualUpdateJar(
-        file = File("$hash.jar"),
-        sha256 = hash,
-        sha512 = "sha512-$hash",
-        metadata = metadata,
-    )
 }
