@@ -22,6 +22,10 @@ private data class StoredLocalPlugin(
     val preferredChannel: String? = null,
     val excludedFromUpdates: Boolean = false,
     val projectId: String? = null,
+    val descriptorName: String? = null,
+    val descriptorMainClass: String? = null,
+    val descriptorVersion: String? = null,
+    val manualUpdateUnresolved: Boolean = false,
     val versionId: String? = null,
 )
 
@@ -41,6 +45,10 @@ internal fun readLocalPluginCache(text: String): List<LocalPlugin> =
             preferredChannel = stored.preferredChannel,
             excludedFromUpdates = stored.excludedFromUpdates,
             projectId = stored.projectId?.takeIf(String::isNotBlank),
+            descriptorName = stored.descriptorName,
+            descriptorMainClass = stored.descriptorMainClass,
+            descriptorVersion = stored.descriptorVersion,
+            manualUpdateUnresolved = stored.manualUpdateUnresolved,
             versionId = stored.versionId?.takeIf(String::isNotBlank),
         )
     }

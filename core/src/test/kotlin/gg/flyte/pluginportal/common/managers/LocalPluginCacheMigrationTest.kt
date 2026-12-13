@@ -66,4 +66,30 @@ class LocalPluginCacheMigrationTest {
         assertEquals("ver_AxaSzfD7F0ah", plugin.versionId)
         assertEquals(MODRINTH, plugin.platform)
     }
+    @Test
+    fun `manual replacement metadata and unresolved state survive cache migration`() {
+        val cache = """
+            [{
+              "entryId": "entry-id",
+              "platformId": "project-id",
+              "name": "Example",
+              "version": "1.0",
+              "platform": "MODRINTH",
+              "sha256": "old-sha256",
+              "sha512": "old-sha512",
+              "installedAt": 1,
+              "descriptorName": "ExamplePlugin",
+              "descriptorMainClass": "example.Main",
+              "descriptorVersion": "1.0.0",
+              "manualUpdateUnresolved": true
+            }]
+        """.trimIndent()
+
+        val result = readLocalPluginCache(cache)
+
+        assertEquals("ExamplePlugin", result.single().descriptorName)
+        assertEquals("example.Main", result.single().descriptorMainClass)
+        assertEquals("1.0.0", result.single().descriptorVersion)
+        assertEquals(true, result.single().manualUpdateUnresolved)
+    }
 }

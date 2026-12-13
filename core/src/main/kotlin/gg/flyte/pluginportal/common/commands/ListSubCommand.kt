@@ -96,6 +96,9 @@ class ListSubCommand {
                     .filter { plugin -> plugin.name != PluginPortalBase.plugin.description.name }
             val failedMarketplaceChecks = mutableListOf<Pair<LocalPlugin, String>>()
             val marketplaceUpdates = if (outdated && plugins.isNotEmpty()) {
+                plugins.filter { it.manualUpdateUnresolved }.forEach {
+                    failedMarketplaceChecks += it to "Changed JAR requires administrator confirmation"
+                }
                 val answers = MarketplacePluginCache.checkUpdates(plugins)
                     ?: return@async audience.sendFailure("Could not check marketplace plugins for updates")
                 answers.mapNotNull { (local, answer) ->
@@ -416,7 +419,6 @@ class ListSubCommand {
             .listFiles()
             .orEmpty()
             .filter(File::isJarFile)
-            .filterNot(LocalPluginCache::hasManagedDownloadedFile)
             .filterNot { it.name.lowercase() in externalFileNames }
             .mapNotNull { file ->
                 val hash = runCatching { HashType.SHA256.hash(file) }.getOrNull() ?: return@mapNotNull null

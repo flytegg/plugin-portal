@@ -58,7 +58,8 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
      * Asks the API about every installed plugin in one `POST /v4/updates` and keeps the answers for the
      * join notice and the list views. Null when the API gave no answer.
      */
-    fun checkUpdates(plugins: List<LocalPlugin>): Map<LocalPlugin, V4PluginUpdate>? {
+    fun checkUpdates(tracked: List<LocalPlugin>): Map<LocalPlugin, V4PluginUpdate>? {
+        val plugins = tracked.filterNot { it.manualUpdateUnresolved }
         if (plugins.isEmpty()) return emptyMap()
         val answer = V4Api.updates(plugins.map(LocalPlugin::toInstalled))
         val updates = (answer as? V4Answer.Ok)?.value?.plugins

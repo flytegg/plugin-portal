@@ -17,6 +17,9 @@ import gg.flyte.pluginportal.common.util.currentPluginFolder
 import gg.flyte.pluginportal.common.util.download
 import gg.flyte.pluginportal.common.util.getPluginYML
 import gg.flyte.pluginportal.common.util.isJarFile
+import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.util.JarPluginMetadataReader
+import gg.flyte.pluginportal.common.util.isPaperRuntime
 import java.io.File
 import java.net.URL
 
@@ -139,7 +142,7 @@ object V4Installer {
         if (replacing != null && installedName == null) {
             return InstallOutcome.Failed("Could not find ${replacing.name}'s JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing")
         }
-        val fileName = installedName ?: "[PP] ${target.name.replace(UNSAFE_NAME, "")} ($platform).jar"
+        val fileName = if (isPaperRuntime()) Config.getJarName(platform, platformId, target.name, pick.version) else installedName ?: "[PP] ${target.name.replace(UNSAFE_NAME, "")} ($platform).jar"
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
         if (jar.exists()) {
             val sha256 = HashType.SHA256.hash(jar)
@@ -171,6 +174,7 @@ object V4Installer {
         LocalPluginCache.removeIf { plugin ->
             plugin === replacing || target.tracks(plugin) || (plugin.platform == platform && plugin.platformId == platformId)
         }
+        val descriptorMetadata = JarPluginMetadataReader.read(file)
         val installed = LocalPlugin(
             // 3.x reads entryId; one it resolves itself keeps a rollback working. The project ID has its own field.
             entryId = replacing?.entryId?.takeIf { replacing.platform == platform && replacing.platformId == platformId }
@@ -181,6 +185,9 @@ object V4Installer {
             platform = platform,
             sha256 = HashType.SHA256.hash(file),
             sha512 = HashType.SHA512.hash(file),
+            descriptorName = descriptorMetadata?.name,
+            descriptorMainClass = descriptorMetadata?.mainClass,
+            descriptorVersion = descriptorMetadata?.version,
             installedAt = System.currentTimeMillis(),
             preferredChannel = preferredChannel,
             excludedFromUpdates = excludedFromUpdates,

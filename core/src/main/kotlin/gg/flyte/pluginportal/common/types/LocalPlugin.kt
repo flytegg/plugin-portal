@@ -25,6 +25,10 @@ data class LocalPlugin(
     val projectId: String? = null,
     /** The v4 version (`ver_…`) that was installed, once known. */
     val versionId: String? = null,
+    val descriptorName: String? = null,
+    val descriptorMainClass: String? = null,
+    val descriptorVersion: String? = null,
+    val manualUpdateUnresolved: Boolean = false,
 ) {
     val platformWithId get() = PlatformId(platformId, platform)
 

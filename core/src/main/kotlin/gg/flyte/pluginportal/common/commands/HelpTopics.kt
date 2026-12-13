@@ -68,6 +68,13 @@ val helpTopics: List<CommandHelp> = listOf(
         example = "list --outdated",
     ),
     CommandHelp(
+        "manual-update", "Review replacement JARs", "Review replacement JARs that could not be matched confidently.",
+        "<list | accept | reject>",
+        notes = listOf("Use /pp manual-update list, then accept or reject a candidate using its hash prefix.",
+            "Rejecting only removes marketplace tracking; it never deletes the JAR."),
+        permission = "pluginportal.manage.config",
+    ),
+    CommandHelp(
         "search", "Find a plugin", "Search the marketplace catalog.", "<query>",
         options = listOf(from.copy(text = "Search one marketplace"), exact, page(), full()),
         notes = listOf("Quote queries with spaces."),
@@ -315,7 +322,7 @@ val helpTopics: List<CommandHelp> = listOf(
 
 /** Overview pages. `help` is reachable from every page, so it is not listed. */
 val helpPages: List<Pair<String, List<String>>> = listOf(
-    "Plugins" to listOf("list", "search", "view", "install", "update", "blacklist", "uninstall", "info"),
+    "Plugins" to listOf("list", "search", "view", "install", "update", "blacklist", "manual-update", "uninstall", "info"),
     "Premium tools" to listOf("editor", "updateAll", "recognize", "recognizeAll", "external", "import", "export", "scan"),
     "Network and settings" to listOf(
         "servers", "link", "unlink", "refresh", "history", "control",

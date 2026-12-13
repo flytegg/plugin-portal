@@ -78,10 +78,25 @@ private fun Plugin.downloadExclusive(
         )
         return null
     }
+    val serverTypes = currentServerTypePreference()
+    val minecraftVersion = currentMinecraftVersion()
+    val version = version
+        ?: platformPlugin.newestCompatibleVersionWithFallback(preferredChannel, serverTypes, minecraftVersion) {
+            API.getPluginVersions(platformPlugin.platformWithId)?.toList()
+        }
+        ?: run {
+            audience.logFailure(
+                "No compatible version found for ${preferredChannel ?: "the default channel"}",
+                "No compatible version found for $name ($platform ${platformPlugin.platformId})"
+            )
+            return null
+        }
+
     // Spigot's update folder replaces the installed JAR with the same file name, so an update keeps that name.
     val replacing = if (update) LocalPluginCache.find(::isParentOf) else null
     val installedName = replacing?.let { runCatching { it.managedFiles() }.getOrNull()?.firstOrNull()?.name ?: it.findFile()?.name }
-    val jarFile = if (update) File(Constants.UPDATE_DIRECTORY, installedName ?: getFullDownloadedName(platform))
+    val jarFile = if (isPaperRuntime()) File(if (update) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, Config.getJarName(platform, platformPlugin.platformId, name, version.versionNumber))
+        else if (update) File(Constants.UPDATE_DIRECTORY, installedName ?: getFullDownloadedName(platform))
         else File(Constants.INSTALL_DIRECTORY, getFullDownloadedName(platform))
     if (jarFile.exists()) {
         val sha256 = HashType.SHA256.hash(jarFile)
@@ -97,20 +112,6 @@ private fun Plugin.downloadExclusive(
             return null
         }
     }
-    val serverTypes = currentServerTypePreference()
-    val minecraftVersion = currentMinecraftVersion()
-    val version = version
-        ?: platformPlugin.newestCompatibleVersionWithFallback(preferredChannel, serverTypes, minecraftVersion) {
-            API.getPluginVersions(platformPlugin.platformWithId)?.toList()
-        }
-        ?: run {
-            audience.logFailure(
-                "No compatible version found for ${preferredChannel ?: "the default channel"}",
-                "No compatible version found for $name ($platform ${platformPlugin.platformId})"
-            )
-            return null
-        }
-
     if (!update && LocalPluginCache.hasPlugin(this)) {
         audience.logFailure("This plugin is already installed", "$name is already installed")
         return null
@@ -148,6 +149,7 @@ private fun Plugin.downloadExclusive(
         plugin.platformId == platformPlugin.platformId || plugin.entryId == platformPlugin.entryId || isParentOf(plugin)
     }
 
+    val descriptorMetadata = JarPluginMetadataReader.read(file)
     val newPlugin = LocalPlugin(
         entryId = platformPlugin.entryId,
         platformId = platformPlugin.platformId,
@@ -156,6 +158,9 @@ private fun Plugin.downloadExclusive(
         platform = platform,
         sha256 = HashType.SHA256.hash(file),
         sha512 = HashType.SHA512.hash(file),
+        descriptorName = descriptorMetadata?.name,
+        descriptorMainClass = descriptorMetadata?.mainClass,
+        descriptorVersion = descriptorMetadata?.version,
         installedAt = System.currentTimeMillis(),
         preferredChannel = preferredChannel,
         excludedFromUpdates = excludedFromUpdates,

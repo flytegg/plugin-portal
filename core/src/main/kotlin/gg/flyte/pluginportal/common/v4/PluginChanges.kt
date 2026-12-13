@@ -57,6 +57,7 @@ object PluginChanges {
      * a version to install rather than an update, so it may name the running one.
      */
     fun update(local: LocalPlugin, options: ChangeOptions, reinstall: Boolean = false, onInstalling: () -> Unit = {}): ChangeResult {
+        if (local.manualUpdateUnresolved) return ChangeResult.Failed("Cannot update ${local.name} until its manually replaced JAR is identified or rejected by an administrator.")
         val channel = options.channel ?: local.preferredChannel
         val asUpdate = options.version == null && !reinstall
         val query = ResolveQuery(ref = local.ref, channel = channel, version = options.version, current = local.version.takeIf { asUpdate }, prefer = local.platform)
