@@ -27,6 +27,13 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     fun hasPlugin(platformId: String, platform: MarketplacePlatform) = any { it.platform == platform && it.platformId == platformId }
     fun hasPluginByHash(sha256: String) = any { it.sha256.equals(sha256, ignoreCase = true) }
 
+    /**
+     * Whether a JAR in the plugins folder is tracked: by its hash, or as the installed side of a tracked update
+     * staged under its name, which replaces it at the next start.
+     */
+    fun isTracked(file: File, sha256: String) = hasPluginByHash(sha256) || (file.parentFile == pluginsFolder &&
+        File(updateFolder, file.name).takeIf(File::isFile)?.let(PluginPortalBase.plugin.inventory::jarHash)?.let(::hasPluginByHash) == true)
+
     /** The held plugin whose duplicate JARs include this file. */
     internal fun duplicateJar(hash: String) = duplicateJars.values.firstOrNull { held -> held.files.any { it.sha256.equals(hash, true) } }
 
@@ -83,13 +90,18 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             }
             val filesByHash = jars.entries.groupBy({ it.value }, { it.key })
             val (present, missing) = plugins.partition { it.sha256.lowercase() in filesByHash }
-            val known = present.map { it.sha256.lowercase() }.toSet() + ppLocalPlugin.sha256 + ExternalPluginManager.managedHashes()
-            val external = ExternalPluginManager.managedFileNames()
-            val untracked = jars.mapNotNull { (file, hash) ->
-                if (file.parentFile != pluginsFolder || hash in known || file.name.lowercase() in external ||
-                    AdapterPluginCache.hasPluginByHash(hash) || Files.isSymbolicLink(file.toPath())) null
+            val known = present.map { it.sha256.lowercase() }.toSet()
+            val externalHashes = ExternalPluginManager.managedHashes()
+            val externalNames = ExternalPluginManager.managedFileNames()
+            // The plugins this folder loads, less Plugin Portal, other managers' JARs, and the installed side of a
+            // tracked update staged under its name (the next start replaces it).
+            val loaded = jars.mapNotNull { (file, hash) ->
+                if (file.parentFile != pluginsFolder || hash == ppLocalPlugin.sha256 || hash in externalHashes ||
+                    file.name.lowercase() in externalNames || AdapterPluginCache.hasPluginByHash(hash) ||
+                    Files.isSymbolicLink(file.toPath()) || jars[File(updateFolder, file.name)] in known) null
                 else manualUpdateJar(file, hash)
             }
+            val untracked = loaded.filterNot { it.sha256 in known }
             val held = mutableMapOf<PlatformId, DuplicateJars>()
             fun hold(match: DuplicateJars): LocalPlugin {
                 held[match.plugin.platformWithId] = match
@@ -106,9 +118,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
                     fileName = file.name.takeIf {
                         it == plugin.fileName || it == JarNameFormatter.format(plugin.name, plugin.platform.name, plugin.version)
                     })
-                // A plugin whose JAR is only staged has its installed side in the plugins folder, which is no copy.
-                val own = files.filter { it.parentFile == pluginsFolder }.mapNotNull { manualUpdateJar(it, hash) }
-                own.takeIf { it.isNotEmpty() }?.let { copiesBeside(kept, it, untracked) }?.let(::hold) ?: kept
+                copiesBeside(kept, loaded)?.let(::hold) ?: kept
             }.toMutableList()
             tracked.add(ppLocalPlugin)
             val claimed = held.values.flatMap { it.files }.toSet()

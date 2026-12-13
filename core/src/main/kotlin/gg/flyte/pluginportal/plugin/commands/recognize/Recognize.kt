@@ -42,7 +42,7 @@ object Recognize {
             when {
                 sha256.lowercase() in externalHashes || file.name.lowercase() in externalFileNames || file.isPluginPortal -> Unit
                 LocalPluginCache.duplicateJar(sha256) != null -> Unit
-                LocalPluginCache.hasPluginByHash(sha256) -> tracked++
+                LocalPluginCache.isTracked(file, sha256) -> tracked++
                 else -> untracked[file] = sha256
             }
         }

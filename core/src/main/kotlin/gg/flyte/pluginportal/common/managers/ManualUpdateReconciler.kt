@@ -26,9 +26,13 @@ internal fun manualUpdateJar(file: File, sha256: String): ManualUpdateJar? {
     return ManualUpdateJar(file, sha256, identity, descriptor["name"]?.toString(), descriptor["version"]?.toString())
 }
 
-/** Holds a tracked plugin whose JAR has a copy beside it, or another JAR with its ID: a server loads only one. */
-internal fun copiesBeside(plugin: LocalPlugin, own: List<ManualUpdateJar>, jars: List<ManualUpdateJar>): DuplicateJars? {
-    val files = own + jars.filter { plugin.descriptorIdentity != null && it.identity == plugin.descriptorIdentity }
+/**
+ * Holds a tracked plugin when the plugins folder has more than one JAR with its hash or its ID, tracked or not:
+ * a server loads only one.
+ */
+internal fun copiesBeside(plugin: LocalPlugin, jars: List<ManualUpdateJar>): DuplicateJars? {
+    val files = jars.filter { it.sha256.equals(plugin.sha256, ignoreCase = true) ||
+        (plugin.descriptorIdentity != null && it.identity == plugin.descriptorIdentity) }
     return if (files.size > 1) DuplicateJars(plugin.copy(manualUpdateUnresolved = true), files) else null
 }
 
@@ -36,7 +40,7 @@ internal fun copiesBeside(plugin: LocalPlugin, own: List<ManualUpdateJar>, jars:
  * Links each tracked plugin whose JAR is gone to the untracked JAR that replaced it: the one with its plugin ID,
  * or its name for entries saved before IDs were recorded (a server loads one plugin per name). A JAR that matches
  * several entries belongs to one with its ID before one matched by name, then to the newest; the others were
- * duplicates. Two JARs for one plugin hold it.
+ * duplicates. A JAR that only titles of different projects match belongs to none. Two JARs for one plugin hold it.
  */
 internal fun reconcileManualUpdates(
     missing: List<LocalPlugin>,
@@ -52,7 +56,11 @@ internal fun reconcileManualUpdates(
         }
     }
     val owners = jars.associateWith { jar ->
-        matches.filterValues { jar in it }.keys.maxWithOrNull(compareBy({ it.descriptorIdentity == jar.identity }, LocalPlugin::installedAt))
+        val claims = matches.filterValues { jar in it }.keys
+        // A title can't tell two projects apart, so such a JAR stays untracked for the owner to recognize.
+        claims.filter { it.descriptorIdentity == jar.identity }
+            .ifEmpty { claims.takeIf { entries -> entries.distinctBy(LocalPlugin::ref).size == 1 }.orEmpty() }
+            .maxByOrNull(LocalPlugin::installedAt)
     }
     matches.forEach { (plugin, candidates) ->
         val owned = candidates.filter { owners[it] == plugin }

@@ -68,13 +68,22 @@ class ManualUpdateReconcilerTest {
         assertEquals(listOf(bridge), deleted)
     }
 
-    @Test fun `a copy beside the tracked JAR holds it, and the tracked JAR alone does not`() {
+    @Test fun `a second JAR with the plugin's ID or bytes holds it, and its own JAR alone does not`() {
+        val tracked = plugin.copy(sha256 = jar("tracked.jar").sha256)
         val own = jar("tracked.jar")
-        assertNull(copiesBeside(plugin, listOf(own), listOf(jar("other.jar", "other-id"))))
-        val held = copiesBeside(plugin, listOf(own), listOf(jar("copy.jar")))!!
+        assertNull(copiesBeside(tracked, listOf(own, jar("other.jar", "other-id").copy(sha256 = "other"))))
+        val held = copiesBeside(tracked, listOf(own, jar("copy.jar").copy(sha256 = "copy")))!!
         assertEquals(listOf("copy.jar", "tracked.jar"), held.files.map { it.file.name }.sorted())
         assertTrue(held.plugin.manualUpdateUnresolved)
-        assertEquals(2, copiesBeside(plugin, listOf(own, jar("same-bytes.jar")), emptyList())?.files?.size)
+        assertEquals(2, copiesBeside(tracked.copy(descriptorIdentity = null), listOf(own, jar("same-bytes.jar")))?.files?.size)
+    }
+
+    @Test fun `a JAR that only the titles of two different projects match stays untracked`() {
+        val bridge = plugin.copy(descriptorIdentity = null, name = "EXAMPLE")
+        val other = bridge.copy(entryId = "other", platformId = "other", projectId = "prj_2", installedAt = 2)
+        reconcile(listOf(bridge, other), jar("new.jar", "other-id"))
+        assertTrue(recovered.isEmpty())
+        assertEquals(setOf(bridge, other), deleted.toSet())
     }
 
     @Test fun `an entry saved before identities links by the plugin's name, ignoring case`() {

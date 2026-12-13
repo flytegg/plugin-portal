@@ -16,7 +16,7 @@ class PluginJarFilesUnrecognisedSP: CustomSuggestionProvider({
         .filter { file ->
             if (!file.isJarFile()) return@filter false
             val hash = runCatching { HashType.SHA256.hash(file) }.getOrNull() ?: return@filter false
-            !LocalPluginCache.hasPluginByHash(hash) && LocalPluginCache.duplicateJar(hash) == null &&
+            !LocalPluginCache.isTracked(file, hash) && LocalPluginCache.duplicateJar(hash) == null &&
                 hash.lowercase() !in externalHashes &&
                 file.name.lowercase() !in externalFileNames &&
                 !file.isPluginPortal

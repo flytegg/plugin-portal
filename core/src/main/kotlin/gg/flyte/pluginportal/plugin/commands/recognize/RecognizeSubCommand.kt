@@ -73,7 +73,7 @@ class RecognizeSubCommand {
             val identity = pluginFile.getPluginYML()?.pluginIdentity
 
             // Check if already installed
-            if (LocalPluginCache.hasPluginByHash(sha256)) {
+            if (LocalPluginCache.isTracked(pluginFile, sha256)) {
                 return@async audience.sendInfo("Plugin already installed")
             }
 

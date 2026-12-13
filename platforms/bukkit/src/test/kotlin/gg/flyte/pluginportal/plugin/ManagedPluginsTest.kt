@@ -192,6 +192,30 @@ class ManagedPluginsTest {
         assertEquals(sha256(tracked), records("Fixture").single().sha256)
     }
 
+    @Test
+    fun `two tracked records with one plugin's JARs both hold`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = records("Fixture").single()
+        val copy = replacement("Fixture")
+        LocalPluginCache.add(installed.copy(entryId = "second", platformId = "second", sha256 = sha256(copy), fileName = null))
+        LocalPluginCache.save()
+        startWithCache()
+        assertEquals(listOf(true, true), records("Fixture").map { it.manualUpdateUnresolved })
+    }
+
+    @Test
+    fun `recognizeAll leaves the JAR a staged update replaces to its plugin`() {
+        premium()
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        publish("Fixture", "2.0", "1.0")
+        console("pp update Fixture")
+        console("pp recognizeAll")
+        assertEquals(listOf("2.0"), records("Fixture").map { it.version })
+        assertTrue("Fixture" !in text(console("pp list --untracked")))
+    }
+
     private fun withJarFormat(format: String, block: () -> Unit) {
         val runtime = PortalApplication.runtime
         val previous = runtime.config.get("JarNames")
