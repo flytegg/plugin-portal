@@ -70,7 +70,7 @@ class RecognizeSubCommand {
             val sha512 = HashType.SHA512.hash(pluginFile)
 
             if (LocalPluginCache.awaitingReview(sha256)) {
-                return@async audience.sendInfo("This JAR needs review.", "Run ", "/pp manual-update list")
+                return@async audience.sendFailure("${pluginFile.name} needs review.", "Run ", "/pp manual-update list")
             }
             val identity = pluginFile.getPluginYML()?.pluginIdentity
 
