@@ -213,8 +213,8 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     private fun migrateExistingManagedJarNames(plugins: List<LocalPlugin>, filesByHash: Map<String, List<File>>) {
         renameManagedJars(plugins.mapNotNull { plugin ->
             val file = filesByHash[plugin.sha256.lowercase()]?.firstOrNull { it.parentFile == Constants.INSTALL_DIRECTORY }
-            file?.takeIf { PluginPortalBase.plugin.inventory.jarHash(it).equals(plugin.sha256, true) }
-                ?.let(plugin::renameRequest)
+                ?: return@mapNotNull null
+            plugin.renameRequest(file)?.takeIf { PluginPortalBase.plugin.inventory.jarHash(file).equals(plugin.sha256, true) }
         })
     }
 
