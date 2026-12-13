@@ -53,6 +53,15 @@ class JarIdentityTest {
         assertEquals("Bridge", file.getPluginYML(listOf(ServerType.PAPER))?.pluginIdentity)
     }
 
+    @Test fun `a JAR without the running server's descriptor is no plugin there`() {
+        val bukkit = tempDir.resolve("bukkit.jar").toFile()
+        JarOutputStream(bukkit.outputStream()).use { it.writeDescriptor("plugin.yml", "name: bridge\nmain: b.Main\nversion: 1\n") }
+        val proxy = tempDir.resolve("proxy.jar").toFile()
+        JarOutputStream(proxy.outputStream()).use { it.writeDescriptor("velocity-plugin.json", """{"id":"bridge","version":"1"}""") }
+        assertEquals(null, bukkit.getPluginYML(listOf(ServerType.VELOCITY)))
+        assertEquals(null, proxy.getPluginYML(listOf(ServerType.PAPER)))
+    }
+
     private fun JarOutputStream.writeDescriptor(path: String, contents: String) {
         putNextEntry(JarEntry(path))
         write(contents.toByteArray())
