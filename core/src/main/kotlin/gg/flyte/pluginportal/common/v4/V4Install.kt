@@ -189,6 +189,8 @@ object V4Installer {
             excludedFromUpdates = excludedFromUpdates,
             projectId = target.projectId,
             versionId = pick.download?.versionId ?: pick.id,
+            // An update is staged under the installed name, which stays Plugin Portal's only if it was before.
+            fileName = file.name.takeIf { replacing == null || it == replacing.fileName },
         )
         LocalPluginCache.add(installed)
         LocalPluginCache.save()

@@ -125,8 +125,9 @@ internal fun LocalPlugin.renameRequest(file: File): JarRenameRequest? {
     return JarRenameRequest(file, Config.jarNames.fileName(name, platform, version))
 }
 
-internal fun renameManagedJars(requests: List<JarRenameRequest>) {
-    if (requests.isEmpty()) return
+/** Renames what it can, logs the rest, and returns each renamed source with its new file. */
+internal fun renameManagedJars(requests: List<JarRenameRequest>): List<Pair<File, File>> {
+    if (requests.isEmpty()) return emptyList()
     val logger = PluginPortalBase.plugin.logger
     val result = migrateManagedJars(Constants.INSTALL_DIRECTORY, requests)
     result.renamed.forEach { (source, target) -> logger.info("Renamed ${source.name} to ${target.name}.") }
@@ -134,4 +135,5 @@ internal fun renameManagedJars(requests: List<JarRenameRequest>) {
         val destination = issue.target?.let { " to ${it.name}" }.orEmpty()
         logger.warning("Could not rename ${issue.source.name}$destination. ${issue.reason}.")
     }
+    return result.renamed
 }

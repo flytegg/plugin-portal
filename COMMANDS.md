@@ -206,7 +206,8 @@ The first group that lists a plugin wins. Use names from `/pp list`. Capitalizat
 Plugin Portal adds `.jar` if needed. Choose a pattern that gives each plugin a unique name.
 
 Run `/pp reload` to use new names for future installs. An update keeps the installed filename until the server applies it.
-On startup, Plugin Portal renames tracked files unless you set `RenameExisting` to `false`.
+When the server or proxy stops, Plugin Portal renames the files it named. Set `RenameExisting` to `false` to keep current names. It waits for the stop because a running plugin can still read its JAR by the old name.
+Plugin Portal names a file when it installs it or when you run `/pp recognize` or `/pp recognizeAll`. A file you named stays as it is if you added it by hand, renamed it, or Plugin Portal found it on first start.
 If the destination exists, check the console and resolve the conflict by hand.
 
 If you replace a tracked JAR by hand, restart the server. Plugin Portal checks the plugin ID or name in the JAR.

@@ -164,6 +164,7 @@ private fun Plugin.downloadExclusive(
         installedAt = System.currentTimeMillis(),
         preferredChannel = preferredChannel,
         excludedFromUpdates = excludedFromUpdates,
+        fileName = file.name.takeIf { replacing == null || it == replacing.fileName },
     )
 
     LocalPluginCache.add(newPlugin)

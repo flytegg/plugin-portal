@@ -1,7 +1,5 @@
 package gg.flyte.pluginportal.plugin.commands.recognize
 
-import gg.flyte.pluginportal.common.managers.renameManagedJars
-import gg.flyte.pluginportal.common.managers.renameRequest
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
@@ -54,7 +52,7 @@ object Recognize {
     /**
      * Tracks every JAR in [files] the catalog knows by its exact file: Polymart's embedded product data, or one
      * `POST /v4/identify` by hash. Never by name. Null when the catalog could not be asked.
-     * [renameFiles] renames recognized JARs to Plugin Portal's file names, as `/pp recognizeAll` always has.
+     * [renameFiles] gives recognized JARs Plugin Portal's file names when the server stops, as `/pp recognizeAll` always has.
      */
     fun recognize(files: Map<File, String>, channel: String?, renameFiles: Boolean): Recognition? {
         val unrecognized = mutableListOf<File>()
@@ -71,7 +69,8 @@ object Recognize {
             }
             log("Found Polymart plugin - ID: ${data.id}, Title: ${data.title}, Version: ${data.version}")
             recognized += data.getNewLocalPlugin(project.id, files.getValue(file), HashType.SHA512.hash(file))
-                .copy(descriptorIdentity = file.getPluginYML()?.pluginIdentity).also(LocalPluginCache::add)
+                .copy(descriptorIdentity = file.getPluginYML()?.pluginIdentity, fileName = file.name.takeIf { renameFiles })
+                .also(LocalPluginCache::add)
         }
 
         val byHash = withPolymart.filterValues { it == null }.keys.associateBy { JarHashes(files.getValue(it), HashType.SHA512.hash(it)) }
@@ -81,7 +80,7 @@ object Recognize {
         }
         byHash.forEach { (hashes, file) ->
             val local = identified[hashes]?.toLocalPlugin(hashes, channel?.takeIf { it.isNotBlank() })
-                ?.copy(descriptorIdentity = file.getPluginYML()?.pluginIdentity)
+                ?.copy(descriptorIdentity = file.getPluginYML()?.pluginIdentity, fileName = file.name.takeIf { renameFiles })
             if (local == null) {
                 unrecognized += file
                 return@forEach
@@ -89,7 +88,6 @@ object Recognize {
             log("Found plugin ${local.platform} ${local.name} ${local.version} from ${file.name}")
             LocalPluginCache.add(local)
             recognized += local
-            if (renameFiles) renameManagedJars(listOfNotNull(local.renameRequest(file)))
         }
         LocalPluginCache.save()
         log("Finished recognizing plugins. Found ${recognized.size}/${files.size}")

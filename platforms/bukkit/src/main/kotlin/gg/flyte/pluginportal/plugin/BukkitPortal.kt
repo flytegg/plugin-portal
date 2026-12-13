@@ -14,11 +14,6 @@ import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.entity.Player
-import org.bukkit.event.EventHandler
-import org.bukkit.event.EventPriority
-import org.bukkit.event.HandlerList
-import org.bukkit.event.Listener
-import org.bukkit.event.server.ServerLoadEvent
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
 import java.util.UUID
@@ -63,17 +58,10 @@ private class BukkitRuntime(private val plugin: JavaPlugin, override val jarFile
         Bukkit.getPluginManager().plugins.map { InstalledPlugin(it.name, PluginDescription(it.name, it.description.version, it.description.authors), it.isEnabled) },
     )
     override val updateDirectory get() = Bukkit.getUpdateFolderFile()
+    // Paper reports a server stop. Spigot has no such call.
+    override val serverStopping get() = runCatching { Bukkit.getServer().let { it.javaClass.getMethod("isStopping").invoke(it) as Boolean } }
+        .getOrDefault(true)
     override val listen get() = ListenAddress(Bukkit.getIp(), Bukkit.getPort())
-    override fun afterPluginsEnabled(action: () -> Unit) {
-        plugin.server.pluginManager.registerEvents(object : Listener {
-            @EventHandler(priority = EventPriority.MONITOR)
-            fun loaded(event: ServerLoadEvent) {
-                HandlerList.unregisterAll(this)
-                action()
-            }
-        }, plugin)
-    }
-
     override val serverTypes: List<ServerType> by lazy {
         val descriptor = (Bukkit.getName() + " " + Bukkit.getVersion()).lowercase()
         val platform = when {

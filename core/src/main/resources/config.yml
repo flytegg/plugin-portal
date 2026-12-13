@@ -17,7 +17,7 @@ UpdateAll:
 JarNames:
   # Use {plugin-name}, {source} and {version}. Plugin Portal adds .jar if needed.
   Format: "[PP] {plugin-name} ({source}).jar"
-  # Rename tracked JARs at startup. Existing files are never overwritten.
+  # Rename the JARs Plugin Portal named when the server stops. Plugin Portal never overwrites a file.
   RenameExisting: true
   # The first group that lists a plugin wins. Names match /pp list and ignore case.
   # Groups:

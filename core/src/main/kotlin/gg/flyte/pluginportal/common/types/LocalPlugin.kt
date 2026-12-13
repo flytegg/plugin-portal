@@ -27,6 +27,8 @@ data class LocalPlugin(
     val versionId: String? = null,
     val descriptorIdentity: String? = null,
     val manualUpdateUnresolved: Boolean = false,
+    /** The file name Plugin Portal gave this JAR; null when an admin named it. Only these files are renamed. */
+    val fileName: String? = null,
 ) {
     val platformWithId get() = PlatformId(platformId, platform)
 

@@ -2,8 +2,6 @@ package gg.flyte.pluginportal.plugin.commands.recognize
 
 import gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth
 
-import gg.flyte.pluginportal.common.managers.renameManagedJars
-import gg.flyte.pluginportal.common.managers.renameRequest
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.chat.sendFailure
 import gg.flyte.pluginportal.common.chat.sendInfo
@@ -104,7 +102,8 @@ class RecognizeSubCommand {
 
                 logger.info("Adding Polymart plugin to cache - ID: $productId, Title: $title, Version: $version")
 
-                LocalPluginCache.add(polymartData.getNewLocalPlugin(project.id, sha256, sha512).copy(descriptorIdentity = identity))
+                LocalPluginCache.add(polymartData.getNewLocalPlugin(project.id, sha256, sha512)
+                    .copy(descriptorIdentity = identity, fileName = pluginFile.name))
                 LocalPluginCache.save()
 
                 return@async audience.sendSuccess("Found Polymart plugin: $title v$version")
@@ -121,10 +120,10 @@ class RecognizeSubCommand {
             }
 
             logger.info("Adding ${local.platform} plugin to cache ${local.platformId} ${local.name}")
-            LocalPluginCache.add(local.copy(descriptorIdentity = identity))
+            // The configured name applies when the server stops, because the plugin may be running from this file.
+            LocalPluginCache.add(local.copy(descriptorIdentity = identity, fileName = pluginFile.name))
 
             LocalPluginCache.save()
-            renameManagedJars(listOfNotNull(local.renameRequest(pluginFile)))
 
             audience.sendSuccess("Found plugin: ${local.name} from ${local.platform}.")
         }

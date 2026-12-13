@@ -54,4 +54,5 @@ internal fun LocalPlugin.recoveredWith(jar: ManualUpdateJar) = copy(
     sha512 = HashType.SHA512.hash(jar.file),
     descriptorIdentity = jar.identity,
     manualUpdateUnresolved = false,
+    fileName = null,
 )

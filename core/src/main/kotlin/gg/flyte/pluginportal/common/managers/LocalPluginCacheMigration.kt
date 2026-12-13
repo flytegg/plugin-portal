@@ -25,6 +25,7 @@ private data class StoredLocalPlugin(
     val descriptorIdentity: String? = null,
     val manualUpdateUnresolved: Boolean = false,
     val versionId: String? = null,
+    val fileName: String? = null,
 )
 
 /** Reads plugins.json without the network: a 3.x entry keeps its fields and is found again by its `marketplace:id` ref. */
@@ -46,5 +47,6 @@ internal fun readLocalPluginCache(text: String): List<LocalPlugin> =
             descriptorIdentity = stored.descriptorIdentity?.takeIf(String::isNotBlank),
             manualUpdateUnresolved = stored.manualUpdateUnresolved,
             versionId = stored.versionId?.takeIf(String::isNotBlank),
+            fileName = stored.fileName?.takeIf(String::isNotBlank),
         )
     }

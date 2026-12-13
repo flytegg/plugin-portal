@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.plugin
 
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.plugin.commands.*
 import gg.flyte.pluginportal.plugin.commands.lamp.SafeFileNameValidator
@@ -43,5 +44,9 @@ object PortalApplication {
         TypedSocketManager.stop()
         PluginPortalBase.onDisable()
         runtime.close()
+        // After Velocity and Sponge apply staged updates, and only once no plugin task can still change files.
+        if (runtime.serverStopping && runtime.executor.isTerminated && (!::network.isInitialized || network.isStopped)) {
+            LocalPluginCache.applyConfiguredNames()
+        }
     }
 }

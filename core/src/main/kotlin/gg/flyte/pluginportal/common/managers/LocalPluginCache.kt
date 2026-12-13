@@ -83,7 +83,11 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             val tracked = present.map { plugin ->
                 val file = filesByHash.getValue(plugin.sha256.lowercase()).first()
                 plugin.copy(descriptorIdentity = plugin.descriptorIdentity ?: file.getPluginYML()?.pluginIdentity,
-                    manualUpdateUnresolved = false)
+                    manualUpdateUnresolved = false,
+                    // Releases before 4.0 recorded no name; the name they gave every install still marks it as theirs.
+                    fileName = file.name.takeIf {
+                        it == plugin.fileName || it == JarNameFormatter.format(plugin.name, plugin.platform.name, plugin.version)
+                    })
             }.toMutableList()
             tracked.add(ppLocalPlugin)
             if (missing.isNotEmpty()) {
@@ -109,9 +113,6 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             }
             clear()
             addAll(tracked)
-            if (Config.jarNames.renameExisting) {
-                PluginPortalBase.plugin.afterPluginsEnabled { migrateExistingManagedJarNames(tracked, filesByHash) }
-            }
             save()
             PortalLogger.info(PortalLogger.Action.LOAD_PLUGINS, "Loaded ${tracked.size} plugins from local cache")
         } catch (error: JsonSyntaxException) {
@@ -210,12 +211,25 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         hashes.getOrPut(file) { HashType.SHA256.hash(file) }.equals(sha256, ignoreCase = true)
     }
 
-    private fun migrateExistingManagedJarNames(plugins: List<LocalPlugin>, filesByHash: Map<String, List<File>>) {
-        renameManagedJars(plugins.mapNotNull { plugin ->
-            val file = filesByHash[plugin.sha256.lowercase()]?.firstOrNull { it.parentFile == Constants.INSTALL_DIRECTORY }
-                ?: return@mapNotNull null
-            plugin.renameRequest(file)?.takeIf { PluginPortalBase.plugin.inventory.jarHash(file).equals(plugin.sha256, true) }
-        })
+    /**
+     * Renames the JARs Plugin Portal named to their configured names. Call it only when no plugin runs: a running
+     * plugin reopens its own JAR by path to read bundled files, so a rename while it runs breaks those reads.
+     * The hash check skips a file whose update is still staged, because the update folder matches it by name.
+     */
+    fun applyConfiguredNames() {
+        if (!Config.jarNames.renameExisting) return
+        val owners = mapNotNull { plugin ->
+            val file = plugin.fileName?.let { File(pluginsFolder, it) }?.takeIf(File::isFile) ?: return@mapNotNull null
+            val current = PluginPortalBase.plugin.inventory.jarHash(file).equals(plugin.sha256, ignoreCase = true)
+            plugin.renameRequest(file)?.takeIf { current }?.let { it to plugin }
+        }
+        val renamed = renameManagedJars(owners.map { it.first })
+        renamed.forEach { (source, target) ->
+            val plugin = owners.first { it.first.source.canonicalFile == source }.second
+            remove(plugin)
+            add(plugin.copy(fileName = target.name))
+        }
+        if (renamed.isNotEmpty()) save()
     }
 
     private fun getPluginsFile() = File(PluginPortalBase.plugin.dataFolder, "plugins.json").createIfNotExists()

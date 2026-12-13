@@ -15,7 +15,6 @@ import gg.flyte.pluginportal.plugin.TestServer.catalog
 import gg.flyte.pluginportal.plugin.TestServer.console
 import gg.flyte.pluginportal.plugin.TestServer.text
 import gg.flyte.pluginportal.plugin.TestServer.version
-import org.bukkit.event.server.ServerLoadEvent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -93,7 +92,6 @@ class ManagedPluginsTest {
         val jar = PortalApplication.runtime.jarFile
         if (!jar.exists()) java.util.jar.JarOutputStream(jar.outputStream()).close()
         LocalPluginCache.load()
-        TestServer.server.pluginManager.callEvent(ServerLoadEvent(ServerLoadEvent.LoadType.STARTUP))
     }
 
     private fun replacement(name: String, version: String = "2.0"): File {
@@ -176,36 +174,71 @@ class ManagedPluginsTest {
         assertTrue(first.isFile && second.isFile)
     }
 
-    @Test
-    fun `versioned names change only after the staged JAR is applied`() {
+    private fun withJarFormat(format: String, block: () -> Unit) {
         val runtime = PortalApplication.runtime
         val previous = runtime.config.get("JarNames")
         try {
-            runtime.config.set("JarNames.Format", "{plugin-name}-{version}")
+            runtime.config.set("JarNames.Format", format)
             runtime.saveConfig()
             Config.reload()
-            publish("Fixture", "1.0")
-            console("pp install Fixture")
-            val installed = jars("Fixture").keys.single()
-            assertEquals("Fixture-1.0.jar", installed.name)
-            publish("Fixture", "2.0", "1.0")
-            console("pp update Fixture")
-            val staged = File(TestServer.updateDirectory, installed.name)
-            assertEquals("2.0", jars("Fixture")[staged])
-            startWithCache()
-            assertTrue(staged.isFile)
-            assertTrue(installed.isFile)
-            staged.copyTo(installed, overwrite = true)
-            staged.delete()
-            LocalPluginCache.load()
-            assertTrue(installed.isFile, "other plugins still need the original path during onEnable")
-            TestServer.server.pluginManager.callEvent(ServerLoadEvent(ServerLoadEvent.LoadType.STARTUP))
-            assertEquals("Fixture-2.0.jar", jars("Fixture").keys.single().name)
-            assertEquals(records("Fixture").single().sha256, sha256(jars("Fixture").keys.single()))
+            block()
         } finally {
             runtime.config.set("JarNames", previous)
             runtime.saveConfig()
             Config.reload()
+        }
+    }
+
+    @Test
+    fun `versioned names change only after the staged JAR is applied`() = withJarFormat("{plugin-name}-{version}") {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = jars("Fixture").keys.single()
+        assertEquals("Fixture-1.0.jar", installed.name)
+        publish("Fixture", "2.0", "1.0")
+        console("pp update Fixture")
+        val staged = File(TestServer.updateDirectory, installed.name)
+        assertEquals("2.0", jars("Fixture")[staged])
+        startWithCache()
+        // What PortalApplication.stop does once plugin tasks have stopped. Spigot matches the staged JAR by name.
+        LocalPluginCache.applyConfiguredNames()
+        assertTrue(staged.isFile && installed.isFile, "a JAR whose update is still staged keeps its name")
+        staged.copyTo(installed, overwrite = true)
+        staged.delete()
+        LocalPluginCache.load()
+        assertTrue(installed.isFile, "a running plugin reopens its JAR by path, so nothing is renamed while it runs")
+        LocalPluginCache.applyConfiguredNames()
+        assertEquals("Fixture-2.0.jar", jars("Fixture").keys.single().name)
+        assertEquals(records("Fixture").single().sha256, sha256(jars("Fixture").keys.single()))
+        LocalPluginCache.reloadCache()
+        assertEquals("Fixture-2.0.jar", records("Fixture").single().fileName)
+    }
+
+    @Test
+    fun `only JARs Plugin Portal named take the configured name`() {
+        premium()
+        publish("Fixture", "1.0")
+        publish("Renamed", "1.0")
+        publish("Found", "1.0")
+        listOf("Fixture", "Renamed", "Found").forEach { console("pp install $it") }
+        // A 3.x entry has no recorded name, but its file has the name 3.x gave every install.
+        val legacy = records("Fixture").single()
+        LocalPluginCache.remove(legacy)
+        LocalPluginCache.add(legacy.copy(fileName = null))
+        assertTrue(jars("Renamed").keys.single().renameTo(File(TestServer.installDirectory, "Renamed-admin.jar")))
+        // Tracked by hand: recognizeAll takes over the admin's name.
+        LocalPluginCache.removeIf { it.name == "Found" }
+        LocalPluginCache.save()
+        assertTrue(jars("Found").keys.single().renameTo(File(TestServer.installDirectory, "Found-admin.jar")))
+        withJarFormat("{plugin-name}-{version}") {
+            startWithCache()
+            console("pp recognizeAll")
+            assertEquals("Found-admin.jar", jars("Found").keys.single().name, "a running plugin keeps its file until the stop")
+            LocalPluginCache.applyConfiguredNames()
+            assertEquals("Fixture-1.0.jar", jars("Fixture").keys.single().name)
+            assertEquals("Found-1.0.jar", jars("Found").keys.single().name)
+            assertEquals("Renamed-admin.jar", jars("Renamed").keys.single().name, "a file the admin renamed keeps its name")
+            assertNull(records("Renamed").single().fileName)
         }
     }
 
