@@ -274,33 +274,10 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
 
     private fun migrateExistingManagedJarNames(plugins: List<LocalPlugin>, filesByHash: Map<String, List<File>>) {
         if (!Config.jarNames.renameExisting) return
-
-        val requests = plugins.mapNotNull { plugin ->
-            if (plugin.isPluginPortal || plugin.manualUpdateUnresolved) return@mapNotNull null
-            val file = filesByHash[plugin.sha256.lowercase()]?.firstOrNull { it.parentFile == Constants.INSTALL_DIRECTORY } ?: return@mapNotNull null
-            JarRenameRequest(
-                source = file,
-                targetName = Config.jarNames.fileName(plugin.name, plugin.platform, plugin.version),
-            )
-        }
-        if (requests.isEmpty()) return
-
-        val result = migrateManagedJars(Constants.INSTALL_DIRECTORY, requests)
-        result.renamed.forEach { (source, target) ->
-            PluginPortalBase.plugin.logger.info("Renamed managed plugin JAR ${source.name} to ${target.name}.")
-        }
-        result.conflicts.forEach { issue ->
-            PluginPortalBase.plugin.logger.warning(
-                "Could not rename managed plugin JAR ${issue.source.name} to ${issue.target?.name ?: "its configured name"}: " +
-                    "${issue.reason}. The existing file was left unchanged."
-            )
-        }
-        result.failures.forEach { issue ->
-            val sourceStatus = if (issue.source.exists()) "The existing file was left unchanged." else "Check the file location manually."
-            PluginPortalBase.plugin.logger.warning(
-                "Could not process managed plugin JAR ${issue.source.name} for migration: ${issue.reason}. $sourceStatus"
-            )
-        }
+        renameManagedJars(plugins.mapNotNull { plugin ->
+            val file = filesByHash[plugin.sha256.lowercase()]?.firstOrNull { it.parentFile == Constants.INSTALL_DIRECTORY }
+            file?.let(plugin::renameRequest)
+        })
     }
 
     private fun getPluginsFile() = File(PluginPortalBase.plugin.dataFolder, "plugins.json").createIfNotExists()

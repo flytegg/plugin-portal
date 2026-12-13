@@ -1,6 +1,7 @@
 package gg.flyte.pluginportal.plugin.commands.recognize
 
-import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.managers.renameManagedJars
+import gg.flyte.pluginportal.common.managers.renameRequest
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
@@ -83,8 +84,7 @@ object Recognize {
             log("Found plugin ${local.platform} ${local.name} ${local.version} from ${file.name}")
             LocalPluginCache.add(local)
             recognized += local
-            // Never replace another JAR that already has this name; the plugin is tracked by hash either way.
-            if (renameFiles) File(file.parentFile, Config.jarNames.fileName(local.name, local.platform, local.version)).takeUnless(File::exists)?.let(file::renameTo)
+            if (renameFiles) renameManagedJars(listOfNotNull(local.renameRequest(file)))
         }
         LocalPluginCache.save()
         log("Finished recognizing plugins. Found ${recognized.size}/${files.size}")

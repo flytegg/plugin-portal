@@ -1,8 +1,14 @@
 package gg.flyte.pluginportal.common.managers
 
+import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.Constants
+import gg.flyte.pluginportal.common.types.LocalPlugin
+import gg.flyte.pluginportal.common.util.isPluginPortal
 import java.io.File
 import java.nio.file.Files
 import java.util.Locale
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
 internal data class JarRenameRequest(
     val source: File,
@@ -40,6 +46,10 @@ internal fun migrateManagedJars(
     val failures = mutableListOf<JarRenameIssue>()
 
     requests.forEach { request ->
+        if (Files.isSymbolicLink(request.source.toPath())) {
+            failures += JarRenameIssue(request.source, null, "The source is a symbolic link")
+            return@forEach
+        }
         val source = request.source.canonicalFile
         if (!source.isFile || source.parentFile != root) {
             failures += JarRenameIssue(request.source, null, "The source is missing or is outside the plugins directory")
@@ -57,11 +67,7 @@ internal fun migrateManagedJars(
             return@forEach
         }
 
-        val target = File(root, request.targetName).canonicalFile
-        if (target.parentFile != root) {
-            failures += JarRenameIssue(source, target, "The resolved destination is outside the plugins directory")
-            return@forEach
-        }
+        val target = File(root, request.targetName)
         if (target == source) {
             unchanged += source
             return@forEach
@@ -83,7 +89,7 @@ internal fun migrateManagedJars(
                 conflicts += JarRenameIssue(plan.source, plan.target, "The same managed JAR is assigned more than one destination")
             plan.target.path.lowercase(Locale.ROOT) in duplicateTargets ->
                 conflicts += JarRenameIssue(plan.source, plan.target, "Multiple managed JARs resolve to this destination")
-            plan.target.exists() ->
+            Files.exists(plan.target.toPath(), NOFOLLOW_LINKS) ->
                 conflicts += JarRenameIssue(plan.source, plan.target, "The destination already exists; it will not be overwritten")
         }
     }
@@ -94,8 +100,8 @@ internal fun migrateManagedJars(
         try {
             Files.move(plan.source.toPath(), plan.target.toPath())
             renamed += plan.source to plan.target
-        } catch (error: Exception) {
-            if (plan.target.exists()) {
+        } catch (error: java.io.IOException) {
+            if (Files.exists(plan.target.toPath(), NOFOLLOW_LINKS)) {
                 conflicts += JarRenameIssue(
                     plan.source,
                     plan.target,
@@ -112,4 +118,20 @@ internal fun migrateManagedJars(
     }
 
     return JarMigrationResult(renamed, unchanged, conflicts, failures)
+}
+
+internal fun LocalPlugin.renameRequest(file: File): JarRenameRequest? {
+    if (isPluginPortal || manualUpdateUnresolved || file.parentFile != Constants.INSTALL_DIRECTORY) return null
+    return JarRenameRequest(file, Config.jarNames.fileName(name, platform, version))
+}
+
+internal fun renameManagedJars(requests: List<JarRenameRequest>) {
+    if (requests.isEmpty()) return
+    val logger = PluginPortalBase.plugin.logger
+    val result = migrateManagedJars(Constants.INSTALL_DIRECTORY, requests)
+    result.renamed.forEach { (source, target) -> logger.info("Renamed ${source.name} to ${target.name}.") }
+    (result.conflicts + result.failures).forEach { issue ->
+        val destination = issue.target?.let { " to ${it.name}" }.orEmpty()
+        logger.warning("Could not rename ${issue.source.name}$destination. ${issue.reason}.")
+    }
 }

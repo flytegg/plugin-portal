@@ -26,6 +26,22 @@ class ManagedJarMigratorTest {
     }
 
     @Test
+    fun `never follows a symbolic link or moves a staged file`() {
+        val installed = tempDir.resolve("installed.jar").apply { writeText("original") }
+        val link = java.nio.file.Files.createSymbolicLink(tempDir.resolve("link.jar"), installed)
+        val staged = tempDir.resolve("updates").toFile().apply { mkdir() }.resolve("staged.jar").apply { writeText("new") }
+        val result = migrateManagedJars(tempDir.toFile(), listOf(
+            JarRenameRequest(link.toFile(), "other.jar"),
+            JarRenameRequest(staged, "moved.jar"),
+            JarRenameRequest(installed.toFile(), "link.jar"),
+        ))
+        assertEquals(2, result.failures.size)
+        assertEquals(1, result.conflicts.size)
+        assertTrue(staged.exists())
+        assertEquals("original", link.toFile().readText())
+    }
+
+    @Test
     fun `same destination is a no-op`() {
         val source = tempDir.resolve("custom.jar").toFile().apply { writeText("managed") }
 
