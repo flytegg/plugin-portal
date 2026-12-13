@@ -80,17 +80,20 @@ class ManagedJarMigratorTest {
     }
 
     @Test
-    fun `migration opt out leaves files unchanged`() {
-        val optedOutSource = tempDir.resolve("opted-out.jar").toFile().apply { writeText("opted-out") }
+    fun `names a staged update or external source claims are never used`() {
+        val staged = tempDir.resolve("Foo-1.jar").toFile().apply { writeText("installed") }
+        val other = tempDir.resolve("Bar-1.jar").toFile().apply { writeText("other") }
 
-        val optedOutResult = migrateManagedJars(
+        val result = migrateManagedJars(
             tempDir.toFile(),
-            listOf(JarRenameRequest(optedOutSource, "custom.jar")),
-            renameExisting = false,
+            listOf(JarRenameRequest(staged, "Foo.jar"), JarRenameRequest(other, "Bridge.jar")),
+            reservedNames = setOf("foo-1.jar", "bridge.jar"),
         )
 
-        assertTrue(optedOutSource.exists())
-        assertEquals(listOf(optedOutSource), optedOutResult.unchanged)
+        assertTrue(staged.exists())
+        assertTrue(other.exists())
+        assertEquals(listOf(staged, other), result.conflicts.map { it.source })
+        assertTrue(result.renamed.isEmpty())
     }
 
     @Test

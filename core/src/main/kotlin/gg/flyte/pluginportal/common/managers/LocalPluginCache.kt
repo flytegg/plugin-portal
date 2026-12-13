@@ -187,14 +187,20 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     /**
      * Renames the JARs Plugin Portal named to their configured names. Call it only when no plugin runs: a running
      * plugin reopens its own JAR by path to read bundled files, so a rename while it runs breaks those reads.
-     * The hash check skips a file whose update is still staged, because the update folder matches it by name.
+     * A rename is a plugin change that never waits for another: if one is still running, the names change at a later stop.
      */
     fun applyConfiguredNames() {
         if (!Config.jarNames.renameExisting) return
+        val ran = PluginModificationManager.tryExclusive(::renameOwnedJars)
+        if (!ran) logger.info("Kept JAR names for now: a plugin change was still running.")
+    }
+
+    private fun renameOwnedJars() {
         val owners = mapNotNull { plugin ->
-            val file = plugin.fileName?.let { File(pluginsFolder, it) }?.takeIf(File::isFile) ?: return@mapNotNull null
-            val current = PluginPortalBase.plugin.inventory.jarHash(file).equals(plugin.sha256, ignoreCase = true)
-            plugin.renameRequest(file)?.takeIf { current }?.let { it to plugin }
+            val request = plugin.fileName?.let { File(pluginsFolder, it) }?.takeIf(File::isFile)?.let(plugin::renameRequest)
+                ?.takeIf { it.targetName != it.source.name } ?: return@mapNotNull null
+            // Hashed now, not from the startup cache: the file may have been replaced by hand since.
+            request.takeIf { HashType.SHA256.hash(it.source).equals(plugin.sha256, ignoreCase = true) }?.let { it to plugin }
         }
         val renamed = renameManagedJars(owners.map { it.first })
         renamed.forEach { (source, target) ->

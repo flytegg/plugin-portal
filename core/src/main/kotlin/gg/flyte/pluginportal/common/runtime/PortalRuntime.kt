@@ -38,7 +38,7 @@ abstract class PortalRuntime : AutoCloseable {
     open val backends: List<ProxyBackend> get() = emptyList()
     /** When Plugin Portal started. The server had read every plugin JAR it loads at this start by then. */
     val startedAt: Long = System.currentTimeMillis()
-    /** False when only Plugin Portal stops, as a plugin manager can do, and other plugins keep running. */
+    /** Whether the whole server is stopping. False when only Plugin Portal stops, as a plugin manager can do, or when the server can't tell. */
     open val serverStopping: Boolean get() = true
 
     val inventory by lazy { PluginInventory(this) }

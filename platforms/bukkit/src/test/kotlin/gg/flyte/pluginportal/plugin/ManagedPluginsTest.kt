@@ -215,6 +215,41 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `a JAR keeps its name while a file with that name is staged, even with the same bytes`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = jars("Fixture").keys.single()
+        val staged = installed.copyTo(File(TestServer.updateDirectory, installed.name))
+        withJarFormat("{plugin-name}") {
+            LocalPluginCache.applyConfiguredNames()
+            assertTrue(installed.isFile && staged.isFile, "the update folder replaces the JAR by its name")
+            assertTrue(staged.delete())
+            LocalPluginCache.applyConfiguredNames()
+            assertEquals("Fixture.jar", jars("Fixture").keys.single().name)
+        }
+    }
+
+    @Test
+    fun `an install never takes the file name an external plugin is configured with`() {
+        val external = File(PortalApplication.runtime.dataFolder, "external-plugins.yml")
+        val previous = external.takeIf(File::isFile)?.readText()
+        try {
+            external.writeText("plugins:\n  fixture:\n    source: github:Example/Fixture\n    asset: Fixture\n    file: Fixture.jar\n")
+            assertTrue(gg.flyte.pluginportal.common.managers.ExternalPluginManager.reload().isEmpty())
+            publish("Fixture", "1.0")
+            withJarFormat("{plugin-name}") {
+                val refusal = text(console("pp install Fixture"))
+                assertTrue("Fixture.jar" in refusal, refusal)
+                assertTrue(records("Fixture").isEmpty())
+                assertEquals(emptyMap<File, String>(), jars("Fixture"))
+            }
+        } finally {
+            if (previous == null) external.delete() else external.writeText(previous)
+            gg.flyte.pluginportal.common.managers.ExternalPluginManager.reload()
+        }
+    }
+
+    @Test
     fun `only JARs Plugin Portal named take the configured name`() {
         premium()
         publish("Fixture", "1.0")

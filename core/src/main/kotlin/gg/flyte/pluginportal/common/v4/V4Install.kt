@@ -4,6 +4,7 @@ import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
 
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LEGACY_ENTRY_ID_PREFIX
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.LocalPluginCache.managedFiles
@@ -143,6 +144,9 @@ object V4Installer {
         }
         val fileName = installedName ?: Config.jarNames.fileName(target.name, platform, pick.version)
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
+        if (replacing == null && fileName.lowercase() in ExternalPluginManager.managedFileNames()) {
+            return InstallOutcome.Failed("$fileName belongs to an external plugin.\nChange JarNames.Format in config.yml.", "file_conflict")
+        }
         if (jar.exists()) {
             val sha256 = hashes[jar] ?: HashType.SHA256.hash(jar)
             val ownedHere = LocalPluginCache.any { owner ->

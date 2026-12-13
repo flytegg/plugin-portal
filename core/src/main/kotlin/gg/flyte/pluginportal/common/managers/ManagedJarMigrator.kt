@@ -28,15 +28,15 @@ internal data class JarMigrationResult(
     val failures: List<JarRenameIssue>,
 )
 
+/**
+ * [reservedNames] are lowercase names something else claims: a staged update replaces the plugin JAR with its
+ * name at the next start, and an external source owns its configured file. Neither side of a rename may use one.
+ */
 internal fun migrateManagedJars(
     pluginDirectory: File,
     requests: List<JarRenameRequest>,
-    renameExisting: Boolean = true,
+    reservedNames: Set<String> = emptySet(),
 ): JarMigrationResult {
-    if (!renameExisting) {
-        return JarMigrationResult(emptyList(), requests.map(JarRenameRequest::source), emptyList(), emptyList())
-    }
-
     data class Plan(val source: File, val target: File)
 
     val root = pluginDirectory.canonicalFile
@@ -89,6 +89,10 @@ internal fun migrateManagedJars(
                 conflicts += JarRenameIssue(plan.source, plan.target, "The same managed JAR is assigned more than one destination")
             plan.target.path.lowercase(Locale.ROOT) in duplicateTargets ->
                 conflicts += JarRenameIssue(plan.source, plan.target, "Multiple managed JARs resolve to this destination")
+            plan.source.name.lowercase(Locale.ROOT) in reservedNames ->
+                conflicts += JarRenameIssue(plan.source, plan.target, "An update for it is staged; it is renamed at a later stop")
+            plan.target.name.lowercase(Locale.ROOT) in reservedNames ->
+                conflicts += JarRenameIssue(plan.source, plan.target, "A staged update or an external source uses that name")
             Files.exists(plan.target.toPath(), NOFOLLOW_LINKS) ->
                 conflicts += JarRenameIssue(plan.source, plan.target, "The destination already exists; it will not be overwritten")
         }
@@ -129,7 +133,9 @@ internal fun LocalPlugin.renameRequest(file: File): JarRenameRequest? {
 internal fun renameManagedJars(requests: List<JarRenameRequest>): List<Pair<File, File>> {
     if (requests.isEmpty()) return emptyList()
     val logger = PluginPortalBase.plugin.logger
-    val result = migrateManagedJars(Constants.INSTALL_DIRECTORY, requests)
+    val reserved = Constants.UPDATE_DIRECTORY.list().orEmpty().map { it.lowercase(Locale.ROOT) }.toSet() +
+        ExternalPluginManager.managedFileNames()
+    val result = migrateManagedJars(Constants.INSTALL_DIRECTORY, requests, reserved)
     result.renamed.forEach { (source, target) -> logger.info("Renamed ${source.name} to ${target.name}.") }
     (result.conflicts + result.failures).forEach { issue ->
         val destination = issue.target?.let { " to ${it.name}" }.orEmpty()

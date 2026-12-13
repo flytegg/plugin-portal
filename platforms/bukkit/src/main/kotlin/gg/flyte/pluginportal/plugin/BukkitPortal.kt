@@ -58,9 +58,9 @@ private class BukkitRuntime(private val plugin: JavaPlugin, override val jarFile
         Bukkit.getPluginManager().plugins.map { InstalledPlugin(it.name, PluginDescription(it.name, it.description.version, it.description.authors), it.isEnabled) },
     )
     override val updateDirectory get() = Bukkit.getUpdateFolderFile()
-    // Paper reports a server stop. Spigot has no such call.
+    // Paper reports a server stop. Spigot can't, so it never renames: a plugin manager may be unloading only Plugin Portal.
     override val serverStopping get() = runCatching { Bukkit.getServer().let { it.javaClass.getMethod("isStopping").invoke(it) as Boolean } }
-        .getOrDefault(true)
+        .getOrDefault(false)
     override val listen get() = ListenAddress(Bukkit.getIp(), Bukkit.getPort())
     override val serverTypes: List<ServerType> by lazy {
         val descriptor = (Bukkit.getName() + " " + Bukkit.getVersion()).lowercase()

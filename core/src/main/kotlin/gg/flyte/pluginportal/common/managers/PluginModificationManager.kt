@@ -22,6 +22,13 @@ object PluginModificationManager {
      */
     inline fun <T> exclusive(change: () -> T): T = changes.withLock(change)
 
+    /** Runs [change] only if no other change is running, and says whether it ran. Shutdown never waits on a download. */
+    inline fun tryExclusive(change: () -> Unit): Boolean {
+        if (!changes.tryLock()) return false
+        try { change() } finally { changes.unlock() }
+        return true
+    }
+
     /** On success, meta says whether a restart is needed: false when the server never loaded the plugin. */
     fun uninstall(audience: Audience, localPlugin: LocalPlugin): ActionResponse<Boolean> = exclusive { uninstallExclusive(audience, localPlugin) }
 
