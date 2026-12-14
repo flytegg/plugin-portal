@@ -84,7 +84,13 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
 
         try {
             val plugins = readLocalPluginCache(text).filterNot { it.isPluginPortal }
-            val jars = pluginJars().associateWith { file ->
+            val files = pluginJars() ?: run {
+                clear()
+                addAll(plugins)
+                add(ppLocalPlugin)
+                return
+            }
+            val jars = files.associateWith { file ->
                 if (file.absoluteFile == PluginPortalBase.info.pluginJarFile.absoluteFile) ppLocalPlugin.sha256
                 else requireNotNull(PluginPortalBase.plugin.inventory.jarHash(file)) { "Cannot read ${file.name}" }
             }
@@ -192,12 +198,17 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         }
     }
 
-    private fun pluginJars() = listOf(pluginsFolder, updateFolder).distinctBy { it.canonicalPath }
-        .flatMap { it.listFiles().orEmpty().filter(File::isJarFile) }
-
-    fun LocalPlugin.findFile(hashes: MutableMap<File, String> = mutableMapOf()) = pluginJars().firstOrNull { file ->
-        hashes.getOrPut(file) { HashType.SHA256.hash(file) }.equals(sha256, ignoreCase = true)
+    private fun pluginJars(): List<File>? {
+        val installed = pluginsFolder.listPluginJars() ?: return null
+        // A server with no staged updates need not have an update folder yet.
+        if (Files.notExists(updateFolder.toPath()) || updateFolder.canonicalFile == pluginsFolder.canonicalFile) return installed
+        return installed + (updateFolder.listPluginJars() ?: return null)
     }
+
+    fun LocalPlugin.findFile(hashes: MutableMap<File, String> = mutableMapOf()) =
+        requireNotNull(pluginJars()) { "Could not list plugin JARs" }.firstOrNull { file ->
+            hashes.getOrPut(file) { HashType.SHA256.hash(file) }.equals(sha256, ignoreCase = true)
+        }
 
     /**
      * Renames the JARs Plugin Portal named to their configured names. Call it only as the server stops. Plugins that

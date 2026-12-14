@@ -65,6 +65,51 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `an unreadable plugins folder keeps adapter records too`() {
+        val adapters = gg.flyte.pluginportal.plugin.adapters.AdapterPluginCache
+        val file = File(PortalApplication.runtime.dataFolder, "adapter-plugins.json")
+        val previous = file.readText()
+        val folder = TestServer.installDirectory
+        org.junit.jupiter.api.Assumptions.assumeTrue(folder.toPath().fileSystem.supportedFileAttributeViews().contains("posix"))
+        val permissions = java.nio.file.Files.getPosixFilePermissions(folder.toPath())
+        try {
+            file.writeText("""[{"platformId":"fixture","name":"Fixture","platform":"GITHUB","sha256":"abc"}]""")
+            folder.setReadable(false, false)
+            org.junit.jupiter.api.Assumptions.assumeTrue(folder.listFiles() == null)
+            adapters.load()
+            assertTrue(adapters.hasPlugin("fixture"))
+        } finally {
+            java.nio.file.Files.setPosixFilePermissions(folder.toPath(), permissions)
+            TestServer.awaitWorkers()
+            adapters.clear()
+            file.writeText(previous)
+        }
+    }
+
+    @Test
+    fun `an unreadable plugins folder keeps the saved plugins in memory and on disk`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val installed = records("Fixture").single()
+        val cache = File(PortalApplication.runtime.dataFolder, "plugins.json")
+        val saved = cache.readText()
+        LocalPluginCache.clear()
+        val folder = TestServer.installDirectory
+        org.junit.jupiter.api.Assumptions.assumeTrue(folder.toPath().fileSystem.supportedFileAttributeViews().contains("posix"))
+        val permissions = java.nio.file.Files.getPosixFilePermissions(folder.toPath())
+        try {
+            folder.setReadable(false, false)
+            org.junit.jupiter.api.Assumptions.assumeTrue(folder.listFiles() == null)
+            startWithCache()
+            assertEquals(listOf(installed), records("Fixture"))
+            assertEquals(saved, cache.readText())
+            assertTrue(gg.flyte.pluginportal.common.logging.RecentFailures.lines().any { folder.path in it })
+        } finally {
+            java.nio.file.Files.setPosixFilePermissions(folder.toPath(), permissions)
+        }
+    }
+
+    @Test
     fun `install, update and uninstall keep exactly one JAR and one matching cache record`() {
         publish("Fixture", "1.0")
         console("pp install Fixture")

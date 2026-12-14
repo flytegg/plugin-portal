@@ -127,6 +127,13 @@ fun isJarDownloadUrl(url: String): Boolean {
 
 fun File.isJarFile() = isFile && extension == "jar"
 
+/** A failed listing cannot prove any plugin was deleted. */
+internal fun File.listPluginJars(): List<File>? {
+    val files = listFiles()
+    if (files == null) logger.severe("Could not list $path. Kept the saved plugins. Check folder permissions and restart.")
+    return files?.filter(File::isJarFile)
+}
+
 private fun hash(data: ByteArray, algo: String = "SHA-256"): String {
     return MessageDigest
         .getInstance(algo)
