@@ -86,7 +86,7 @@ They look for plugins that fit this server. If none has the name, `view` and `in
 | `/pp updateAll [--ignoreOutdated]` | `pluginportal.maintain.update` | Updates tracked marketplace plugins. Premium. |
 | `/pp blacklist [name] [--byId] [--page <number>] [--full]` | `pluginportal.maintain.update` | Changes the exclusion from `updateAll`. If you omit the name, lists exclusions. |
 | `/pp platform <name> --from <marketplace> [--byId]` | `pluginportal.maintain.update` | Downloads a compatible version from another linked marketplace. |
-| `/pp uninstall <name> [--byId]` | `pluginportal.manage.uninstall` | Removes a tracked plugin JAR. Alias: `/pp delete`. |
+| `/pp uninstall <name> [--byId]` | `pluginportal.manage.uninstall` | Removes a tracked plugin JAR. You can also use `/pp delete` or `/pp remove`. |
 | `/pp install-url <url>` | `pluginportal.manage.install-url` | Downloads a JAR from a direct URL. Requires the console. |
 | `/pp upgrade [--yes] [--channel <stable\|beta>]` | `pluginportal.admin` | Checks for a Plugin Portal update. Add `--yes` to download it. Add `--channel beta` to get beta releases. |
 

@@ -123,9 +123,9 @@ val helpTopics: List<CommandHelp> = listOf(
     CommandHelp(
         "uninstall", "Remove a plugin", "Delete a tracked plugin JAR.", "<plugin>",
         options = listOf(byId, servers("Remove from")),
-        notes = listOf("The plugin data folder stays.", "Restart the server to unload the plugin.", "Alias: /pp delete."),
+        notes = listOf("The plugin data folder stays.", "Restart the server to unload the plugin.", "Also /pp delete and /pp remove."),
         example = "uninstall LuckPerms",
-        aliases = listOf("delete"),
+        aliases = listOf("delete", "remove"),
     ),
     CommandHelp(
         "info", "Version and connection", "Show version, platform, plan and network.",

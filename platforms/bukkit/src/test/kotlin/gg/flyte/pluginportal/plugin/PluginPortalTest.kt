@@ -63,6 +63,21 @@ class PluginPortalTest {
     ), null, null, null), Date(0), Date(0))
 
     @Test
+    fun `remove completes and uninstalls with the same help as delete`() {
+        TestServer.catalog("Fixture", TestServer.version("Fixture", "1.0"))
+        console("pp install Fixture")
+        assertTrue("remove" in complete("pp rem"))
+        assertTrue("Fixture" in complete("pp remove "))
+        val help = text(console("pp help remove"))
+        assertEquals(text(console("pp help uninstall")), help)
+        assertTrue("/pp delete" in help && "/pp remove" in help, help)
+        val jar = with(LocalPluginCache) { single { it.name == "Fixture" }.findFile()!! }
+        console("pp remove Fixture")
+        assertFalse(jar.exists())
+        assertFalse(LocalPluginCache.any { it.name == "Fixture" })
+    }
+
+    @Test
     fun `existing on-disk key remains compatible across reloads`() {
         val licenseFile = plugin.dataFolder.resolve("mclicense.txt")
         licenseFile.writeText("existing-fixture-license")

@@ -20,7 +20,7 @@ import gg.flyte.pluginportal.plugin.network.ServerTargetSuggestionProvider
 class DeleteSubCommand {
 
     @EnabledCommand(Features.DELETE)
-    @Subcommand("delete", "uninstall")
+    @Subcommand("delete", "uninstall", "remove")
     @CommandPermission("pluginportal.manage.uninstall")
     fun deleteCommand(
         audience: Audience,
