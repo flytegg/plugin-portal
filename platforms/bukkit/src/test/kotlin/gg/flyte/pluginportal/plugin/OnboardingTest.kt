@@ -63,6 +63,17 @@ class OnboardingTest {
     }
 
     @Test
+    fun `an upgrade with only tracked plugins reports one count`() {
+        catalog("Fixture", version("Fixture", "1.0"))
+        console("pp install Fixture")
+        premium()
+        val lines = logs { Onboarding.runAtStartup() }
+        assertEquals(1, lines.count { "recogniz" in it }, lines.joinToString("\n"))
+        assertEquals(1, Onboarding.summary?.tracked)
+        assertEquals(0, Onboarding.summary?.unrecognized)
+    }
+
+    @Test
     fun `with Premium it tracks exact matches, reports counts and updates, and installs nothing`() {
         val (jar, custom) = handInstalled()
         premium()

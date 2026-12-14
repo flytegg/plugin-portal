@@ -90,7 +90,6 @@ object Recognize {
             recognized += local
         }
         LocalPluginCache.save()
-        log("Finished recognizing plugins. Found ${recognized.size}/${files.size}")
         return Recognition(recognized, unrecognized)
     }
 

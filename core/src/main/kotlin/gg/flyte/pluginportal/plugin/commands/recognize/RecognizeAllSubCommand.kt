@@ -45,6 +45,7 @@ class RecognizeAllSubCommand {
             ServerTelemetryManager.pluginCounts = scan.tracked + result.recognized.size to result.unrecognized.size
             val recognizedPlugins = result.recognized
             val unrecognizedPlugins = result.unrecognized
+            log("Finished recognizing plugins. Found ${recognizedPlugins.size}/${scan.untracked.size}")
 
             if (recognizedPlugins.isEmpty()) {
                 audience.sendInfo("No new plugins were recognised")
