@@ -448,6 +448,70 @@ class SelfUpdateTest {
         assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
     }
 
+    @Test fun `Velocity killed after staging keeps the JAR that is running as its rollback copy`() {
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val host = host("4.0.0", applyOwnPending = true)
+        val running = host.jarFile.readBytes()
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "healthy").writeText("4.0.0")
+
+        SelfUpdate(host).boot() // stages 4.0.1, then the proxy is killed before its shutdown move
+        SelfUpdate(host).boot() // the JVM runs 4.0.0 again; boot moves 4.0.1 onto the JAR and checks again
+
+        assertContentEquals(update, host.jarFile.readBytes())
+        assertEquals("4.0.0", File(state, "previous.version").readText())
+        assertContentEquals(running, File(state, "previous.jar").readBytes())
+    }
+
+    @Test fun `a rollback never stops the check, and a newer release beats the rollback copy`() {
+        val host = host("4.0.1")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        File(state, "previous.version").writeText("4.0.0")
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1")))), null)
+        SelfUpdate(host).apply { boot(); enabling() } // killed while enabling
+        SelfUpdate(host).apply { boot(); enabling() } // and again
+
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1")), entry("4.0.2", fix)), updated = "2026-12-09T00:00:00.000Z"), fix)
+        val decision = assertNotNull(SelfUpdate(host).boot())
+
+        assertEquals("4.0.2", decision.target.version)
+        assertContentEquals(fix, File(host.stagingDir, "PluginPortal.jar").readBytes())
+        assertEquals("4.0.1", File(state, "failed-versions").readText().trim())
+    }
+
+    @Test fun `a second failed start keeps a fix staged in the same start`() {
+        val host = host("4.0.1")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        File(state, "previous.version").writeText("4.0.0")
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1")))), null)
+        SelfUpdate(host).apply { boot(); enabling(); failed() }
+
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1")), entry("4.0.2", fix)), updated = "2026-12-09T00:00:00.000Z"), fix)
+        SelfUpdate(host).apply { boot(); enabling(); failed() }
+
+        assertContentEquals(fix, File(host.stagingDir, "PluginPortal.jar").readBytes())
+        assertEquals("4.0.1", File(state, "failed-versions").readText().trim())
+    }
+
+    @Test fun `Velocity puts the rollback copy in place at once, so a broken JAR gets no extra start`() {
+        val host = host("4.0.1", applyOwnPending = true).apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val previous = jar("4.0.0")
+        File(state, "previous.jar").writeBytes(previous)
+        File(state, "previous.version").writeText("4.0.0")
+
+        SelfUpdate(host).apply { boot(); enabling() } // killed while enabling
+        SelfUpdate(host).apply { boot(); enabling() } // and again
+        SelfUpdate(host).apply { boot(); enabling() } // the third start restores 4.0.0, then is killed too
+
+        assertContentEquals(previous, host.jarFile.readBytes()) // the next start loads 4.0.0
+    }
+
     @Test fun `Velocity moves its own staged JAR into place`() {
         val host = host("4.0.0", applyOwnPending = true).apply { keys = emptyMap() }
         val staged = jar("staged")

@@ -175,6 +175,11 @@ public final class SelfUpdate {
     private final File stateDir;
     private volatile Decision last;
     private volatile String lastError;
+    /** The version this process staged for the next start (an update or the rollback copy), or null. */
+    private volatile String stagedVersion;
+    /** This process moved another JAR onto {@code host.jarFile}, so the file on disk is no longer the one running. */
+    private volatile boolean jarReplaced;
+    private volatile boolean rolledBack;
 
     public SelfUpdate(Host host) {
         this.host = host;
@@ -203,8 +208,9 @@ public final class SelfUpdate {
         try {
             stateDir.mkdirs();
             if (host.applyOwnPending) applyOwnPending();
-            // A start that killed the server while enabling never reached failed(): catch up on it here.
-            if (unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK && rollback()) return null;
+            // A start that killed the server while enabling never reached failed(): catch up on it here. The check
+            // still runs: a newer release that hasn't failed here replaces the rollback copy.
+            if (unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK) rollback();
             Decision decision = check(installedChannel(host.version), false);
             log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
             if (decision.action == Action.STAGE) {
@@ -233,7 +239,8 @@ public final class SelfUpdate {
 
     /**
      * The rest of Plugin Portal threw while enabling. On the second failed start in a row, stages the JAR
-     * that last started right away, so the next start runs it. Never throws.
+     * that last started right away, so the next start runs it, unless this start already staged a release.
+     * Never throws.
      */
     public void failed() {
         try {
@@ -277,6 +284,7 @@ public final class SelfUpdate {
         if (target.isFile() && target.length() == release.size && release.sha256.equals(sha256(target))) {
             log(Level.INFO, "Plugin Portal " + release.version + " is already staged. It loads on the next restart.");
             decision.staged = target;
+            stagedVersion = release.version;
             return target;
         }
         try {
@@ -296,6 +304,7 @@ public final class SelfUpdate {
         }
         log(Level.WARNING, "Staged Plugin Portal " + release.version + " (signature and SHA-256 checked). It loads on the next restart.");
         decision.staged = target;
+        stagedVersion = release.version;
         return target;
     }
 
@@ -305,6 +314,7 @@ public final class SelfUpdate {
         if (!staged.isFile()) return;
         try {
             move(staged, host.jarFile);
+            jarReplaced = true;
             log(Level.WARNING, "Applied the staged Plugin Portal JAR. Restart the proxy to load it.");
         } catch (Throwable t) {
             fail("Could not apply the staged Plugin Portal JAR: " + describe(t) + ". It stays in " + host.stagingDir.getName() + ".");
@@ -663,16 +673,26 @@ public final class SelfUpdate {
         write(new File(stateDir, "start-marker"), host.version + "\n" + starts);
     }
 
-    /** Stages the JAR that last started. Returns false when there is none to restore. */
-    private boolean rollback() throws IOException {
+    /**
+     * Marks this version failed and stages the JAR that last started, once per start. A release this start
+     * already staged stays: it hasn't failed here, so it beats the rollback copy.
+     */
+    private void rollback() throws IOException {
+        if (rolledBack) return;
+        rolledBack = true;
         addFailedVersion(host.version);
+        if (stagedVersion != null) {
+            log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Plugin Portal " + stagedVersion
+                    + " is staged; restart to load it. Plugin Portal won't install " + host.version + " again.");
+            return;
+        }
         File previous = new File(stateDir, "previous.jar");
         File previousVersion = new File(stateDir, "previous.version");
         String version = previousVersion.isFile() ? read(previousVersion).trim() : null;
         if (!previous.isFile() || version == null || version.equals(host.version)) {
             log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row, and there is no earlier JAR to restore. "
                     + "It won't install this version again; checking for a newer release.");
-            return false;
+            return;
         }
         host.stagingDir.mkdirs();
         File part = File.createTempFile("PluginPortal-", ".part", host.stagingDir);
@@ -682,18 +702,21 @@ public final class SelfUpdate {
         } finally {
             Files.deleteIfExists(part.toPath());
         }
+        stagedVersion = version;
+        // Velocity and Sponge: put it in place now, so a start killed before the shutdown move doesn't load this JAR again.
+        if (host.applyOwnPending) applyOwnPending();
         log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Restored " + version
                 + "; restart to load it. Plugin Portal won't install " + host.version + " again.");
-        return true;
     }
 
     /**
      * Before staging an update, keeps the installed JAR to roll back to. A version that started cleanly here
      * replaces the copy. One that hasn't yet keeps an existing copy, and becomes the copy only when there is
-     * none (a fresh install: the JAR the owner installed beats nothing).
+     * none (a fresh install: the JAR the owner installed beats nothing). Never copies a JAR this process moved
+     * into place: that file is not the version running.
      */
     private void rememberPrevious() throws IOException {
-        if (!host.jarFile.isFile()) return;
+        if (!host.jarFile.isFile() || jarReplaced) return;
         File healthy = new File(stateDir, "healthy");
         boolean startedHere = healthy.isFile() && read(healthy).trim().equals(host.version);
         boolean haveCopy = new File(stateDir, "previous.jar").isFile() && new File(stateDir, "previous.version").isFile();
