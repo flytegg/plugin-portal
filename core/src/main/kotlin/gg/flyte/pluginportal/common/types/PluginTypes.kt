@@ -4,7 +4,6 @@ import com.google.gson.annotations.SerializedName
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PlatformId
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
-import gg.flyte.pluginportal.common.types.enums.ServerPlatform
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import java.util.*
 import kotlin.collections.find
@@ -87,90 +86,11 @@ abstract class PlatformPlugin(
 ) {
     val platformWithId get() = PlatformId(platformId, platform)
 
-    fun newestCompatibleVersion(channel: String?, serverTypePreference: List<ServerType>, minecraftVersion: String? = null): Version? =
-        versions.newestCompatibleVersion(channel, serverTypePreference, minecraftVersion)
-
     abstract val webpageURL: String
 }
 
-/** The newest release wins; within that release, the file built for the most specific server type. */
-private fun List<Version>.bestCompatibleVersion(serverTypePreference: List<ServerType>): Version? {
-    val newest = maxByOrNull { version -> version.releasedAt } ?: return null
-    val release = newest.releaseKey
-    return filter { version -> version.releaseKey == release }.minWithOrNull(
-        compareBy<Version> { version -> version.bestServerTypeRank(serverTypePreference) }
-            .thenByDescending { version -> version.releasedAt }
-    )
-}
-
-internal val serverTypeTokens = ServerType.values().map { it.name.lowercase() }.toSet() + "bungee"
-
-/** One release can ship per-server files such as `2.8.0-paper` and `2.8.0-bukkit`. */
-internal val Version.releaseKey: String
-    get() = versionNumber.lowercase().split('-', '+', '_').filterNot { it in serverTypeTokens }.joinToString("-")
-
-/**
- * With a channel, only that channel qualifies. Without one, the newest compatible stable build wins;
- * when no stable build fits, the newest compatible beta, then any other prerelease.
- */
-fun List<Version>.newestCompatibleVersion(channel: String?, serverTypePreference: List<ServerType>, minecraftVersion: String? = null): Version? {
-    val runtime = mapNotNull { version -> version.forRuntime(serverTypePreference) }
-    val tiers = if (channel != null) listOf(runtime.filter { version -> version.releaseChannel.equals(channel, ignoreCase = true) })
-    else runtime.groupBy { version -> version.defaultTier }.toSortedMap().values
-    return tiers.firstNotNullOfOrNull { tier -> tier.preferMinecraftVersion(minecraftVersion).bestCompatibleVersion(serverTypePreference) }
-}
-
-/** The default order without a channel: stable, beta, then other prereleases. */
-private val Version.defaultTier: Int
-    get() = when {
-        isStable -> 0
-        releaseChannel.equals("beta", ignoreCase = true) -> 1
-        else -> 2
-    }
-
 /** The channels marketplaces use, in order of stability. */
 val knownChannels = listOf("release", "beta", "alpha")
-
-/**
- * Only Plugin Portal's own self-update still picks a version here, from the 3.x listing, until it moves to
- * `GET /v4/self`. Every other plugin's version is the API's `resolve` or `updates` answer.
- */
-fun PlatformPlugin.newestCompatibleVersionWithFallback(
-    channel: String?,
-    serverTypePreference: List<ServerType>,
-    minecraftVersion: String? = null,
-    fetchVersions: () -> List<Version>?
-): Version? {
-    // The cached slice is partial: a prerelease from it is final only when a channel was asked for,
-    // since an older stable build may sit beyond the slice.
-    val cached = newestCompatibleVersion(channel, serverTypePreference, minecraftVersion)
-        ?.takeIf { channel != null || it.isStable }
-    if (cached != null && cached.isSpecificMatch(serverTypePreference, minecraftVersion)) return cached
-
-    // A successful lookup with no match is authoritative, not a reason to reuse the slice.
-    val full = fetchVersions()
-    if (full != null) return full.newestCompatibleVersion(channel, serverTypePreference, minecraftVersion)
-    return cached
-}
-
-/** Releases without a channel come from marketplaces that do not mark prereleases. */
-val Version.isStable: Boolean get() = releaseChannel.isNullOrBlank() || isStableChannel(releaseChannel)
-
-private fun isStableChannel(channel: String) = channel.equals("release", ignoreCase = true) || channel.equals("stable", ignoreCase = true)
-
-private fun List<Version>.preferMinecraftVersion(minecraftVersion: String?): List<Version> {
-    val normalized = normalizeMinecraftVersion(minecraftVersion) ?: return this
-    val explicitMatches = filter { version -> version.explicitlySupportsMinecraftVersion(normalized) }
-    if (explicitMatches.isNotEmpty()) return explicitMatches
-
-    return filter { version -> version.mcVersions.isNullOrEmpty() }
-}
-
-private fun Version.isSpecificMatch(serverTypePreference: List<ServerType>, minecraftVersion: String?): Boolean {
-    val exactServerType = bestServerTypeRank(serverTypePreference) == 0
-    val normalizedMinecraftVersion = normalizeMinecraftVersion(minecraftVersion)
-    return exactServerType && (normalizedMinecraftVersion == null || explicitlySupportsMinecraftVersion(normalizedMinecraftVersion))
-}
 
 // Detailed entry for a plugin on Modrinth
 class ModrinthPlatformEntry(
@@ -276,80 +196,9 @@ data class Version(
     val mcVersions: List<String>? = null,
     val serverTypes: Array<ServerType>,
     val sha256: String?,
-    val artifacts: List<VersionArtifact>? = null,
     /** Required dependencies as the marketplace lists them. Missing from older API responses and SpigotMC. */
     val dependencies: List<VersionDependency>? = null,
-) {
-    fun forRuntime(preference: List<ServerType>): Version? {
-        if (artifacts.isNullOrEmpty()) return this.takeIf { isCompatibleWith(preference) }
-        val artifact = artifacts.minByOrNull { candidate ->
-            preference.indexOfFirst { it in candidate.serverTypes }.takeIf { it >= 0 } ?: Int.MAX_VALUE
-        }?.takeIf { candidate -> preference.any { it in candidate.serverTypes } } ?: return null
-        return copy(downloadURL = artifact.downloadURL, sha256 = artifact.sha256, serverTypes = artifact.serverTypes,
-            mcVersions = artifact.mcVersions ?: mcVersions, artifacts = null)
-    }
-
-    val supportedMinecraftVersions: List<String>
-        get() = (extractMinecraftVersions(supportedVersions) + mcVersions.orEmpty().mapNotNull(::normalizeMinecraftVersion))
-            .distinct()
-
-    val serverPlatforms: Set<ServerPlatform> get() = serverTypes?.map { it.platform }?.toSet() ?: throw NullPointerException("serverTypes array is null!")
-    val isBukkitPaper get() = serverPlatforms.let { it.contains(ServerPlatform.BUKKIT) || it.contains(ServerPlatform.PAPER) }
-
-    fun isCompatibleWith(serverTypePreference: List<ServerType>): Boolean =
-        bestServerTypeRank(serverTypePreference) != Int.MAX_VALUE
-
-    fun explicitlySupportsMinecraftVersion(minecraftVersion: String?): Boolean {
-        val normalized = normalizeMinecraftVersion(minecraftVersion) ?: return false
-        // Structured marketplace versions are exact versions, not minor-version wildcards.
-        if (!mcVersions.isNullOrEmpty()) return mcVersions.any { it.equals(normalized, ignoreCase = true) }
-        return supportedMinecraftVersions.any { supported -> minecraftVersionsMatch(supported, normalized) }
-    }
-
-    fun bestServerTypeRank(serverTypePreference: List<ServerType>): Int {
-        val availableTypes = serverTypes.toSet()
-        val exactServerType = serverTypePreference.firstOrNull()
-        if (exactServerType != null && exactServerType in availableTypes) return 0
-        val fallbackPreference = serverTypePreference.drop(1)
-        val bukkitFallbackRank = fallbackPreference.indexOfFirst { it.platform == ServerPlatform.BUKKIT }
-            .takeIf { it >= 0 }
-            ?.plus(1)
-
-        fallbackPreference.forEachIndexed { index, preferred ->
-            if (preferred in availableTypes) {
-                return if (preferred.platform == ServerPlatform.BUKKIT) bukkitFallbackRank ?: index + 1 else index + 1
-            }
-        }
-
-        return Int.MAX_VALUE
-    }
-}
-
-private val minecraftVersionPattern = Regex("""\b\d+\.\d+(?:\.\d+)?\b""")
-
-private fun extractMinecraftVersions(value: String?): List<String> =
-    value
-        ?.let { minecraftVersionPattern.findAll(it).mapNotNull { match -> normalizeMinecraftVersion(match.value) }.toList() }
-        ?: emptyList()
-
-private fun normalizeMinecraftVersion(value: String?): String? =
-    value
-        ?.let { minecraftVersionPattern.find(it)?.value }
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-
-private fun minecraftVersionsMatch(supported: String, target: String): Boolean {
-    if (supported == target) return true
-    val supportedParts = supported.split(".")
-    val targetParts = target.split(".")
-    if (supportedParts.size == 2 && targetParts.size >= 2) {
-        return supportedParts[0] == targetParts[0] && supportedParts[1] == targetParts[1]
-    }
-    if (targetParts.size == 2 && supportedParts.size >= 2) {
-        return supportedParts[0] == targetParts[0] && supportedParts[1] == targetParts[1]
-    }
-    return false
-}
+)
 
 // Represents the file hashes for a version
 data class Hashes(
@@ -363,5 +212,3 @@ data class Pagination(
 
 /** A marketplace project another version needs. Only names the project; the JAR decides what is missing. */
 data class VersionDependency(val platformId: String, val name: String, val slug: String? = null)
-
-data class VersionArtifact(val serverTypes: Array<ServerType>, val downloadURL: String, val sha256: String?, val mcVersions: List<String>? = null)

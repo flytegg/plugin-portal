@@ -4,7 +4,6 @@ import com.google.gson.reflect.TypeToken
 import gg.flyte.pluginportal.common.logging.logText
 import gg.flyte.pluginportal.common.types.Pagination
 import gg.flyte.pluginportal.common.types.Plugin
-import gg.flyte.pluginportal.common.types.Version
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.util.GSON
@@ -30,36 +29,12 @@ data class AuthCreds(
 // ORPC Response Types (minimal, focused on what the plugin needs)
 private data class ORPCVersionsResponse(val versions: List<ORPCVersionInfo>)
 private data class ORPCVersionInfo(val version: String, val fullVersion: String, val channel: String, val stable: Boolean, val filename: String)
-internal data class ORPCPlatformVersionsResponse(val versions: Array<Version>, val pagination: Pagination)
 private data class ORPCUpdateResponse(val updateAvailable: Boolean, val current: ORPCVersionChannel, val latest: ORPCLatestVersion?)
 private data class ORPCVersionChannel(val version: String, val channel: String)  
 private data class ORPCLatestVersion(val version: String, val channel: String, val downloadUrl: String, val changelog: String?)
 private data class ORPCPluginsResponse(val plugins: Array<Plugin>, val pagination: Pagination)
 private data class ORPCPlugin(val _id: String, val name: String, val totalDownloads: Long?)
 
-
-private const val MAX_PLATFORM_VERSION_PAGE_SIZE = 500
-private const val MAX_PLATFORM_VERSION_PAGES = 20
-
-private fun nextPlatformVersionsOffset(pagination: Pagination, currentOffset: Int, receivedCount: Int): Int? {
-    if (!pagination.hasMore || receivedCount <= 0) return null
-
-    val nextOffset = pagination.offset + pagination.limit
-    return nextOffset.takeIf { it > currentOffset }
-}
-
-internal fun collectPlatformVersionPages(fetchPage: (Int) -> ORPCPlatformVersionsResponse?): Array<Version>? {
-    val versions = mutableListOf<Version>()
-    var offset = 0
-    repeat(MAX_PLATFORM_VERSION_PAGES) {
-        val page = fetchPage(offset) ?: return null
-        versions.addAll(page.versions)
-        if (!page.pagination.hasMore) return versions.toTypedArray()
-        offset = nextPlatformVersionsOffset(page.pagination, offset, page.versions.size) ?: return null
-    }
-    // Partial results must not masquerade as a complete version history.
-    return null
-}
 
 /** Keeps only the scheme, host and port of [baseUrl], like the former OkHttp URL builder. */
 internal fun orpcUrl(baseUrl: String, endpoint: String, params: Map<String, String>): String {
@@ -224,32 +199,6 @@ object API {
             is V4Answer.Problem -> null
             is V4Answer.Failed -> null.also { PluginPortalBase.plugin.logger.warning("Plugin lookup skipped for ${platformId.platform} ${platformId.platformId}: ${answer.logText()}") }
         }
-
-    /** Plugin Portal's own version list, for its self-update until it moves to `/v4/self`. */
-
-    fun getPluginVersions(platformId: PlatformId, limit: Int = MAX_PLATFORM_VERSION_PAGE_SIZE): Array<Version>? {
-        val pageSize = limit.coerceIn(1, MAX_PLATFORM_VERSION_PAGE_SIZE)
-        return collectPlatformVersionPages { offset ->
-            val response = orpcCall(
-                "/versions/platform/${platformId.platform.name.lowercase()}/${platformId.platformId}",
-                params = mapOf(
-                    "limit" to pageSize.toString(),
-                    "offset" to offset.toString()
-                )
-            )
-
-            if (!response.isSuccessful()) {
-                logRequestFailure("Plugin version lookup", response)
-                return@collectPlatformVersionPages null
-            }
-
-            runCatching {
-                GSON.fromJson(response.body, ORPCPlatformVersionsResponse::class.java)
-            }.onFailure {
-                logParseFailure("Plugin version lookup", it)
-            }.getOrNull()
-        }
-    }
 
     /** One project lookup per listing; null when the catalog is unreachable. */
     fun getAllPluginsByPlatformIds(platformIds: List<PlatformId>): Map<MarketplacePlatform, Map<String, Plugin?>>? {
