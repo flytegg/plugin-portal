@@ -65,6 +65,48 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `an unreadable staged JAR does not relink the version it replaces`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        publish("Fixture", "2.0", "1.0")
+        console("pp update Fixture")
+        val update = records("Fixture").single()
+        val staged = jars("Fixture").entries.single { it.value == "2.0" }.key
+        try {
+            staged.setReadable(false, false)
+            org.junit.jupiter.api.Assumptions.assumeFalse(staged.canRead())
+            startWithCache()
+            LocalPluginCache.reloadCache()
+            assertEquals(update, records("Fixture").single())
+        } finally {
+            staged.setReadable(true)
+        }
+    }
+
+    @Test
+    fun `an unreadable JAR is reported and kept while another replacement is linked`() {
+        for (name in listOf("Fixture", "Other")) {
+            publish(name, "1.0")
+            console("pp install $name")
+        }
+        val installed = records("Fixture").single()
+        val unreadable = jars("Fixture").keys.single()
+        assertTrue(jars("Other").keys.single().delete())
+        val replacement = replacement("Other")
+        try {
+            unreadable.setReadable(false, false)
+            org.junit.jupiter.api.Assumptions.assumeFalse(unreadable.canRead())
+            startWithCache()
+            LocalPluginCache.reloadCache()
+            assertEquals(installed.sha256, records("Fixture").single().sha256)
+            assertEquals(sha256(replacement), records("Other").single().sha256)
+            assertTrue(gg.flyte.pluginportal.common.logging.RecentFailures.lines().any { unreadable.name in it })
+        } finally {
+            unreadable.setReadable(true)
+        }
+    }
+
+    @Test
     fun `an unreadable plugins folder keeps adapter records too`() {
         val adapters = gg.flyte.pluginportal.plugin.adapters.AdapterPluginCache
         val file = File(PortalApplication.runtime.dataFolder, "adapter-plugins.json")

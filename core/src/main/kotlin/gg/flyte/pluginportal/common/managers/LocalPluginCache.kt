@@ -90,9 +90,16 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
                 add(ppLocalPlugin)
                 return
             }
-            val jars = files.associateWith { file ->
-                if (file.absoluteFile == PluginPortalBase.info.pluginJarFile.absoluteFile) ppLocalPlugin.sha256
-                else requireNotNull(PluginPortalBase.plugin.inventory.jarHash(file)) { "Cannot read ${file.name}" }
+            val unreadable = mutableSetOf<String>()
+            val jars = buildMap {
+                for (file in files) {
+                    val hash = if (file.absoluteFile == PluginPortalBase.info.pluginJarFile.absoluteFile) ppLocalPlugin.sha256
+                        else PluginPortalBase.plugin.inventory.jarHash(file)
+                    if (hash != null) put(file, hash) else {
+                        unreadable += file.name
+                        logger.warning("Could not read ${file.name}. Check file permissions and restart.")
+                    }
+                }
             }
             val filesByHash = jars.entries.groupBy({ it.value }, { it.key })
             val (present, missing) = plugins.partition { it.sha256.lowercase() in filesByHash }
@@ -104,7 +111,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             val loaded = jars.mapNotNull { (file, hash) ->
                 if (file.parentFile != pluginsFolder || hash == ppLocalPlugin.sha256 || hash in externalHashes ||
                     file.name.lowercase() in externalNames || AdapterPluginCache.hasPluginByHash(hash) ||
-                    Files.isSymbolicLink(file.toPath()) || jars[File(updateFolder, file.name)] in known) null
+                    Files.isSymbolicLink(file.toPath()) || file.name in unreadable || jars[File(updateFolder, file.name)] in known) null
                 else manualUpdateJar(file, hash)
             }
             val untracked = loaded.filterNot { it.sha256 in known }
@@ -132,7 +139,9 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
                 tracked += plugin.recoveredWith(jar)
                 logger.info("Linked ${plugin.name} to ${jar.file.name} by its plugin descriptor.")
             }, duplicates = { tracked += hold(it) }, deleted = { plugin ->
-                PortalLogger.info(PortalLogger.Action.NOTICED_DELETE, "of ${plugin.name} (${plugin.platformId}) while Plugin Portal was disabled.")
+                // Older entries have no name, so an unreadable JAR could be theirs.
+                if (unreadable.isNotEmpty() && (plugin.fileName == null || plugin.fileName in unreadable)) tracked += plugin
+                else PortalLogger.info(PortalLogger.Action.NOTICED_DELETE, "of ${plugin.name} (${plugin.platformId}) while Plugin Portal was disabled.")
             })
             duplicateJars = held
             clear()

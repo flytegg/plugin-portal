@@ -26,7 +26,7 @@ object AdapterPluginCache : PluginCache<AdapterPlugin>() {
         try {
             val plugins = GSON.fromJson(text, Array<AdapterPlugin>::class.java) ?: emptyArray()
             val pluginsInFolder = if (plugins.isEmpty()) emptySet() else Constants.INSTALL_DIRECTORY.listPluginJars()
-                ?.mapNotNull(PortalApplication.runtime.inventory::jarHash)?.toSet()
+                ?.map(PortalApplication.runtime.inventory::jarHash)?.toSet()?.takeUnless { null in it }
             var loaded = 0
             plugins.forEach { plugin ->
 //                if (plugin.isPluginPortal) {
