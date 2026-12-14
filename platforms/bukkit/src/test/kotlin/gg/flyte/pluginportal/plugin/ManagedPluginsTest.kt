@@ -84,6 +84,50 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `external uninstall verifies both files before removing either and keeps state on refusal`() {
+        val manager = gg.flyte.pluginportal.common.managers.ExternalPluginManager
+        val config = File(PortalApplication.runtime.dataFolder, "external-plugins.yml")
+        val state = File(PortalApplication.runtime.dataFolder, "external-plugins-state.json")
+        val savedConfig = config.readText()
+        val savedState = state.readText()
+        val installed = replacement("Example", "1.0")
+        val staged = File(TestServer.updateDirectory, installed.name)
+        try {
+            config.writeText("plugins:\n  example:\n    source: github:Example/Example\n    asset: Example\n    file: ${installed.name}\n")
+            assertTrue(manager.load().isEmpty())
+            fun refused(reason: String) {
+                val reply = manager.uninstall("example")
+                assertFalse(reply.success, reply.message)
+                assertTrue(installed.name in reply.message && reason in reply.message, reply.message)
+                assertTrue(installed.isFile)
+            }
+            refused("hash")
+            replacement("Example", "2.0").copyTo(staged)
+            val original = installed.readBytes()
+            val update = staged.readBytes()
+            fun artifact(file: File) = """{"artifactId":"example","version":"1","sha256":"${sha256(file)}","recordedAt":"now"}"""
+            state.writeText("""{"plugins":{"example":{"installed":${artifact(installed)},"staged":${artifact(staged)}}}}""")
+            assertTrue(manager.load().isEmpty())
+            installed.writeText("replacement")
+            refused("changed")
+            assertTrue(staged.isFile)
+            installed.writeBytes(original)
+            staged.writeText("replacement")
+            refused("changed")
+            assertTrue(staged.isFile)
+            staged.writeBytes(update)
+            val result = manager.uninstall("example")
+            assertTrue(result.success, result.message)
+            assertFalse(installed.exists() || staged.exists())
+            assertTrue(manager.managedHashes().isEmpty())
+        } finally {
+            config.writeText(savedConfig)
+            state.writeText(savedState)
+            manager.load()
+        }
+    }
+
+    @Test
     fun `reload cannot replace an install that has not saved yet`() {
         val changing = java.util.concurrent.CountDownLatch(1)
         val save = java.util.concurrent.CountDownLatch(1)

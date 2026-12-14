@@ -164,7 +164,8 @@ Useful commands:
 Plugin Portal stages Bukkit updates in Bukkit's update directory.
 The updates apply after a server restart.
 `invalidate` forces the next eligible update to download the selected artifact again.
-Uninstall removes installed and staged JARs but keeps the configuration entry.
+Uninstall checks each installed or staged JAR against its saved SHA-256 hash before removing any files.
+If a check fails, Plugin Portal keeps the files and explains why. The configuration entry stays.
 
 ## Recognition exclusions and state
 

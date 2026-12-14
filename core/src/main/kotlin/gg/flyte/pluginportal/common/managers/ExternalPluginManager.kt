@@ -20,9 +20,11 @@ import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.nodes.MappingNode
 import org.yaml.snakeyaml.nodes.ScalarNode
 import java.io.File
+import java.io.IOException
 import java.io.StringReader
 import java.net.URL
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Instant
@@ -297,12 +299,28 @@ object ExternalPluginManager {
         val config = configs[id] ?: return failure("External plugin '$id' is not configured")
         val installedFile = File(Constants.INSTALL_DIRECTORY, config.file)
         val stagedFile = File(Constants.UPDATE_DIRECTORY, config.file)
-        val targets = listOf(installedFile, stagedFile).distinctBy { it.canonicalPath }
-        if (targets.none(File::exists) && states[id]?.installed == null && states[id]?.staged == null) {
+        val state = states[id]
+        val targets = listOf(installedFile to state?.installed, stagedFile to state?.staged)
+            .distinctBy { it.first.parentFile.canonicalFile }
+            .filterNot { Files.notExists(it.first.toPath(), NOFOLLOW_LINKS) }
+        if (targets.isEmpty() && state?.installed == null && state?.staged == null) {
             return failure("${config.id} is not installed")
         }
 
-        val failure = targets.firstNotNullOfOrNull { file ->
+        // Verify both before deleting either. A staged JAR left behind could reinstall the plugin.
+        for ((file, artifact) in targets) {
+            val name = if (file == stagedFile) "staged ${file.name}" else file.name
+            if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) return failure("Kept $name. It is not a regular file.")
+            val expected = artifact?.sha256 ?: return failure("Kept $name. No saved hash for this file.")
+            val actual = try {
+                HashType.SHA256.hash(file)
+            } catch (_: IOException) {
+                return failure("Kept $name. Could not read it. Check file permissions.")
+            }
+            if (!actual.equals(expected, ignoreCase = true)) return failure("Kept $name. The file has changed since installation.")
+        }
+
+        val failure = targets.firstNotNullOfOrNull { (file, _) ->
             runCatching { Files.deleteIfExists(file.toPath()) }
                 .exceptionOrNull()
                 ?.let { "Could not delete ${relativePath(file)}: ${it.message ?: it::class.simpleName}" }

@@ -253,7 +253,7 @@ See [external source configuration](docs/adapters.md) for complete examples.
 | `/pp external check <id>` | Checks the selected artifact without a download. |
 | `/pp external install <id>` | Installs a configured entry. |
 | `/pp external update <id>` | Stages an installed entry's update. |
-| `/pp external uninstall <id>` | Removes the JAR and staged update. Keeps the configuration. |
+| `/pp external uninstall <id>` | Checks each JAR against its saved hash before removing the plugin and any staged update. Keeps the configuration. |
 | `/pp external invalidate <id>` | Makes the next eligible update download the artifact again. |
 | `/pp external updateAll` | Updates installed entries with `manual` or `auto` policies. |
 | `/pp external reload` | Reloads the external configuration. |
