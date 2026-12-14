@@ -84,6 +84,30 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `reload cannot replace an install that has not saved yet`() {
+        val changing = java.util.concurrent.CountDownLatch(1)
+        val save = java.util.concurrent.CountDownLatch(1)
+        val install = java.util.concurrent.CompletableFuture.runAsync {
+            gg.flyte.pluginportal.common.managers.PluginModificationManager.exclusive {
+                LocalPluginCache.add(LocalPlugin("fixture", "fixture", "Fixture", "1.0", MarketplacePlatform.MODRINTH, "abc", "def", 1L))
+                changing.countDown()
+                check(save.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                LocalPluginCache.save()
+            }
+        }
+        try {
+            assertTrue(changing.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val reply = text(console("pp reload"))
+            assertTrue("[FAILURE]" in reply && "/pp reload" in reply, reply)
+        } finally {
+            save.countDown()
+            install.join()
+        }
+        LocalPluginCache.reloadCache()
+        assertEquals(1, records("Fixture").size)
+    }
+
+    @Test
     fun `an unreadable JAR is reported and kept while another replacement is linked`() {
         for (name in listOf("Fixture", "Other")) {
             publish(name, "1.0")

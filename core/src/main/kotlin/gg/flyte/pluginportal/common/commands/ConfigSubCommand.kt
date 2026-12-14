@@ -5,6 +5,7 @@ import gg.flyte.pluginportal.common.chat.sendFailure
 import gg.flyte.pluginportal.common.chat.sendSuccess
 import gg.flyte.pluginportal.common.managers.ExternalPluginManager
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.PluginModificationManager
 import net.kyori.adventure.audience.Audience
 import revxrsal.commands.annotation.Command
 import revxrsal.commands.annotation.SecretCommand
@@ -23,6 +24,12 @@ class ConfigSubCommand {
     @Subcommand("reload")
     @CommandPermission("pluginportal.manage.config")
     fun reload(audience: Audience) {
+        if (!PluginModificationManager.tryExclusive { reloadFiles(audience) }) {
+            audience.sendFailure("A plugin change is in progress. Try /pp reload when it finishes.")
+        }
+    }
+
+    private fun reloadFiles(audience: Audience) {
         Config.reload()
         LocalPluginCache.reloadCache()
         val externalErrors = ExternalPluginManager.reload()
