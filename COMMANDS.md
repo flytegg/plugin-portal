@@ -152,6 +152,7 @@ Commands from 3.x still work. `/pp install "Plugin Name" MODRINTH beta` is the s
 If you give a marketplace or channel both ways and they differ, Plugin Portal refuses the command.
 
 Plugin Portal saves the selected channel for future updates.
+Without a channel, it saves `release`. Plugin Portal 3.x reads that as stable builds only, so a downgrade keeps the plugin on stable builds.
 An exact version must still be compatible.
 If a version label exists on more than one channel, specify the channel too.
 `updateAll` excludes exact versions that you select through a command.

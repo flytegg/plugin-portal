@@ -680,7 +680,62 @@ class ManagedPluginsTest {
         console("pp updateAll")
         val sent = api.lastUpdates!!.getAsJsonArray("plugins").map { it.asJsonObject }.associateBy { it.get("ref").asString }
         assertEquals("beta", sent.getValue("prj_beta").get("channel").asString)
-        assertFalse(sent.getValue("prj_stable").has("channel"))
+        assertEquals("stable", sent.getValue("prj_stable").get("channel").asString)
+    }
+
+    private val pluginsJson get() = File(PortalApplication.runtime.dataFolder, "plugins.json")
+
+    /** The channel in plugins.json, which is all 3.x knows of a plugin's channel after a downgrade. */
+    private fun savedChannel(name: String): String? = com.google.gson.JsonParser.parseString(pluginsJson.readText()).asJsonArray
+        .map { it.asJsonObject }.single { it.get("name").asString == name }.get("preferredChannel")?.asString
+
+    /** The version 3.8.7 updates to: with no saved channel it takes the newest build of any channel. */
+    private fun updateOn3x(name: String, versions: List<gg.flyte.pluginportal.common.types.Version>): String {
+        val channel = savedChannel(name)
+        return versions.filter { channel == null || it.releaseChannel.equals(channel, ignoreCase = true) }.maxBy { it.releasedAt }.versionNumber
+    }
+
+    @Test
+    fun `a stable install keeps 3_x on stable builds after a downgrade, and a chosen prerelease channel stays`() {
+        val builds = listOf(version("Via", "5.13.1-SNAPSHOT", channel = "beta", released = 2_000_000_000_000), version("Via", "5.13.0"))
+        catalog("Via", *builds.toTypedArray())
+        console("pp install Via")
+        assertEquals("5.13.0", records("Via").single().version)
+        assertEquals("5.13.0", updateOn3x("Via", builds))
+        // 4.0 still reads it as stable: the snapshot is not an update.
+        assertTrue("already up to date" in text(console("pp update Via")))
+        assertEquals("5.13.0", records("Via").single().version)
+
+        val pinned = listOf(version("Pinned", "2.0", released = 2_000_000_000_000), version("Pinned", "1.0"))
+        catalog("Pinned", *pinned.toTypedArray())
+        console("pp install Pinned --version 1.0")
+        assertEquals("release", savedChannel("Pinned"), "3.x has no channel named stable")
+
+        val betas = listOf(version("Beta", "2.0-beta", channel = "beta", released = 2_000_000_000_000), version("Beta", "1.0"))
+        catalog("Beta", *betas.toTypedArray())
+        console("pp install Beta --channel beta")
+        assertEquals("2.0-beta", records("Beta").single().version)
+        assertEquals("2.0-beta", updateOn3x("Beta", betas))
+    }
+
+    @Test
+    fun `a start gives a record an earlier 4_0 beta saved without a channel the stable one, and leaves 3_x records alone`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val old = replacement("Old", "1.0")
+        // As 4.0.0-beta.2 saved a default install, beside a record from a 3.x release that had no channels yet.
+        val saved = com.google.gson.JsonParser.parseString(pluginsJson.readText()).asJsonArray
+        saved.map { it.asJsonObject }.single { it.get("name").asString == "Fixture" }.remove("preferredChannel")
+        saved.add(com.google.gson.JsonObject().apply {
+            addProperty("platformId", "old"); addProperty("name", "Old"); addProperty("version", "1.0"); addProperty("platform", "MODRINTH")
+            addProperty("sha256", sha256(old)); addProperty("sha512", "b"); addProperty("installedAt", 1)
+        })
+        pluginsJson.writeText(saved.toString())
+
+        startWithCache()
+
+        assertEquals("release", savedChannel("Fixture"))
+        assertNull(savedChannel("Old"))
     }
 
     @Test

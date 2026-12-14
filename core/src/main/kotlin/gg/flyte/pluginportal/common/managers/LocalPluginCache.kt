@@ -161,6 +161,8 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     @Synchronized fun save() {
         val file = getPluginsFile()
         val temporary = Files.createTempFile(file.parentFile.toPath(), ".plugins-", ".json")
+        // Every writer saves here, so the file and the dashboard never get a channel only 4.0 understands.
+        forEach { it.preferredChannel = it.channelFor3x() }
         try {
             Files.writeString(temporary, GSON.toJson(toTypedArray().distinctBy { plugin -> plugin.entryId }))
             Files.move(temporary, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)

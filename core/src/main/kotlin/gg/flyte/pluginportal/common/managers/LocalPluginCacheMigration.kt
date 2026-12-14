@@ -50,3 +50,14 @@ internal fun readLocalPluginCache(text: String): List<LocalPlugin> =
             fileName = stored.fileName?.takeIf(String::isNotBlank),
         )
     }
+
+/**
+ * The channel as 3.x reads it after a downgrade. With no saved channel 3.x updates to the newest build of any
+ * channel, and it knows stable builds as `release`. 4.0 means stable by both, so a record 4.0 wrote (it has a
+ * project ID) says so. A record 3.x wrote keeps what 3.x saved.
+ */
+internal fun LocalPlugin.channelFor3x(): String? = when {
+    preferredChannel.isNullOrBlank() -> if (projectId != null) "release" else preferredChannel
+    preferredChannel.equals("stable", ignoreCase = true) -> "release"
+    else -> preferredChannel
+}
