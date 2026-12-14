@@ -387,7 +387,7 @@ Restart the server to apply JAR changes.
 
 1. Open the dashboard with your account.
 2. Link your MC License key under Purchases, or use your verified purchase.
-3. Run `/pp link` in the server console. Add `--name <name>` to choose the name. The default is the server folder name.
+3. Run `/pp link` in the server console. Add `--name <name>` to choose the name. The default is the server folder name. To change the name later, click it on the server's panel in the dashboard.
 4. The console prints `Open <url> and approve this server. Code: KX7P-42MD. Expires in 10 minutes.`
 5. Open the link. Check the name, platform, versions, IP address, and time. Pick the network, then approve or deny.
 6. The console prints `Linked to <network> as <name>. Remote plugin changes are off; run pp control enable to allow them.`
