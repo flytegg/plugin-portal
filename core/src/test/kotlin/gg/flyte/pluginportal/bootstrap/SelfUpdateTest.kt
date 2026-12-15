@@ -815,16 +815,141 @@ class SelfUpdateTest {
         assertContentEquals(running, File(host.dataFolder, "self-update/previous.jar").readBytes())
     }
 
-    @Test fun `a healthy start promotes this JAR even when it already staged the next one`() {
+    @Test fun `a healthy start keeps the older backup until a replacement is actually staged`() {
         val host = host("4.0.1")
         val state = File(host.dataFolder, "self-update").apply { mkdirs() }
-        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        val previous = File(state, "previous.jar").apply { writeBytes(jar("4.0.0")) }
         File(state, "previous.version").writeText("4.0.0")
         val update = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", update))), null)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        assertContentEquals(jar("4.0.0"), previous.readBytes())
         serve(manifest(listOf(entry("4.0.2", update))), update)
-        SelfUpdate(host).apply { boot(); enabling(); started() }
-        assertEquals("4.0.1", File(state, "previous.version").readText())
-        assertContentEquals(host.jarFile.readBytes(), File(state, "previous.jar").readBytes())
+        updater.recheck()
+        assertContentEquals(host.jarFile.readBytes(), previous.readBytes())
+    }
+
+    @Test fun `a first clean start promotes the running JAR if its replacement is already staged`() {
+        val host = host("4.0.1")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val previous = File(state, "previous.jar").apply { writeBytes(jar("4.0.0")) }
+        File(state, "previous.version").writeText("4.0.0")
+        File(state, "failed-versions").writeText("4.0.1\n4.0.3")
+        val update = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", update))), update)
+        val updater = SelfUpdate(host).apply { boot(); enabling() }
+        assertContentEquals(jar("4.0.0"), previous.readBytes())
+        updater.started()
+        assertEquals(setOf("4.0.3"), updater.failedVersions())
+        assertContentEquals(host.jarFile.readBytes(), previous.readBytes())
+    }
+
+    @Test fun `two kills with no backup still allow the owner to run upgrade`() {
+        val host = host("4.0.1").apply { keys = emptyMap() }
+        repeat(2) { SelfUpdate(host).apply { boot(); enabling() } }
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertTrue(recovery.enabling())
+        assertTrue(logs.any { "4.0.1" in it && "twice" in it && "no other version" in it && "/pp upgrade --yes" in it }, logs.toString())
+        recovery.started()
+        assertTrue(recovery.failedVersions().isEmpty())
+        assertFalse(File(host.dataFolder, "self-update/start-marker").exists())
+    }
+
+    @Test fun `recovery cannot replace a good backup with the twice failed running version`() {
+        val host = host("4.0.1")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val previous = File(state, "previous.jar").apply { writeBytes(jar("4.0.0")) }
+        File(state, "previous.version").writeText("4.0.0")
+        File(state, "healthy").writeText("4.0.1")
+        File(state, "start-marker").writeText("4.0.1\n2")
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", fix))), fix)
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertFalse(recovery.enabling())
+        assertContentEquals(fix, File(host.stagingDir, host.jarFile.name).readBytes())
+        assertContentEquals(jar("4.0.0"), previous.readBytes())
+    }
+
+    @Test fun `a failed backup is ineligible even if its sidecar still names a healthy version`() {
+        val host = host("4.0.2").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.1"))
+        File(state, "previous.version").writeText("4.0.0")
+        File(state, "failed-versions").writeText("4.0.1")
+        File(state, "start-marker").writeText("4.0.2\n2")
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+        assertTrue(recovery.enabling())
+    }
+
+    @Test fun `rollback uses the Velocity descriptor even with a stale version file`() {
+        val host = host("4.0.2", true, "velocity").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val earlier = jar("4.0.1")
+        File(state, "previous.jar").writeBytes(earlier)
+        File(state, "previous.version").writeText("4.0.2")
+        File(state, "start-marker").writeText("4.0.2\n2")
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertContentEquals(earlier, host.jarFile.readBytes())
+        assertFalse(recovery.enabling())
+        assertTrue(logs.any { "Restored 4.0.1" in it })
+    }
+
+    @Test fun `a failed restore leaves the gate open and names both paths for manual recovery`() {
+        val host = host("4.0.1", true, "velocity").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val backup = File(state, "previous.jar").apply { writeBytes(jar("4.0.0")) }
+        File(state, "previous.version").writeText("4.0.0")
+        File(state, "start-marker").writeText("4.0.1\n2")
+        host.jarFile.delete()
+        host.jarFile.mkdir() // a directory cannot be replaced by a file
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertTrue(recovery.enabling())
+        assertTrue(logs.any { backup.absolutePath in it && host.jarFile.absolutePath in it && "proxy" in it }, logs.toString())
+        assertTrue(backup.isFile)
+    }
+
+    @Test fun `Sponge publishes a complete update from a temporary file in mods and names the server`() {
+        val host = host("4.0.0", true, "sponge")
+        val fix = spongeJar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", fix, servers = listOf("sponge")))), fix)
+        val updater = SelfUpdate(host).apply { boot() }
+        val mods = host.jarFile.parentFile.toPath()
+        mods.fileSystem.newWatchService().use { watch ->
+            mods.register(watch, java.nio.file.StandardWatchEventKinds.ENTRY_CREATE)
+            updater.applyOwnPending()
+            assertContentEquals(fix, host.jarFile.readBytes())
+            val created = assertNotNull(watch.poll(2, TimeUnit.SECONDS)).pollEvents().map { it.context().toString() }
+            assertTrue(created.any { it.endsWith(".part") }, created.toString())
+            assertFalse(created.any { it.endsWith(".jar") && it != host.jarFile.name })
+        }
+        assertTrue(logs.any { "Restart the server" in it }, logs.toString())
+    }
+
+    @Test fun `a failed staged recovery on Sponge leaves the installed path and pending fix for the owner`() {
+        val host = host("4.0.0", true, "sponge")
+        val fix = spongeJar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", fix, servers = listOf("sponge")))), fix)
+        File(host.dataFolder, "self-update/start-marker").apply { parentFile.mkdirs(); writeText("4.0.0\n2") }
+        host.jarFile.delete()
+        host.jarFile.mkdir()
+        val recovery = SelfUpdate(host).apply { boot() }
+        val pending = File(host.stagingDir, host.jarFile.name)
+        assertTrue(recovery.enabling())
+        assertContentEquals(fix, pending.readBytes())
+        assertTrue(logs.any { pending.absolutePath in it && host.jarFile.absolutePath in it && "server" in it }, logs.toString())
+    }
+
+    @Test fun `boot clears abandoned download and backup copies without touching unrelated files`() {
+        val host = host("4.0.0", true, "velocity").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val parts = listOf(File(state, "PluginPortal-123.part"), File(state, "previous-123.part"),
+            File(host.jarFile.parentFile, "PluginPortal-123.part"))
+        parts.forEach { it.writeText("partial") }
+        val other = File(state, "other.part").apply { writeText("keep") }
+        SelfUpdate(host).boot()
+        assertTrue(parts.none { it.exists() })
+        assertTrue(other.isFile)
     }
 
     @Test fun `the next version records the prior version's second crash before checking for updates`() {
@@ -989,7 +1114,7 @@ class SelfUpdateTest {
 
     private fun host(version: String, applyOwnPending: Boolean = false, platform: String = "paper", minecraft: String = "1.21.4"): SelfUpdate.Host {
         val plugins = File(root, "plugins").apply { mkdirs() }
-        val jar = File(plugins, "PluginPortal.jar").apply { writeBytes(jar("running $version")) }
+        val jar = File(plugins, "PluginPortal.jar").apply { writeBytes(if (platform == "sponge") spongeJar(version) else jar(version)) }
         return SelfUpdate.Host(
             logger, File(plugins, "PluginPortal"), jar, File(plugins, if (applyOwnPending) "PluginPortal/pending-updates" else "update"),
             version, platform, minecraft, "pp", applyOwnPending,

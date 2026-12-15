@@ -220,11 +220,10 @@ public final class SelfUpdate {
             crashedTwice = unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK;
             if (crashedTwice) addFailedVersion(host.version);
             if (host.jarFile.isFile()) runningHash = sha256(host.jarFile);
-            // Older builds downloaded here. Paper scans even files without a .jar suffix.
-            File[] leftovers = host.stagingDir.listFiles((dir, name) -> name.matches("PluginPortal-[0-9]+\\.part"));
-            if (leftovers != null) for (File part : leftovers) {
-                if (part.isFile()) Files.deleteIfExists(part.toPath());
-            }
+            // Paper scans even files without a .jar suffix. Older builds downloaded there.
+            cleanParts(host.stagingDir, "PluginPortal-");
+            cleanParts(stateDir, "(?:PluginPortal|previous)-");
+            if (host.applyOwnPending) cleanParts(host.jarFile.getAbsoluteFile().getParentFile(), "PluginPortal-");
             Decision decision = check(installedChannel(host.version), false);
             log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
             if (decision.action == Action.NOTIFY) notified = decision.target.version;
@@ -242,6 +241,14 @@ public final class SelfUpdate {
         } finally {
             // Give a signed fix priority over the backup, even after a crash. Recover offline too.
             if (crashedTwice) failed();
+        }
+    }
+
+    private void cleanParts(File directory, String prefix) {
+        File[] parts = directory.listFiles((dir, name) -> name.matches(prefix + "[0-9]+\\.part"));
+        if (parts == null) return;
+        for (File part : parts) {
+            if (part.isFile() && !part.delete()) log(Level.WARNING, "Could not remove unfinished update " + part + ".");
         }
     }
 
@@ -292,7 +299,7 @@ public final class SelfUpdate {
         }
     }
 
-    /** Return false on a recovery boot. Otherwise count this callback until it completes. */
+    /** Skip enable only when recovery put a replacement in place. Otherwise count this callback until it completes. */
     public boolean enabling() {
         if (rolledBack) return false;
         try {
@@ -332,8 +339,10 @@ public final class SelfUpdate {
     public synchronized void started() {
         try {
             Files.deleteIfExists(new File(stateDir, "start-marker").toPath());
+            Set<String> failed = failedVersions();
+            if (failed.remove(host.version)) write(new File(stateDir, "failed-versions"), String.join("\n", failed));
             write(new File(stateDir, "healthy"), host.version);
-            rememberPrevious();
+            if (pending != null) rememberPrevious();
         } catch (Throwable t) {
             fail("Could not clear the Plugin Portal start marker: " + describe(t));
         }
@@ -437,7 +446,6 @@ public final class SelfUpdate {
             return pendingFile;
         }
         try {
-            rememberPrevious();
             host.stagingDir.mkdirs();
             File part = File.createTempFile("PluginPortal-", ".part", stateDir);
             try {
@@ -448,6 +456,11 @@ public final class SelfUpdate {
                     if (stopped.getAsBoolean()) return null;
                     move(part, pendingFile);
                     pending = release;
+                    try {
+                        rememberPrevious();
+                    } catch (IOException e) {
+                        fail("Could not save the rollback copy of Plugin Portal " + host.version + ": " + describe(e));
+                    }
                 }
             } finally {
                 Files.deleteIfExists(part.toPath());
@@ -463,15 +476,43 @@ public final class SelfUpdate {
 
     /** Velocity and Sponge leave updates revocable until shutdown, even after an unclean stop. */
     public void applyOwnPending() {
-        Release staged = pending;
-        if (!host.applyOwnPending || staged == null) return;
+        if (host.applyOwnPending && pending != null) installPending();
+    }
+
+    private boolean installPending() {
         try {
-            if (!staged.sha256.equals(sha256(pendingFile))) throw new IOException("SHA-256 mismatch");
-            move(pendingFile, host.jarFile);
-            pending = null;
-            log(Level.WARNING, "Applied the staged Plugin Portal JAR. Restart the proxy to load it.");
-        } catch (Throwable t) {
-            fail("Could not apply the staged Plugin Portal JAR: " + describe(t) + ". It stays in " + host.stagingDir.getName() + ".");
+            replaceJar(pendingFile, pending.sha256);
+        } catch (IOException e) {
+            fail("Could not apply the staged Plugin Portal JAR: " + describe(e));
+            return false;
+        }
+        pending = null;
+        if (!pendingFile.delete()) log(Level.WARNING, "Could not remove the applied update " + pendingFile + ".");
+        log(Level.WARNING, "Applied the staged Plugin Portal JAR. Restart the " + serverType() + " to load it.");
+        return true;
+    }
+
+    private String serverType() {
+        return "velocity".equals(host.platform) ? "proxy" : "server";
+    }
+
+    /** Rename on the destination filesystem. Paper scans every file in its update folder, even .part files. */
+    private void replaceJar(File source, String expectedHash) throws IOException {
+        File target = host.applyOwnPending ? host.jarFile : pendingFile;
+        File directory = host.applyOwnPending ? target.getAbsoluteFile().getParentFile() : stateDir;
+        if (!host.applyOwnPending) host.stagingDir.mkdirs();
+        File part = File.createTempFile("PluginPortal-", ".part", directory);
+        try {
+            Files.copy(source.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            if (expectedHash != null && !expectedHash.equals(sha256(part))) throw new IOException("SHA-256 mismatch");
+            try {
+                move(part, target);
+            } catch (IOException e) {
+                throw new IOException(describe(e) + ". Stop the " + serverType() + ", copy " + source.getAbsolutePath()
+                        + " over " + host.jarFile.getAbsolutePath() + " and start the " + serverType() + " again.", e);
+            }
+        } finally {
+            Files.deleteIfExists(part.toPath());
         }
     }
 
@@ -834,11 +875,7 @@ public final class SelfUpdate {
             }
             String mainClass;
             if ("sponge".equals(platform)) {
-                Map<String, Object> plugin = null;
-                for (Object p : list(jsonEntry(jar, "META-INF/sponge_plugins.json").get("plugins"), "sponge_plugins.json plugins")) {
-                    if (p instanceof Map && "pluginportal".equals(((Map<?, ?>) p).get("id"))) plugin = object(p, "plugin");
-                }
-                if (plugin == null) throw new IOException("its sponge_plugins.json has no pluginportal plugin");
+                Map<String, Object> plugin = spongePlugin(jar);
                 expect("sponge_plugins.json", "entrypoint", plugin.get("entrypoint"), SPONGE_MAIN);
                 expect("sponge_plugins.json", "version", plugin.get("version"), release.version);
                 mainClass = SPONGE_MAIN;
@@ -864,6 +901,39 @@ public final class SelfUpdate {
             }
             int needs = javaNeeded(jar, mainClass);
             if (needs > java) throw new IOException("it needs Java " + needs + " and this server runs Java " + java + ", so the server would refuse it");
+        }
+    }
+
+    private static Map<String, Object> spongePlugin(JarFile jar) throws IOException {
+        try {
+            for (Object plugin : list(jsonEntry(jar, "META-INF/sponge_plugins.json").get("plugins"), "sponge_plugins.json plugins")) {
+                if (plugin instanceof Map && "pluginportal".equals(((Map<?, ?>) plugin).get("id"))) return object(plugin, "plugin");
+            }
+            throw new IOException("its sponge_plugins.json has no pluginportal plugin");
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    /** A crash can leave previous.version one write behind previous.jar. Trust the loader's descriptor. */
+    private String jarVersion(File file) throws IOException {
+        try (JarFile jar = new JarFile(file)) {
+            Object version;
+            if ("sponge".equals(host.platform)) {
+                version = spongePlugin(jar).get("version");
+            } else if ("velocity".equals(host.platform)) {
+                Map<String, Object> descriptor = jsonEntry(jar, "velocity-plugin.json");
+                expect("velocity-plugin.json", "id", descriptor.get("id"), "pluginportal");
+                version = descriptor.get("version");
+            } else {
+                String yml = new String(entryBytes(jar, "plugin.yml"), StandardCharsets.UTF_8);
+                expect("plugin.yml", "name", yamlValue(yml, null, "name"), "PluginPortal");
+                version = yamlValue(yml, null, "version");
+            }
+            if (!(version instanceof String) || !VERSION.matcher((String) version).matches()) {
+                throw new IOException("missing or invalid Plugin Portal version in " + file);
+            }
+            return (String) version;
         }
     }
 
@@ -944,44 +1014,44 @@ public final class SelfUpdate {
      */
     private void rollback() throws IOException {
         if (rolledBack) return;
-        rolledBack = true;
         addFailedVersion(host.version);
         if (pending != null) {
-            log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Plugin Portal " + pending.version
-                    + " is staged; restart to load it. Plugin Portal won't install " + host.version + " again.");
-            if (host.applyOwnPending) applyOwnPending();
-            return;
+            String version = pending.version;
+            rolledBack = !host.applyOwnPending || installPending();
+            if (rolledBack) {
+                log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Restart the "
+                        + serverType() + " to load Plugin Portal " + version + ".");
+                return;
+            }
+        } else {
+            File previous = new File(stateDir, "previous.jar");
+            if (previous.isFile()) {
+                try {
+                    String version = jarVersion(previous);
+                    if (!failedVersions().contains(version)) {
+                        replaceJar(previous, null);
+                        rolledBack = true;
+                        log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Restored " + version
+                                + ". Restart the " + serverType() + " to load it.");
+                        return;
+                    }
+                } catch (IOException e) {
+                    fail("Could not restore the last working Plugin Portal JAR: " + describe(e));
+                }
+            }
         }
-        File previous = new File(stateDir, "previous.jar");
-        File previousVersion = new File(stateDir, "previous.version");
-        String version = previousVersion.isFile() ? read(previousVersion).trim() : null;
-        if (!previous.isFile() || version == null || version.equals(host.version)) {
-            log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row, and there is no earlier JAR to restore. "
-                    + "It won't install this version again; checking for a newer release.");
-            return;
-        }
-        host.stagingDir.mkdirs();
-        File part = File.createTempFile("PluginPortal-", ".part", stateDir);
-        try {
-            Files.copy(previous.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            move(part, host.applyOwnPending ? host.jarFile : pendingFile);
-        } finally {
-            Files.deleteIfExists(part.toPath());
-        }
-        log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Restored " + version
-                + "; restart to load it. Plugin Portal won't install " + host.version + " again.");
+        log(Level.WARNING, "Plugin Portal " + host.version + " did not finish starting twice. There is no other version to go back to. "
+                + "Check the startup errors and run /" + host.command + " upgrade --yes to install an available fix.");
     }
 
     /** Preserve the last healthy bytes, or the owner's original install until one starts cleanly. */
     private void rememberPrevious() throws IOException {
-        if (runningHash == null || rolledBack) return;
+        if (runningHash == null || rolledBack || failedVersions().contains(host.version)) return;
         File healthy = new File(stateDir, "healthy");
         boolean startedHere = healthy.isFile() && read(healthy).trim().equals(host.version);
         File previous = new File(stateDir, "previous.jar");
         File version = new File(stateDir, "previous.version");
-        if (previous.isFile() && version.isFile()) {
-            if (!startedHere || (host.version.equals(read(version).trim()) && runningHash.equals(sha256(previous)))) return;
-        }
+        if (previous.isFile() && (!startedHere || runningHash.equals(sha256(previous)))) return;
         stateDir.mkdirs();
         File part = File.createTempFile("previous-", ".part", stateDir);
         try {
