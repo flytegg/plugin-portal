@@ -993,6 +993,19 @@ class SelfUpdateTest {
         assertFalse(logs.any { "no other version" in it || "Copy " in it })
     }
 
+    @Test fun `Velocity recovery applies a verified pending fix without promising a later clean stop`() {
+        val host = host("4.0.0", true, "velocity")
+        val fix = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", fix))), fix)
+        SelfUpdate(host).boot()
+        File(host.dataFolder, "self-update/start-marker").writeText("4.0.0\n2")
+        logs.clear()
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertFalse(recovery.enabling())
+        assertContentEquals(fix, host.jarFile.readBytes())
+        assertFalse(logs.any { "clean stop" in it }, logs.toString())
+    }
+
     @Test fun `a staged fix at recovery asks for one restart on Velocity`() {
         val host = host("4.0.1", true, "velocity")
         File(host.dataFolder, "self-update/start-marker").apply { parentFile.mkdirs(); writeText("4.0.1\n2") }

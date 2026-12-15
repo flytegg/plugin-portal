@@ -248,6 +248,7 @@ public final class SelfUpdate {
             if (host.applyOwnPending) cleanParts(host.jarFile.getAbsoluteFile().getParentFile(), "PluginPortal-");
             Decision decision = check(installedChannel(host.version), false);
             if (decision.action == Action.STAGE && alreadyStaged(decision)) {
+                if (crashedTwice) return decision; // Recovery applies it immediately and gives its own restart step.
                 String when = host.applyOwnPending ? "It applies at the next clean stop." : "It loads on the next restart.";
                 log(Level.INFO, "Kept the verified Plugin Portal " + decision.target.version + " update. " + when);
                 return decision;
