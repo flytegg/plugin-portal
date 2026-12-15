@@ -1,6 +1,8 @@
 package gg.flyte.pluginportal.bootstrap
 
 import com.sun.net.httpserver.HttpServer
+import gg.flyte.pluginportal.common.runtime.StagedUpdates
+import gg.flyte.pluginportal.common.types.enums.ServerType
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetSocketAddress
@@ -21,6 +23,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -608,7 +611,8 @@ class SelfUpdateTest {
         SelfUpdate(host).apply { boot(); enabling() } // the server dies while enabling
         SelfUpdate(host).apply { boot(); enabling() } // and again
         assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
-        SelfUpdate(host).boot()
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertFalse(recovery.enabling(), "a twice-failed version must not enable again")
 
         assertContentEquals(previous, File(host.stagingDir, "PluginPortal.jar").readBytes())
         assertEquals("4.0.1", File(state, "failed-versions").readText().trim())
@@ -649,7 +653,9 @@ class SelfUpdateTest {
         File(state, "healthy").writeText("4.0.0")
 
         SelfUpdate(host).boot() // stages 4.0.1, then the proxy is killed before its shutdown move
-        SelfUpdate(host).boot() // the JVM runs 4.0.0 again; boot moves 4.0.1 onto the JAR and checks again
+        val restarted = SelfUpdate(host).apply { boot() }
+        assertContentEquals(running, host.jarFile.readBytes())
+        restarted.applyOwnPending()
 
         assertContentEquals(update, host.jarFile.readBytes())
         assertEquals("4.0.0", File(state, "previous.version").readText())
@@ -704,16 +710,17 @@ class SelfUpdateTest {
         assertContentEquals(previous, host.jarFile.readBytes()) // the next start loads 4.0.0
     }
 
-    @Test fun `Velocity moves its own staged JAR into place`() {
+    @Test fun `Velocity never installs an abandoned JAR without a trusted manifest`() {
         val host = host("4.0.0", applyOwnPending = true).apply { keys = emptyMap() }
+        val running = host.jarFile.readBytes()
         val staged = jar("staged")
         host.stagingDir.mkdirs()
         File(host.stagingDir, "PluginPortal.jar").writeBytes(staged)
 
-        SelfUpdate(host).boot()
+        SelfUpdate(host).apply { boot(); applyOwnPending() }
 
-        assertContentEquals(staged, host.jarFile.readBytes())
-        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+        assertContentEquals(running, host.jarFile.readBytes())
+        assertContentEquals(staged, File(host.stagingDir, "PluginPortal.jar").readBytes())
     }
 
     @Test fun `a forced downgrade never crosses the minimum for rollout`() {
@@ -740,6 +747,28 @@ class SelfUpdateTest {
         }
     }
 
+    @Test fun `a download never opens a temporary file in the server update directory`() {
+        val host = host("4.0.0")
+        val bytes = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", bytes))), null)
+        var visible = emptyList<String>()
+        routes["/PluginPortal.jar"] = {
+            visible = host.stagingDir.list().orEmpty().toList()
+            it.respond(bytes)
+        }
+        assertNotNull(SelfUpdate(host).boot().staged)
+        assertTrue(visible.isEmpty(), visible.toString())
+    }
+
+    @Test fun `boot clears only leftover updater partials`() {
+        val host = host("4.0.0").apply { keys = emptyMap(); stagingDir.mkdirs() }
+        val old = File(host.stagingDir, "PluginPortal-12345.part").apply { writeBytes(jar("4.0.1")) }
+        val other = File(host.stagingDir, "Other-12345.part").apply { writeText("busy") }
+        SelfUpdate(host).boot()
+        assertFalse(old.exists())
+        assertTrue(other.exists())
+    }
+
     @Test fun `a competing Paper descriptor cannot override plugin yml`() {
         assertTrue("paper-plugin.yml" in refused(jar("4.0.1", paper = true)))
     }
@@ -748,6 +777,125 @@ class SelfUpdateTest {
         for (missing in listOf("SelfUpdate", "PortalEntry")) {
             assertTrue(missing in refused(jar("4.0.1", missing = missing)))
         }
+    }
+
+    @Test fun `generic staging leaves Plugin Portal for the bootstrap under any filename`() {
+        for (type in listOf(ServerType.VELOCITY, ServerType.SPONGE)) {
+            val host = host("4.0.0", applyOwnPending = true)
+            fun bytes(version: String) = if (type == ServerType.SPONGE) spongeJar(version) else jar(version)
+            host.jarFile.writeBytes(bytes("4.0.0"))
+            val running = host.jarFile.readBytes()
+            host.stagingDir.mkdirs()
+            val pending = File(host.stagingDir, "Custom.jar").apply { writeBytes(bytes("4.0.1")) }
+            val errors = StagedUpdates.apply(host.stagingDir, host.jarFile.parentFile, File(root, "backups"), listOf(type))
+            assertTrue(errors.isEmpty(), errors.toString())
+            assertTrue(pending.isFile, type.name)
+            assertContentEquals(running, host.jarFile.readBytes())
+        }
+    }
+
+    @Test fun `a later change on disk cannot become the running version's backup`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host)
+        val running = host.jarFile.readBytes()
+        updater.boot()
+        updater.enabling()
+        host.jarFile.writeBytes(update)
+        updater.started()
+        serve(manifest(listOf(entry("4.0.2", jar("4.0.2"), path = "/offline"))), null)
+        updater.recheck()
+        assertContentEquals(running, File(host.dataFolder, "self-update/previous.jar").readBytes())
+    }
+
+    @Test fun `a healthy start promotes this JAR even when it already staged the next one`() {
+        val host = host("4.0.1")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        File(state, "previous.version").writeText("4.0.0")
+        val update = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", update))), update)
+        SelfUpdate(host).apply { boot(); enabling(); started() }
+        assertEquals("4.0.1", File(state, "previous.version").readText())
+        assertContentEquals(host.jarFile.readBytes(), File(state, "previous.jar").readBytes())
+    }
+
+    @Test fun `the next version records the prior version's second crash before checking for updates`() {
+        val host = host("4.0.2")
+        File(host.dataFolder, "self-update/start-marker").apply { parentFile.mkdirs(); writeText("4.0.1\n2") }
+        val bad = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", bad)), bad = listOf("4.0.2")), bad)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        assertEquals(setOf("4.0.1"), updater.failedVersions())
+        assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+    }
+
+    @Test fun `a pulled update is removed even when its replacement fails to download`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host).apply { boot() }
+        serve(manifest(listOf(entry("4.0.2", jar("4.0.2"), path = "/offline")), minSafe = "4.0.2"), null)
+        updater.recheck()
+        assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+        assertTrue("404" in updater.lastError())
+    }
+
+    @Test fun `a manual check withdraws a pulled download`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host).apply { boot() }
+        serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
+        updater.check("stable", true)
+        assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+    }
+
+    @Test fun `a manual decision cannot overwrite a later signed pull`() {
+        val host = host("4.0.0")
+        val first = jar("4.0.1")
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.1", first))), first)
+        val updater = SelfUpdate(host)
+        val old = updater.check("stable", true)
+        serve(manifest(listOf(entry("4.0.2", fix, path = "/fix")), bad = listOf("4.0.1"), updated = "2026-12-09T00:00:00Z"), null)
+        routes["/fix"] = { it.respond(fix) }
+        updater.recheck()
+        assertFailsWith<java.io.IOException> { updater.stage(old) }
+        assertContentEquals(fix, File(host.stagingDir, host.jarFile.name).readBytes())
+    }
+
+    @Test fun `an abandoned update can be withdrawn at boot or before shutdown`() {
+        for (pullAtBoot in listOf(true, false)) {
+            val host = host("4.0.0", applyOwnPending = true, platform = "velocity")
+            val running = host.jarFile.readBytes()
+            val update = jar("4.0.1")
+            serve(manifest(listOf(entry("4.0.1", update))), update)
+            SelfUpdate(host).boot()
+            fun pull() = serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
+            if (pullAtBoot) pull()
+            val updater = SelfUpdate(host).apply { boot() }
+            if (!pullAtBoot) { pull(); updater.recheck() }
+            updater.applyOwnPending()
+            assertContentEquals(running, host.jarFile.readBytes())
+            assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+        }
+    }
+
+    @Test fun `an abandoned automatic update may not retry a twice failed release`() {
+        val host = host("4.0.0", applyOwnPending = true, platform = "velocity")
+        val running = host.jarFile.readBytes()
+        val update = jar("4.0.1")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(update) }
+        File(host.dataFolder, "self-update/start-marker").apply { parentFile.mkdirs(); writeText("4.0.1\n2") }
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host).apply { boot(); applyOwnPending() }
+        assertContentEquals(running, host.jarFile.readBytes())
+        assertFalse(pending.exists())
+        updater.stage(updater.check("stable", true))
+        updater.applyOwnPending()
+        assertContentEquals(update, host.jarFile.readBytes())
     }
 
     // Fixtures

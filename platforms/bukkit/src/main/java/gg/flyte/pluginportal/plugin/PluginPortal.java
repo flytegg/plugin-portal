@@ -35,7 +35,10 @@ public class PluginPortal extends JavaPlugin {
     @Override
     public void onEnable() {
         if (selfUpdate == null) onLoad();
-        if (selfUpdate != null) selfUpdate.enabling();
+        if (selfUpdate != null && !selfUpdate.enabling()) {
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         try {
             portal = (PortalEntry) Class.forName("gg.flyte.pluginportal.plugin.BukkitPortal", true, getClassLoader())
                     .getConstructor(JavaPlugin.class, File.class)

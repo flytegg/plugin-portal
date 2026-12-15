@@ -19,6 +19,8 @@ object StagedUpdates {
                 staged.requireCompatibleJar(serverTypes)
                 val metadata = requireNotNull(staged.getPluginYML(serverTypes))
                 val identity = metadata.pluginIdentity
+                // Only the bootstrap may apply its own update, after checking for signed pulls.
+                if (identity == "pluginportal") return@forEach
                 require(identity != null) { "Missing plugin identity" }
                 val candidates = plugins.listFiles { file -> file.isFile && file.extension == "jar" }.orEmpty().filter {
                     val existing = it.getPluginYML(serverTypes)

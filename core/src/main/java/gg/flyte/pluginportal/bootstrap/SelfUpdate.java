@@ -7,9 +7,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -93,10 +91,10 @@ public final class SelfUpdate {
         int java = Runtime.version().feature();
 
         /**
-         * @param stagingDir Bukkit's update folder, or Velocity's pending-updates directory.
+         * @param stagingDir Bukkit's update folder, or the pending-updates directory on Velocity and Sponge.
          * @param platform paper, folia, spigot, velocity or sponge.
          * @param minecraft the server's Minecraft version; null on a proxy.
-         * @param applyOwnPending true on Velocity, which has no update folder: the bootstrap moves its own staged JAR into place.
+         * @param applyOwnPending true on Velocity and Sponge, where the bootstrap applies its own update.
          */
         public Host(Logger logger, File dataFolder, File jarFile, File stagingDir, String version, String platform,
                     String minecraft, String command, boolean applyOwnPending) {
@@ -181,19 +179,18 @@ public final class SelfUpdate {
     private final File stateDir;
     private volatile Decision last;
     private volatile String lastError;
-    /** The version this process staged for the next start (an update or the rollback copy), or null. */
-    private volatile String stagedVersion;
-    /** This process moved another JAR onto {@code host.jarFile}, so the file on disk is no longer the one running. */
-    private volatile boolean jarReplaced;
+    private final File pendingFile;
+    /** Only a release verified by this bootstrap may replace the installed file at shutdown. */
+    private volatile Release pending;
+    private String runningHash;
     private volatile boolean rolledBack;
     /** The last version a check told operators about without staging it. */
     private volatile String notified;
-    /** The last manifest a check accepted. */
-    private volatile Manifest lastManifest;
 
     public SelfUpdate(Host host) {
         this.host = host;
         this.stateDir = new File(host.dataFolder, "self-update");
+        this.pendingFile = new File(host.stagingDir, host.jarFile.getName());
     }
 
     /** The last check's decision, or null when none finished. */
@@ -215,16 +212,21 @@ public final class SelfUpdate {
      */
     public synchronized Decision boot() {
         installed = this;
+        boolean crashedTwice = false;
         try {
             stateDir.mkdirs();
-            if (host.applyOwnPending) applyOwnPending();
-            // A start that killed the server while enabling never reached failed(): catch up on it here. The check
-            // still runs: a newer release that hasn't failed here replaces the rollback copy.
-            if (unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK) rollback();
+            crashedTwice = unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK;
+            if (crashedTwice) addFailedVersion(host.version);
+            if (host.jarFile.isFile()) runningHash = sha256(host.jarFile);
+            // Older builds downloaded here. Paper scans even files without a .jar suffix.
+            File[] leftovers = host.stagingDir.listFiles((dir, name) -> name.matches("PluginPortal-[0-9]+\\.part"));
+            if (leftovers != null) for (File part : leftovers) {
+                if (part.isFile()) Files.deleteIfExists(part.toPath());
+            }
             Decision decision = check(installedChannel(host.version), false);
             log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
             if (decision.action == Action.NOTIFY) notified = decision.target.version;
-            if (decision.action == Action.STAGE) {
+            if (decision.action == Action.STAGE && !alreadyStaged(decision)) {
                 try {
                     stage(decision);
                 } catch (IOException | RuntimeException alreadyLogged) {
@@ -235,7 +237,17 @@ public final class SelfUpdate {
         } catch (Throwable t) {
             fail("Could not check for Plugin Portal updates: " + describe(t) + ". Plugin Portal keeps running and checks again on the next start.");
             return null;
+        } finally {
+            // Give a signed fix priority over the backup, even after a crash. Recover offline too.
+            if (crashedTwice) failed();
         }
+    }
+
+    private boolean alreadyStaged(Decision decision) {
+        Release staged = pending;
+        if (staged == null || compareVersions(decision.target.version, staged.version) > 0) return false;
+        if (decision.target.version.equals(staged.version)) decision.staged = pendingFile;
+        return true;
     }
 
     /**
@@ -247,16 +259,6 @@ public final class SelfUpdate {
     public synchronized Decision recheck() {
         try {
             Decision decision = check(installedChannel(host.version), false);
-            String staged = stagedVersion;
-            Manifest manifest = lastManifest;
-            if (staged != null && manifest != null && decision.action != Action.STAGE && pulled(manifest, staged)) {
-                // Pulled after it was staged: it must not load at the next restart.
-                Files.deleteIfExists(new File(host.stagingDir, host.jarFile.getName()).toPath());
-                stagedVersion = null;
-                log(Level.WARNING, "Plugin Portal " + staged + " was pulled after it was staged, so it was removed. Plugin Portal "
-                        + host.version + " keeps running.");
-                return decision;
-            }
             if (decision.action == Action.NONE) return null;
             if (decision.action == Action.NOTIFY) {
                 if (decision.target.version.equals(notified)) return null;
@@ -264,8 +266,7 @@ public final class SelfUpdate {
                 log(Level.WARNING, decision.reason);
                 return decision;
             }
-            if (staged != null && !pulled(manifest, staged)
-                    && (staged.equals(decision.target.version) || compareVersions(decision.target.version, staged) < 0)) return null;
+            if (alreadyStaged(decision)) return null;
             log(Level.WARNING, decision.reason);
             try {
                 stage(decision);
@@ -279,13 +280,26 @@ public final class SelfUpdate {
         }
     }
 
-    /** Right before the rest of Plugin Portal enables: count this start as failed until {@link #started} clears it. */
-    public void enabling() {
+    /** Return false on a recovery boot. Otherwise count this callback until it completes. */
+    public boolean enabling() {
+        if (rolledBack) return false;
         try {
             stateDir.mkdirs();
             writeMarker(unfinishedStarts() + 1);
         } catch (Throwable t) {
             fail("Could not write the Plugin Portal start marker: " + describe(t));
+        }
+        return true;
+    }
+
+    /** Sponge completed one startup callback. A kill between callbacks is not a plugin failure. */
+    public void awaitingEnable() {
+        try {
+            int before = unfinishedStarts() - 1;
+            if (before > 0) writeMarker(before);
+            else Files.deleteIfExists(new File(stateDir, "start-marker").toPath());
+        } catch (Throwable t) {
+            fail("Could not clear the Plugin Portal start marker: " + describe(t));
         }
     }
 
@@ -303,10 +317,11 @@ public final class SelfUpdate {
     }
 
     /** Plugin Portal enabled without an error: clear the start marker and remember this version as healthy. */
-    public void started() {
+    public synchronized void started() {
         try {
             Files.deleteIfExists(new File(stateDir, "start-marker").toPath());
             write(new File(stateDir, "healthy"), host.version);
+            rememberPrevious();
         } catch (Throwable t) {
             fail("Could not clear the Plugin Portal start marker: " + describe(t));
         }
@@ -324,30 +339,64 @@ public final class SelfUpdate {
         }
         Manifest manifest = parseManifest(signed.manifest);
         acceptNewest(manifest.updated);
-        lastManifest = manifest;
+        last = null;
+        Set<String> failed = failedVersions();
+        reconcilePending(manifest, failed);
         lastError = null;
-        return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failedVersions(),
+        return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failed,
                 host.platform, host.minecraft, host.java, host.command));
+    }
+
+    /** Revalidate an update left by a kill against the signed bytes before it can be applied. */
+    private void reconcilePending(Manifest manifest, Set<String> failed) throws IOException {
+        if (!pendingFile.isFile()) {
+            pending = null;
+            return;
+        }
+        Release staged = pending;
+        if (staged == null) {
+            String hash = sha256(pendingFile);
+            for (Release release : manifest.releases) {
+                if (release.sha256.equals(hash) && runsOn(release, host.platform)) {
+                    staged = release;
+                    break;
+                }
+            }
+            if (staged == null || failed.contains(staged.version) || host.version.equals(staged.version)) {
+                // An abandoned file has no current owner approval to retry a failed version.
+                if (host.applyOwnPending) Files.deleteIfExists(pendingFile.toPath());
+                return;
+            }
+        }
+        if (pulled(manifest, staged.version)) {
+            pending = null;
+            Files.deleteIfExists(pendingFile.toPath());
+            log(Level.WARNING, "Plugin Portal " + staged.version + " was pulled after it was staged, so it was removed. Plugin Portal "
+                    + host.version + " keeps running.");
+        } else if (pending == null) {
+            checkJar(pendingFile, staged, host.platform, host.minecraft, host.java);
+            pending = staged;
+        }
     }
 
     /** Downloads, checks and stages the decision's target. Throws with a reason when it can't. */
     public synchronized File stage(Decision decision) throws IOException {
+        if (decision != last) throw new IOException("The update changed. Run /" + host.command + " upgrade again.");
         Release release = decision.target;
-        File target = new File(host.stagingDir, host.jarFile.getName());
-        if (target.isFile() && target.length() == release.size && release.sha256.equals(sha256(target))) {
+        if (pending != null && pending.sha256.equals(release.sha256)) {
             log(Level.INFO, "Plugin Portal " + release.version + " is already staged. It loads on the next restart.");
-            decision.staged = target;
-            stagedVersion = release.version;
-            return target;
+            decision.staged = pendingFile;
+            return pendingFile;
         }
         try {
             rememberPrevious();
             host.stagingDir.mkdirs();
-            File part = File.createTempFile("PluginPortal-", ".part", host.stagingDir);
+            File part = File.createTempFile("PluginPortal-", ".part", stateDir);
             try {
                 download(release, part);
                 checkJar(part, release, host.platform, host.minecraft, host.java);
-                move(part, target);
+                move(part, pendingFile);
+                pending = release;
             } finally {
                 Files.deleteIfExists(part.toPath());
             }
@@ -356,18 +405,18 @@ public final class SelfUpdate {
             throw e;
         }
         log(Level.WARNING, "Staged Plugin Portal " + release.version + " (signature and SHA-256 checked). It loads on the next restart.");
-        decision.staged = target;
-        stagedVersion = release.version;
-        return target;
+        decision.staged = pendingFile;
+        return pendingFile;
     }
 
-    /** Velocity: moves this JAR's staged replacement into place. Safe while running; it loads on the next start. */
+    /** Velocity and Sponge leave updates revocable until shutdown, even after an unclean stop. */
     public void applyOwnPending() {
-        File staged = new File(host.stagingDir, host.jarFile.getName());
-        if (!staged.isFile()) return;
+        Release staged = pending;
+        if (!host.applyOwnPending || staged == null) return;
         try {
-            move(staged, host.jarFile);
-            jarReplaced = true;
+            if (!staged.sha256.equals(sha256(pendingFile))) throw new IOException("SHA-256 mismatch");
+            move(pendingFile, host.jarFile);
+            pending = null;
             log(Level.WARNING, "Applied the staged Plugin Portal JAR. Restart the proxy to load it.");
         } catch (Throwable t) {
             fail("Could not apply the staged Plugin Portal JAR: " + describe(t) + ". It stays in " + host.stagingDir.getName() + ".");
@@ -821,9 +870,13 @@ public final class SelfUpdate {
         File marker = new File(stateDir, "start-marker");
         if (!marker.isFile()) return 0;
         String[] lines = read(marker).split("\n");
-        if (lines.length < 2 || !lines[0].equals(host.version)) return 0;
+        if (lines.length < 2) return 0;
         try {
-            return Integer.parseInt(lines[1].trim());
+            int starts = Integer.parseInt(lines[1].trim());
+            if (lines[0].equals(host.version)) return starts;
+            if (starts >= FAILED_STARTS_BEFORE_ROLLBACK) addFailedVersion(lines[0]);
+            Files.deleteIfExists(marker.toPath());
+            return 0;
         } catch (NumberFormatException e) {
             return 0;
         }
@@ -841,9 +894,10 @@ public final class SelfUpdate {
         if (rolledBack) return;
         rolledBack = true;
         addFailedVersion(host.version);
-        if (stagedVersion != null) {
-            log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Plugin Portal " + stagedVersion
+        if (pending != null) {
+            log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Plugin Portal " + pending.version
                     + " is staged; restart to load it. Plugin Portal won't install " + host.version + " again.");
+            if (host.applyOwnPending) applyOwnPending();
             return;
         }
         File previous = new File(stateDir, "previous.jar");
@@ -855,38 +909,34 @@ public final class SelfUpdate {
             return;
         }
         host.stagingDir.mkdirs();
-        File part = File.createTempFile("PluginPortal-", ".part", host.stagingDir);
+        File part = File.createTempFile("PluginPortal-", ".part", stateDir);
         try {
             Files.copy(previous.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            move(part, new File(host.stagingDir, host.jarFile.getName()));
+            move(part, host.applyOwnPending ? host.jarFile : pendingFile);
         } finally {
             Files.deleteIfExists(part.toPath());
         }
-        stagedVersion = version;
-        // Velocity and Sponge: put it in place now, so a start killed before the shutdown move doesn't load this JAR again.
-        if (host.applyOwnPending) applyOwnPending();
         log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Restored " + version
                 + "; restart to load it. Plugin Portal won't install " + host.version + " again.");
     }
 
-    /**
-     * Before staging an update, keeps the installed JAR to roll back to. A version that started cleanly here
-     * replaces the copy. One that hasn't yet keeps an existing copy, and becomes the copy only when there is
-     * none (a fresh install: the JAR the owner installed beats nothing). Never copies a JAR this process moved
-     * into place: that file is not the version running.
-     */
+    /** Preserve the last healthy bytes, or the owner's original install until one starts cleanly. */
     private void rememberPrevious() throws IOException {
-        if (!host.jarFile.isFile() || jarReplaced) return;
+        if (runningHash == null || rolledBack) return;
         File healthy = new File(stateDir, "healthy");
         boolean startedHere = healthy.isFile() && read(healthy).trim().equals(host.version);
-        boolean haveCopy = new File(stateDir, "previous.jar").isFile() && new File(stateDir, "previous.version").isFile();
-        if (!startedHere && haveCopy) return;
+        File previous = new File(stateDir, "previous.jar");
+        File version = new File(stateDir, "previous.version");
+        if (previous.isFile() && version.isFile()) {
+            if (!startedHere || (host.version.equals(read(version).trim()) && runningHash.equals(sha256(previous)))) return;
+        }
         stateDir.mkdirs();
         File part = File.createTempFile("previous-", ".part", stateDir);
         try {
             Files.copy(host.jarFile.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            move(part, new File(stateDir, "previous.jar"));
-            write(new File(stateDir, "previous.version"), host.version);
+            if (!runningHash.equals(sha256(part))) return;
+            move(part, previous);
+            write(version, host.version);
         } finally {
             Files.deleteIfExists(part.toPath());
         }
@@ -1026,13 +1076,7 @@ public final class SelfUpdate {
     }
 
     private static void move(File from, File to) throws IOException {
-        Path source = from.toPath();
-        Path target = to.toPath();
-        try {
-            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
-        }
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 
     private static String read(File file) throws IOException {

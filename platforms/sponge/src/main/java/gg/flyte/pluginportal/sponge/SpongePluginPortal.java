@@ -48,9 +48,9 @@ public final class SpongePluginPortal {
     @Listener
     public void construct(ConstructPluginEvent event) {
         File pending = new File(dataDirectory, "pending-updates");
-        File[] before = pending.listFiles((dir, name) -> name.endsWith(".jar"));
-        boolean hadPending = before != null && before.length > 0;
         File jar = ownJar();
+        File[] before = pending.listFiles((dir, name) -> name.endsWith(".jar") && (jar == null || !name.equals(jar.getName())));
+        boolean hadPending = before != null && before.length > 0;
         try {
             if (jar == null) throw new IOException("could not find Plugin Portal's JAR in the mods folder");
             String minecraft = Sponge.platform().minecraftVersion().name();
@@ -60,30 +60,36 @@ public final class SpongePluginPortal {
         } catch (Throwable t) {
             logger.log(Level.WARNING, "[self-update] Could not start the updater: " + t, t);
         }
+        if (selfUpdate != null && !selfUpdate.enabling()) return;
         try {
             portal = (SpongeEntry) Class.forName("gg.flyte.pluginportal.sponge.SpongePortal", true, getClass().getClassLoader())
                     .getConstructor(PluginContainer.class, File.class, File.class, boolean.class)
                     .newInstance(container, dataDirectory, jar, hadPending);
+            if (selfUpdate != null) selfUpdate.awaitingEnable();
         } catch (Throwable t) {
-            // Loading the rest of Plugin Portal is part of starting it: count this start as failed.
-            if (selfUpdate != null) selfUpdate.enabling();
             failed(t);
         }
     }
 
     @Listener
     public void registerCommands(RegisterCommandEvent<Command.Raw> event) {
-        if (portal != null) portal.registerCommands(event);
+        if (portal == null || (selfUpdate != null && !selfUpdate.enabling())) return;
+        try {
+            portal.registerCommands(event);
+            if (selfUpdate != null) selfUpdate.awaitingEnable();
+        } catch (Throwable t) {
+            portal = null;
+            failed(t);
+        }
     }
 
     @Listener
     public void started(StartedEngineEvent<Server> event) {
-        if (portal == null) return;
-        if (selfUpdate != null) selfUpdate.enabling();
+        if (portal == null || (selfUpdate != null && !selfUpdate.enabling())) return;
         try {
             portal.enable();
         } catch (Throwable t) {
-            portal = null;
+            disable();
             failed(t);
             return;
         }
@@ -92,13 +98,17 @@ public final class SpongePluginPortal {
 
     @Listener
     public void stopping(StoppingEngineEvent<Server> event) {
+        disable();
+        if (selfUpdate != null) selfUpdate.applyOwnPending();
+    }
+
+    private void disable() {
         try {
             if (portal != null) portal.disable();
         } catch (Throwable t) {
             logger.log(Level.WARNING, "Plugin Portal did not stop cleanly: " + t, t);
         }
-        // The rest of Plugin Portal applies staged JARs itself; this covers its own JAR when that didn't run.
-        if (selfUpdate != null) selfUpdate.applyOwnPending();
+        portal = null;
     }
 
     private void failed(Throwable t) {

@@ -36,10 +36,11 @@ public final class VelocityPluginPortal {
     @Subscribe
     public void initialize(ProxyInitializeEvent event) {
         File pending = new File(dataDirectory, "pending-updates");
-        File[] before = pending.listFiles((dir, name) -> name.endsWith(".jar"));
-        boolean hadPending = before != null && before.length > 0;
+        boolean hadPending = false;
         try {
             File jar = new File(VelocityPluginPortal.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            File[] before = pending.listFiles((dir, name) -> name.endsWith(".jar") && !name.equals(jar.getName()));
+            hadPending = before != null && before.length > 0;
             String version = proxy.getPluginManager().getPlugin("pluginportal")
                     .flatMap(p -> p.getDescription().getVersion()).orElse("unknown");
             selfUpdate = new SelfUpdate(new SelfUpdate.Host(logger, dataDirectory, jar, pending, version, "velocity", null, "ppv", true));
@@ -47,7 +48,7 @@ public final class VelocityPluginPortal {
         } catch (Throwable t) {
             logger.log(Level.WARNING, "[self-update] Could not start the updater: " + t, t);
         }
-        if (selfUpdate != null) selfUpdate.enabling();
+        if (selfUpdate != null && !selfUpdate.enabling()) return;
         try {
             portal = (PortalEntry) Class.forName("gg.flyte.pluginportal.velocity.VelocityPortal", true, getClass().getClassLoader())
                     .getConstructor(ProxyServer.class, File.class, Object.class, boolean.class)
@@ -70,7 +71,6 @@ public final class VelocityPluginPortal {
         } catch (Throwable t) {
             logger.log(Level.WARNING, "Plugin Portal did not stop cleanly: " + t, t);
         }
-        // The rest of Plugin Portal applies staged JARs itself; this covers its own JAR when that didn't run.
         if (selfUpdate != null) selfUpdate.applyOwnPending();
     }
 }
