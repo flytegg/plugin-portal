@@ -35,7 +35,9 @@ class VersionSupportLabelTest {
 
     @Test
     fun `proxies fall back to server types and unknown support is omitted`() {
-        assertTrue("velocity" in hover("""{"minecraftVersions":[],"servers":["velocity"]}"""))
+        val proxy = hover("""{"minecraftVersions":[],"servers":["velocity"]}""")
+        assertTrue("velocity" in proxy)
+        assertFalse("Folia" in proxy)
         val noServers = hover("""{"minecraftVersions":["1.21.11","1.21.9"],"servers":[]}""")
         assertTrue("1.21.9 - 1.21.11" in noServers)
         assertFalse("Folia" in noServers)

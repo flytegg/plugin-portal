@@ -3,6 +3,8 @@ package gg.flyte.pluginportal.common.util
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.types.*
+import gg.flyte.pluginportal.common.types.enums.ServerPlatform
+import gg.flyte.pluginportal.common.types.enums.ServerType
 import gg.flyte.pluginportal.common.v4.V4Resolve
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
@@ -217,7 +219,9 @@ internal fun versionTooltip(answer: V4Resolve?): Component {
         else -> "${releases.last()} - ${releases.first()}"
     }
     if (support.isNotEmpty()) lines += wrapHover("Supports: $support").map(::textSecondary)
-    if (servers.isNotEmpty()) {
+    // Folia support only means something for a build that runs on Bukkit-family servers, not on a proxy.
+    val bukkitFamily = setOf(ServerPlatform.BUKKIT, ServerPlatform.PAPER, ServerPlatform.FOLIA)
+    if (servers.any { server -> ServerType.entries.any { it.name.equals(server, ignoreCase = true) && it.platform in bukkitFamily } }) {
         val folia = if ("folia" in servers) text("Yes", NamedTextColor.GREEN) else text("No", NamedTextColor.RED)
         lines += Component.empty().append(textSecondary("Supports Folia: ")).append(folia)
     }
