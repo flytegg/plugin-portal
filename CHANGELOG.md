@@ -21,7 +21,8 @@
 - Keep the older working backup when startup fails with a fix pending. Close only resources that started. Re-enabling Plugin Portal no longer waits for a cancelled download.
 - Prefer the newest release that has not failed twice here in the console, `/pp info` and `/pp upgrade`. Only `/pp upgrade` offers a retry when no other update fits. It warns before the retry.
 - Explain rollback after the first failed start. Give manual replacement steps once when there is no backup. Show any skipped update notice at the next check after recovery.
-- Name the Sponge console in the action log.
+- Write installs to the action history again, and name the Sponge console there.
+- The `/pp upgrade` button fills in `/pp upgrade --yes` for you to confirm instead of running it.
 - Turn automatic updates off for empty or unknown `AUTOMATICALLY_UPDATE_PPP` values. Omitting the setting keeps them on.
 - Send no license key data with telemetry. Keyless `/pp info` links to the account's API keys.
 - Support Minecraft 26.4.
