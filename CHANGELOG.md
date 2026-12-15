@@ -1,6 +1,22 @@
 # Changelog
 
-## 4.0.0-beta.2 (unreleased)
+## 4.0.0-beta.3 (unreleased)
+
+- Name managed JARs with `JarNames` in `config.yml`: a format with `{plugin-name}`, `{source}` and `{version}`, and groups per plugin. Updates are staged under the installed name. Plugin Portal renames only the JARs it named, only when the server stops, and never onto a file that exists.
+- Follow a plugin's JAR when the owner replaces it by hand. Two JARs for one plugin hold its updates, and `list`, `update` and `recognize` name both files.
+- Download into a `.part` file, so a crash never leaves a half-written JAR in `plugins/`.
+- Keep tracked plugins when a JAR or the plugins folder can't be read, and let other plugins install, update and uninstall. Name the file and give permission advice.
+- Check both the installed and the staged JAR before an external uninstall, and say how to finish a refused one.
+- Refuse `/pp reload` while a plugin change is saving.
+- Accept `remove` as an alias for `uninstall`.
+- Say when a search got no answer, instead of "No plugin matches".
+- Check for Plugin Portal updates every 12 hours, not only at startup.
+- Self-update: keep the last JAR that started cleanly as the rollback copy, count failed starts on Sponge, refuse a JAR this server can't load, never stage a pulled release or one below the minimum, and withdraw a staged update when its release is pulled.
+- Read `AUTOMATICALLY_UPDATE_PPP` the way YAML writes booleans.
+- Send no license key data with telemetry. Keyless `/pp info` links to the account's API keys.
+- Support Minecraft 26.4.
+
+## 4.0.0-beta.2 (2026-12-12)
 
 - Give `--from` the short form `-F` on install, view, search, and platform.
 - Add `--exact` (`-e`) to `search`. It keeps only plugins with the full name, as on view and install.
