@@ -61,6 +61,11 @@ jobs:
         run: ./gradlew test
       - name: Build and verify both JARs
         run: ./gradlew :distribution:verifyUniversalJar :distribution:verifyAdventureAbi :distribution-sponge:verifySpongeJar
+      - name: Check marketplace routes before uploading
+        run: |
+          for jar in distribution{,-sponge}/build/unshrunk/*.jar; do
+            python3 -I scripts/check-marketplace-routes.py "$jar"
+          done
       - name: Upload the main JAR
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
