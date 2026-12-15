@@ -335,31 +335,44 @@ public final class SelfUpdate {
         boolean belowMin = m.minSafeVersion != null && compareVersions(current, m.minSafeVersion) < 0;
         boolean forced = bad || belowMin;
         Release best = null;
+        // A forced move prefers what this install is in the rollout for, and falls back to any good release.
+        Release bestOutsideRollout = null;
         String unmetReason = null;
+        String failedHere = null;
         for (Release r : m.releases) {
-            if (r.version.equals(current) || m.badVersions.contains(r.version) || failed.contains(r.version) || r.paused) continue;
+            if (r.version.equals(current) || m.badVersions.contains(r.version) || r.paused) continue;
             if (!"stable".equals(r.channel) && !"beta".equals(channel)) continue;
             boolean newer = compareVersions(r.version, current) > 0;
+            // The owner asking for an update skips the gradual rollout, but never a release still at 0%.
+            boolean offered = manual ? r.percent > 0 : bucket(installId, r.version) < r.percent;
             if (forced) {
                 if (belowMin && compareVersions(r.version, m.minSafeVersion) < 0) continue;
                 if (!bad && !newer) continue;
             } else {
-                if (!newer) continue;
-                // The owner asking for an update skips the gradual rollout, but never a release still at 0%.
-                boolean offered = manual ? r.percent > 0 : bucket(installId, r.version) < r.percent;
-                if (!offered) continue;
+                if (!newer || !offered) continue;
             }
             String unmet = unmet(r, platform, minecraft, java);
             if (unmet != null) {
                 unmetReason = r.version + " " + unmet;
                 continue;
             }
+            // A version that failed to start here twice is only installed again when the owner asks for it.
+            if (failed.contains(r.version) && !manual) {
+                if (failedHere == null || compareVersions(r.version, failedHere) > 0) failedHere = r.version;
+                continue;
+            }
+            if (forced && !offered) {
+                if (bestOutsideRollout == null || compareVersions(r.version, bestOutsideRollout.version) > 0) bestOutsideRollout = r;
+                continue;
+            }
             if (best == null || compareVersions(r.version, best.version) > 0) best = r;
         }
+        if (best == null) best = bestOutsideRollout;
         String why = bad ? "Plugin Portal " + current + " was pulled"
                 : belowMin ? "Plugin Portal " + current + " is below the minimum safe version " + m.minSafeVersion : null;
         if (best == null) {
-            String skipped = unmetReason == null ? "" : " (" + unmetReason + ")";
+            String skipped = failedHere != null ? " (" + failedHere + " failed to start here twice; run /" + command + " upgrade --yes to try it again)"
+                    : unmetReason == null ? "" : " (" + unmetReason + ")";
             if (forced) return new Decision(Action.NONE, null, true, why + ", but no safe release fits this server" + skipped + ".");
             return new Decision(Action.NONE, null, false, "Plugin Portal " + current + " is up to date on the " + channel + " channel" + skipped + ".");
         }

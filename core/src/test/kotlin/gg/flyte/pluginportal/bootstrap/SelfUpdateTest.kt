@@ -129,6 +129,28 @@ class SelfUpdateTest {
         assertEquals("4.0.2", d.target.version)
     }
 
+    @Test fun `a forced move takes the newest release this install is in the rollout for, else the newest good one`() {
+        val pulled = parsed(entry("4.0.0", jar("a")), entry("4.0.1", jar("b")), entry("4.0.2", jar("c"), percent = 0), bad = listOf("4.0.1"))
+        assertEquals("4.0.0", decide(pulled, current = "4.0.1").target.version)
+        val belowMin = parsed(entry("4.0.1", jar("a")), entry("4.0.2", jar("b"), percent = 0), minSafe = "4.0.1")
+        assertEquals("4.0.1", decide(belowMin, current = "4.0.0", auto = false).target.version)
+        val bucket = SelfUpdate.bucket("install-1", "4.0.2")
+        fun rollout(percent: Int) = parsed(entry("4.0.0", jar("a")), entry("4.0.1", jar("b")), entry("4.0.2", jar("c"), percent = percent), bad = listOf("4.0.1"))
+        assertEquals("4.0.0", decide(rollout(bucket), current = "4.0.1").target.version)
+        assertEquals("4.0.2", decide(rollout(bucket + 1), current = "4.0.1").target.version)
+        // Nothing this install is in the rollout for: the newest good release.
+        val none = parsed(entry("4.0.1", jar("b")), entry("4.0.2", jar("c"), percent = 0), bad = listOf("4.0.1"))
+        assertEquals("4.0.2", decide(none, current = "4.0.1").target.version)
+    }
+
+    @Test fun `the owner's upgrade offers a version that failed to start here, and the startup check says why it skipped it`() {
+        val m = parsed(entry("4.0.1", jar("a")))
+        assertEquals("4.0.1", decide(m, manual = true, failed = setOf("4.0.1")).target.version)
+        val automatic = decide(m, failed = setOf("4.0.1"))
+        assertNull(automatic.target)
+        assertTrue("4.0.1" in automatic.reason && "upgrade" in automatic.reason, automatic.reason)
+    }
+
     @Test fun `stable installs never get beta, the beta channel gets both`() {
         val m = parsed(entry("4.1.0-beta.1", jar("b"), channel = "beta"), entry("4.0.1", jar("s")))
         assertEquals("4.0.1", decide(m).target.version)
