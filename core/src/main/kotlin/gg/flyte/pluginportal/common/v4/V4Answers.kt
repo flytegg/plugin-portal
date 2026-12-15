@@ -90,10 +90,10 @@ fun V4Resolve.refusal(stays: String? = null): String = refusalParts(stays).toStr
 
 /**
  * Three lines at most, in the API's order. Versions that share a reason share a line, the newest three:
- * "5.12.3, 5.12.2, 5.12.1: built for folia/paper/velocity, not spigot."
+ * "5.12.3, 5.12.2, 5.12.1: built for folia/paper/velocity, not spigot." Several builds of one version are named once.
  */
 private fun reasonLines(skips: List<V4Skip>): List<String> = skips.groupBy { it.why }.entries.take(3)
-    .map { (why, versions) -> "${versions.take(3).joinToString(", ") { it.version }}: $why." }
+    .map { (why, versions) -> "${versions.map { it.version }.distinct().take(3).joinToString(", ")}: $why." }
 
 /**
  * The picked JAR's dependencies the catalog knows, matched by the name in `depend:`. A hint then installs the

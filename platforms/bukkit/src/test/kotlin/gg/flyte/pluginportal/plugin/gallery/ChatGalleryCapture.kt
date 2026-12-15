@@ -145,6 +145,10 @@ class ChatGalleryCapture {
         multiverseAddon("ZvZ8Rd8H", "Multiverse-Inventories", "Separate inventories per world group."),
         simple("multiverse-core", "Multiverse-Core", "Multiverse", "World management.", 3_904_120, "5.3.0"),
         simple("worldguard", "WorldGuard", "EngineHub", "Protect regions of your world.", 3_620_550, "7.0.14"),
+        // Three newer builds under one version number, none for this Minecraft version.
+        plugin("bordergen", "BorderGen", modrinth("bordergen", "BorderGen", "Mapmakers", "Pre-generates the world inside a border.", 64_310,
+            (1..3).map { version("1.5.120", "BorderGen", minecraft = listOf("1.8.8")).copy(releasedAt = Date(released.time + it)) } +
+                version("1.4.40", "BorderGen"))),
     )
 
     private fun multiverseAddon(id: String, name: String, description: String) = plugin(name.lowercase(), name,
@@ -398,6 +402,9 @@ class ChatGalleryCapture {
             gg.flyte.pluginportal.common.managers.ExternalPluginManager.reload()
         })
 
+        add("update-same-number", "Update: three newer builds share one version number", "/pp update BorderGen", before = {
+            LocalPluginCache.add(local("bordergen", "BorderGen", "1.4.40")); LocalPluginCache.save()
+        })
         add("search-unreachable", "Search while the catalog gives no answer", "/pp search LuckPerms", before = { api.searchDown = true })
         add("install-unreachable", "Install while the catalog gives no answer", "/pp install ViaVersion")
         add("console-install-unreachable", "Console: install while the catalog gives no answer", "/pp install ViaVersion", console = true)

@@ -101,6 +101,19 @@ class V4AnswersTest {
     ), null, alternative = V4Alternative("spigot", "5.12.2"))
 
     @Test
+    fun `builds that share a version number are named once, before the three-version limit`() {
+        val why = "needs Minecraft 26.1 or newer"
+        // Five builds with three numbers, as a project with one build per server type lists them.
+        val builds = listOf("1.5.120", "1.5.120", "1.5.120", "1.5.119", "1.5.118")
+            .mapIndexed { index, number -> V4Skip("ver_$index", number, why, "--force") }
+        val answer = V4Resolve(V4ProjectRef("prj_chunky", "Chunky"), null, "up to date", builds, null)
+
+        assertEquals("1.5.120, 1.5.119, 1.5.118: $why.", answer.skippedText())
+        assertEquals(listOf("1.5.120, 1.5.119, 1.5.118: $why."), answer.refusalParts().reasons)
+        assertEquals("1.5.120: $why.", answer.copy(skipped = builds.take(3)).skippedText())
+    }
+
+    @Test
     fun `a refusal merges versions that share a reason, then names the marketplace that fits, without prereleases`() {
         assertEquals(listOf(
             "No version of ViaVersion fits this server.",
