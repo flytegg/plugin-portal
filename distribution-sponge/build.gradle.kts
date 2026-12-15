@@ -73,10 +73,12 @@ tasks.named("jar") { enabled = false }
 
 val spongeJar = layout.file(shrinkJar.map { task -> task.outputs.files.filter { it.extension == "jar" }.singleFile })
 
+val checkMarketplaceRoutes = registerMarketplaceRouteCheck(shadowJar.flatMap { it.archiveFile })
+
 val verifySpongeJar by tasks.registering {
     group = "verification"
     description = "Fails if the Sponge JAR misses its entry point, carries another platform, or bundles an unrelocated package."
-    dependsOn(shrinkJar)
+    dependsOn(shrinkJar, checkMarketplaceRoutes)
     val artifact = spongeJar
     inputs.file(artifact)
     doLast {

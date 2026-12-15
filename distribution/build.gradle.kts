@@ -74,9 +74,11 @@ hangarPublish {
     }
 }
 
+val checkMarketplaceRoutes = registerMarketplaceRouteCheck(tasks.shadowJar.flatMap { it.archiveFile })
+
 val verifyUniversalJar by tasks.registering {
     group = "verification"
-    dependsOn(shrinkJar)
+    dependsOn(shrinkJar, checkMarketplaceRoutes)
     val artifact = universalJar
     inputs.file(artifact)
     doLast {

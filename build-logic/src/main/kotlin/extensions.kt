@@ -1,7 +1,21 @@
 import org.gradle.api.Project
+import org.gradle.api.file.RegularFile
 import org.gradle.api.plugins.JavaPluginExtension
+import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.Exec
+import org.gradle.api.tasks.TaskProvider
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import java.io.ByteArrayOutputStream
+
+/** Checks the unshrunk JAR, so a retired marketplace client fails the build even when no command calls it. */
+fun Project.registerMarketplaceRouteCheck(unshrunkJar: Provider<RegularFile>): TaskProvider<Exec> =
+    tasks.register("checkMarketplaceRoutes", Exec::class.java) {
+        group = "verification"
+        description = "Fails if the JAR calls a marketplace route other than the v4 resolver."
+        inputs.file(unshrunkJar)
+        workingDir(rootProject.projectDir)
+        doFirst { commandLine("python3", "-I", "scripts/check-marketplace-routes.py", unshrunkJar.get().asFile.path) }
+    }
 
 fun Project.latestCommitHash(): String {
     return runGitCommand(listOf("rev-parse", "--short", "HEAD"))
