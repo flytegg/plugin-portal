@@ -17,6 +17,7 @@ import gg.flyte.pluginportal.common.v4.V4Api
 import gg.flyte.pluginportal.common.v4.V4PluginUpdate
 import gg.flyte.pluginportal.common.v4.V4Server
 import gg.flyte.pluginportal.common.v4.logText
+import gg.flyte.pluginportal.common.v4.retryMessage
 import gg.flyte.pluginportal.common.v4.toPlugin
 import java.util.concurrent.TimeUnit
 
@@ -105,38 +106,44 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         else "$subject Run $command list --outdated to see ${if (count == 1) "it" else "them"}, then $command update <name>." to "$command list --outdated"
     }
 
-    /** [server] keeps plugins with a build for that server type; null keeps every type. */
-    fun getFilteredPlugins(prefix: String, platform: MarketplacePlatform? = null, server: V4Server? = V4Server.current()): List<Plugin> =
-        API.getPlugins(prefix, platform = platform, server = server)?.toList() ?: listOf()
+    /** [server] keeps plugins with a build for that server type; null keeps every type. An empty list is the API's answer, never a failed search. */
+    fun getFilteredPlugins(prefix: String, platform: MarketplacePlatform? = null, server: V4Server? = V4Server.current()): V4Answer<List<Plugin>> =
+        API.getPlugins(prefix, platform = platform, server = server)
     fun getCachedPluginById(platform: MarketplacePlatform, platformId: String): Plugin? = pluginCache[PlatformId(platformId, platform)]
-    fun getOrFetchPluginById(platform: MarketplacePlatform, platformId: String): Plugin? {
-        val hit = getCachedPluginById(platform, platformId)
-        if (hit != null) return hit
+
+    /** The plugin with that listing; a problem when the catalog has none, a failure when it gave no answer. */
+    fun getOrFetchPluginById(platform: MarketplacePlatform, platformId: String): V4Answer<Plugin> {
+        getCachedPluginById(platform, platformId)?.let { return V4Answer.Ok(it) }
         val lookupId = PlatformId(platformId, platform)
-        val remote = API.getPluginByPlatformId(lookupId) ?: findPluginByPlatformQuery(platform, platformId)
-        if (remote == null) {
-            pp.logger.warning("MarketplaceCache failed to fetch ($platform $platformId)")
-            return null
+        val listed = API.getPluginByPlatformId(lookupId)
+        // The catalog answered that it has no such listing ID: a name or ID that differs only in case or punctuation still finds it.
+        val remote = if (listed is V4Answer.Problem) findPluginByPlatformQuery(platform, platformId, listed) else listed
+        when (remote) {
+            is V4Answer.Ok -> putPlugin(remote.value, lookupId)
+            else -> pp.logger.warning("MarketplaceCache failed to fetch ($platform $platformId)")
         }
-        putPlugin(remote, lookupId)
         return remote
     }
 
     fun refreshPluginById(platform: MarketplacePlatform, platformId: String): Plugin? {
         val lookupId = PlatformId(platformId, platform)
-        val remote = API.getPluginByPlatformId(lookupId) ?: return null
+        val remote = API.getPluginByPlatformId(lookupId).orNull() ?: return null
         putPlugin(remote, lookupId)
         return remote
     }
 
-    private fun findPluginByPlatformQuery(platform: MarketplacePlatform, query: String): Plugin? {
+    /** [notListed] is the catalog's own answer, returned when the search finds no exact match either. */
+    private fun findPluginByPlatformQuery(platform: MarketplacePlatform, query: String, notListed: V4Answer.Problem): V4Answer<Plugin> {
         val normalizedQuery = query.normalizedLookup()
         // An exact match: the install's resolve, not the search, says whether it fits the server.
-        return getFilteredPlugins(query, platform, server = null)
-            .firstOrNull { plugin ->
+        return when (val found = getFilteredPlugins(query, platform, server = null)) {
+            is V4Answer.Ok -> found.value.firstOrNull { plugin ->
                 plugin.name.normalizedLookup() == normalizedQuery ||
                     plugin.platform(platform)?.platformId?.normalizedLookup() == normalizedQuery
-            }
+            }?.let { V4Answer.Ok(it) } ?: notListed
+            is V4Answer.Problem -> found
+            is V4Answer.Failed -> found
+        }
     }
 
     fun putPlugin(plugin: Plugin, primaryPlatformId: PlatformId? = null) {
@@ -166,16 +173,25 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
         when {
             nameIsId || projectId -> {
                 // A prj_ ID, or without a marketplace any v4 ref: marketplace:id or an old ID.
-                val plugin = if (platform == null || projectId) V4Api.project(name).orNull()?.toPlugin() else getOrFetchPluginById(platform, name)
-                plugin?.let { ifSingle(it) } ?: audience.sendFailure("No plugin found")
+                val found = if (platform == null || projectId) V4Api.project(name).map { it.toPlugin() } else getOrFetchPluginById(platform, name)
+                when (found) {
+                    is V4Answer.Ok -> ifSingle(found.value)
+                    is V4Answer.Problem -> audience.sendFailure("No plugin found")
+                    is V4Answer.Failed -> audience.sendFailure(found.retryMessage())
+                }
             }
 
             else -> {
-                val found = resolvePluginSearch(name, getFilteredPlugins(name, platform, server), exact)
+                /** The search's results, or null once [audience] knows the search got no answer. */
+                fun searched(server: V4Server?): List<Plugin>? = when (val answer = getFilteredPlugins(name, platform, server)) {
+                    is V4Answer.Ok -> answer.value
+                    else -> null.also { audience.sendFailure(answer.retryMessage()) }
+                }
+                val found = resolvePluginSearch(name, searched(server) ?: return@async, exact)
                 // Nothing for this server: a plugin with exactly that name for another server type still answers,
                 // so the install refuses it with the reason instead of claiming no plugin has that name.
                 val resolution = if (found != SearchResolution.NotFound || server == null) found
-                    else resolvePluginSearch(name, getFilteredPlugins(name, platform, server = null), exactOnly = true)
+                    else resolvePluginSearch(name, searched(null) ?: return@async, exactOnly = true)
                 when (resolution) {
                     SearchResolution.NotFound -> audience.sendFailure("No plugin matches \"$name\". Try a shorter name or another marketplace.")
                     is SearchResolution.Exact -> ifSingle(resolution.plugin)

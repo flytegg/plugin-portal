@@ -398,6 +398,10 @@ class ChatGalleryCapture {
             gg.flyte.pluginportal.common.managers.ExternalPluginManager.reload()
         })
 
+        add("search-unreachable", "Search while the catalog gives no answer", "/pp search LuckPerms", before = { api.searchDown = true })
+        add("install-unreachable", "Install while the catalog gives no answer", "/pp install ViaVersion")
+        add("console-install-unreachable", "Console: install while the catalog gives no answer", "/pp install ViaVersion", console = true)
+
         for (scenario in scenarios) {
             try {
                 when (scenario.id) {

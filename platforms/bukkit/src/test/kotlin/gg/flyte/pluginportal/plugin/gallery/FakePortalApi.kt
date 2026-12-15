@@ -52,6 +52,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     @Volatile var lastUpdates: JsonObject? = null
     /** Serves JARs that differ from the hashes /v4 answers with, as a compromised mirror would. */
     @Volatile var tamperDownloads = false
+    /** Answers every search with HTTP 503, as the API does while it is down. */
+    @Volatile var searchDown = false
     /** Every request path, in arrival order, so tests can prove a call did or did not happen. */
     val requests = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
@@ -70,6 +72,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
             .associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8) }
         val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
         when {
+            path == "/v4/search" && searchDown -> exchange.reply(503, """{"message":"down"}""")
             path == "/v4/search" -> {
                 val q = query["q"].orEmpty()
                 val matches = plugins().filter { it.name.contains(q, ignoreCase = true) && runsOn(it, query["server"]) }

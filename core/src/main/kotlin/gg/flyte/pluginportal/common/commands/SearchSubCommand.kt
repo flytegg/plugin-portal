@@ -9,6 +9,8 @@ import gg.flyte.pluginportal.common.commands.lamp.MarketplaceSuggestionProvider
 import gg.flyte.pluginportal.common.commands.lamp.NoSuggestionProvider
 import gg.flyte.pluginportal.common.commands.lamp.fromArgument
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
+import gg.flyte.pluginportal.common.v4.V4Answer
+import gg.flyte.pluginportal.common.v4.retryMessage
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.async
 import net.kyori.adventure.audience.Audience
@@ -42,7 +44,11 @@ class SearchSubCommand {
     private fun search(audience: Audience, query: String, platform: MarketplacePlatform?, page: Int?, full: Boolean, exact: Boolean) {
         if (page != null && page < 1) return audience.sendFailure("Page must be at least 1")
         if (full && page != null) return audience.sendFailure("Use either --full or --page, not both")
-        val plugins = MarketplacePluginCache.getFilteredPlugins(query, platform)
+        val found = when (val answer = MarketplacePluginCache.getFilteredPlugins(query, platform)) {
+            is V4Answer.Ok -> answer.value
+            else -> return audience.sendFailure(answer.retryMessage())
+        }
+        val plugins = found
             // --exact matches the full name, ignoring case, as view and install do.
             .filter { !exact || it.name.equals(query, ignoreCase = true) }
             .let { matches -> with(MarketplacePluginCache) { matches.sortedByRelevance(query) } }

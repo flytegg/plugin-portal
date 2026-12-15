@@ -881,6 +881,28 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `a search that got no answer says so, asks once, and a real empty result still names the plugin`() {
+        publish("Fixture", "1.0")
+        api.searchDown = true
+        for (command in listOf("pp search Fixture", "pp install Fixture", "pp view Fixture", "pp install nolisting --from modrinth --byId")) {
+            api.requests.clear()
+            val reply = text(console(command))
+            assertTrue("could not reach the catalog" in reply && "HTTP 503" in reply, "$command: $reply")
+            assertFalse("No plugin" in reply, "$command: $reply")
+            assertEquals(1, api.requests.count { it == "/v4/search" }, "$command searched again after a failed search")
+        }
+        val action = com.google.gson.JsonObject().apply { addProperty("platform", "MODRINTH"); addProperty("id", "nolisting") }
+        val dashboard = gg.flyte.pluginportal.common.types.SocketActions().install.run(action)
+        assertTrue("could not reach the catalog" in dashboard.message!!, dashboard.message)
+        assertTrue(records("Fixture").isEmpty())
+
+        api.searchDown = false
+        assertTrue("No plugin matches \"Zyxwvut\"" in text(console("pp search Zyxwvut")))
+        assertTrue("No plugin matches \"Zyxwvut\"" in text(console("pp install Zyxwvut")))
+        assertTrue("No plugin found" in text(console("pp install nolisting --from modrinth --byId")))
+    }
+
+    @Test
     fun `with the API down, entitlement fails closed and locked commands download nothing`() {
         publish("Fixture", "1.0")
         console("pp install Fixture")

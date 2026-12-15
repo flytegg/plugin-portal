@@ -99,6 +99,7 @@ object TestServer {
         fixtures.clear()
         api.validKey = ""
         api.tamperDownloads = false
+        api.searchDown = false
         SearchPlugins.clear()
         ServerTargets.targets = LiveTargetSource
         LocalPluginCache.removeIf { it.name != plugin.name }

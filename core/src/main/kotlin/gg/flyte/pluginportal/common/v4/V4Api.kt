@@ -164,6 +164,13 @@ sealed interface V4Answer<out T> {
     data class Failed(val reason: String, val status: Int? = null, val requestId: String? = null, val cause: String? = null) : V4Answer<Nothing>
 
     fun orNull(): T? = (this as? Ok<T>)?.value
+
+    /** The same answer with its value changed; a problem or a failure stays what it is. */
+    fun <R> map(transform: (T) -> R): V4Answer<R> = when (this) {
+        is Ok -> Ok(transform(value))
+        is Problem -> this
+        is Failed -> this
+    }
 }
 
 /** What the plugin tells the API about the server: the real type, Minecraft version and Java major version. */
@@ -389,6 +396,9 @@ fun V4Answer<*>.failureMessage(): String = when (this) {
     is V4Answer.Problem -> detail
     is V4Answer.Failed -> "Plugin Portal could not reach the catalog: $reason."
 }
+
+/** [failureMessage] for a lookup the user can run again: no answer says so, where a problem is the API's own sentence. */
+fun V4Answer<*>.retryMessage(): String = failureMessage() + if (this is V4Answer.Failed) " Try again." else ""
 
 /** [failureMessage] plus what support needs to find the request: status, problem code, request ID and cause. */
 fun V4Answer<*>.logText(): String {

@@ -28,6 +28,7 @@ import gg.flyte.pluginportal.common.v4.logText
 import gg.flyte.pluginportal.common.v4.marketplaceOf
 import gg.flyte.pluginportal.common.v4.offeredChoice
 import gg.flyte.pluginportal.common.v4.refusal
+import gg.flyte.pluginportal.common.v4.retryMessage
 import gg.flyte.pluginportal.common.v4.knownDependencies
 import gg.flyte.pluginportal.common.v4.skippedText
 import gg.flyte.pluginportal.common.v4.text
@@ -51,8 +52,11 @@ class SocketActions {
             return@SocketAction PluginActionResponse(false, "Plugin already installed; use Update instead")
         }
         
-        val plugin = MarketplacePluginCache.getOrFetchPluginById(marketplacePlatform, id)
-            ?: return@SocketAction PluginActionResponse(false, "Plugin not found")
+        val plugin = when (val found = MarketplacePluginCache.getOrFetchPluginById(marketplacePlatform, id)) {
+            is V4Answer.Ok -> found.value
+            is V4Answer.Problem -> return@SocketAction PluginActionResponse(false, "Plugin not found")
+            is V4Answer.Failed -> return@SocketAction PluginActionResponse(false, found.retryMessage())
+        }
         val options = ChangeOptions(
             channel = channel,
             version = versionNumber,

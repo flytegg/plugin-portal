@@ -5,9 +5,9 @@ import gg.flyte.pluginportal.common.util.ExpiringCache
 import java.util.concurrent.TimeUnit
 
 /** Searches for plugins that fit this server. */
-object SearchPlugins : PluginSearches({ API.getPlugins(it) }) {
+object SearchPlugins : PluginSearches({ API.getPlugins(it).orNull()?.toTypedArray() }) {
     /** Searches every server type, for commands that target other servers. Its results stay apart from this server's. */
-    val anyServer = PluginSearches { API.getPlugins(it, server = null) }
+    val anyServer = PluginSearches { API.getPlugins(it, server = null).orNull()?.toTypedArray() }
 
     override fun clear() {
         super.clear()

@@ -103,18 +103,14 @@ object API {
 
     /**
      * `GET /v4/search`, drawn as 3.x plugins for the chat views. [platform] keeps projects listed there; [server]
-     * keeps projects with a build for that server type, and null keeps every type.
+     * keeps projects with a build for that server type, and null keeps every type. A search that got no answer
+     * stays a failure: only an answer with no projects means nothing matches.
      */
-    fun getPlugins(prefix: String? = null, limit: Int? = 50, platform: MarketplacePlatform? = null, server: V4Server? = V4Server.current()): Array<Plugin>? {
-        val query = prefix?.takeIf { it.isNotBlank() } ?: return emptyArray()
-        val page = when (val answer = V4Api.search(query.take(100), server, limit = limit ?: 50, marketplace = platform)) {
-            is V4Answer.Ok -> answer.value
-            else -> {
-                PluginPortalBase.plugin.logger.warning("Plugin search skipped: ${answer.logText()}")
-                return null
-            }
-        }
-        return page.data.orEmpty().map { it.toPlugin() }.toTypedArray()
+    fun getPlugins(prefix: String? = null, limit: Int? = 50, platform: MarketplacePlatform? = null, server: V4Server? = V4Server.current()): V4Answer<List<Plugin>> {
+        val query = prefix?.takeIf { it.isNotBlank() } ?: return V4Answer.Ok(emptyList())
+        val answer = V4Api.search(query.take(100), server, limit = limit ?: 50, marketplace = platform)
+        if (answer !is V4Answer.Ok) PluginPortalBase.plugin.logger.warning("Plugin search skipped: ${answer.logText()}")
+        return answer.map { page -> page.data.orEmpty().map { it.toPlugin() } }
     }
 
     /** Plugin Portal's own listing, for its self-update until it moves to `/v4/self`. */
@@ -192,13 +188,12 @@ object API {
 */
     // VERSION CHECK - ENDS
 
-    /** `GET /v4/projects/{marketplace:id}`; null when the catalog has no such listing or is unreachable. */
-    fun getPluginByPlatformId(platformId: PlatformId): Plugin? =
-        when (val answer = V4Api.project("${platformId.platform.v4Name}:${platformId.platformId}")) {
-            is V4Answer.Ok -> answer.value.toPlugin()
-            is V4Answer.Problem -> null
-            is V4Answer.Failed -> null.also { PluginPortalBase.plugin.logger.warning("Plugin lookup skipped for ${platformId.platform} ${platformId.platformId}: ${answer.logText()}") }
-        }
+    /** `GET /v4/projects/{marketplace:id}`; a problem when the catalog has no such listing, a failure when it gave no answer. */
+    fun getPluginByPlatformId(platformId: PlatformId): V4Answer<Plugin> {
+        val answer = V4Api.project("${platformId.platform.v4Name}:${platformId.platformId}")
+        if (answer is V4Answer.Failed) PluginPortalBase.plugin.logger.warning("Plugin lookup skipped for ${platformId.platform} ${platformId.platformId}: ${answer.logText()}")
+        return answer.map { it.toPlugin() }
+    }
 
     /** One project lookup per listing; null when the catalog is unreachable. */
     fun getAllPluginsByPlatformIds(platformIds: List<PlatformId>): Map<MarketplacePlatform, Map<String, Plugin?>>? {
