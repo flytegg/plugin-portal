@@ -128,6 +128,30 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `a missing current JAR names the unreadable file that prevents verification`() {
+        for (name in listOf("Fixture", "Other")) {
+            publish(name, "1.0")
+            console("pp install $name")
+        }
+        assertTrue(jars("Fixture").keys.single().delete())
+        val unreadable = jars("Other").keys.single()
+        withUnreadable(unreadable) {
+            startWithCache()
+            val reply = text(console("pp update Fixture"))
+            assertTrue(unreadable.name in reply && "permissions" in reply, reply)
+        }
+    }
+
+    @Test
+    fun `an explicit version cannot be reported as installed after its JAR disappears`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        assertTrue(jars("Fixture").keys.single().delete())
+        val reply = text(console("pp update Fixture --version 1.0"))
+        assertTrue("Fixture" in reply && "/pp install" in reply, reply)
+    }
+
+    @Test
     fun `a plugin kept because another JAR is unreadable names that JAR when a command can't verify it`() {
         for (name in listOf("Fixture", "Other")) {
             publish(name, "1.0")

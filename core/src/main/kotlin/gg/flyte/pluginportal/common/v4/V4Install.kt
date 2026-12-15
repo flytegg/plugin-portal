@@ -81,6 +81,21 @@ sealed interface InstallOutcome {
     data class Failed(val reason: String, val code: String) : InstallOutcome
 }
 
+/** An update must identify the current JAR even when the catalog recommends keeping it. */
+internal inline fun LocalPlugin.verifiedJarName(
+    hashes: MutableMap<File, String> = mutableMapOf(),
+    fail: (InstallOutcome.Failed) -> Nothing,
+): String {
+    val installed = try {
+        managedFiles(hashes).firstOrNull()
+    } catch (failure: IllegalArgumentException) {
+        fail(InstallOutcome.Failed(failure.message ?: "Could not verify $name's JAR.", "jar_unverified"))
+    }
+    return installed?.name ?: fail(InstallOutcome.Failed(
+        "Could not find $name's JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing",
+    ))
+}
+
 /** Downloads exactly what the API picked, checks it against the answer's hash, and tracks it. */
 object V4Installer {
     /**
@@ -137,15 +152,7 @@ object V4Installer {
         // Every resolve and updates call excludes the marketplaces config.yml turns off, so the source is enabled.
         val replaced = replacing ?: LocalPluginCache.find(target::tracks)
         val hashes = mutableMapOf<File, String>()
-        val installedName = try {
-            replacing?.managedFiles(hashes)?.firstOrNull()?.name
-        } catch (failure: IllegalArgumentException) {
-            return InstallOutcome.Failed(failure.message ?: "Could not verify ${target.name}'s JAR.", "jar_unverified")
-        }
-        // The update folder replaces a JAR by its file name; without the installed file there is nothing to replace.
-        if (replacing != null && installedName == null) {
-            return InstallOutcome.Failed("Could not find ${replacing.name}'s JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing")
-        }
+        val installedName = replacing?.verifiedJarName(hashes) { return it }
         val fileName = installedName ?: Config.jarNames.fileName(target.name, platform, pick.version)
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
         if (replacing == null && fileName.lowercase() in ExternalPluginManager.managedFileNames()) {

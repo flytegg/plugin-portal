@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.common.v4
 
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.PluginModificationManager
 import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
 import gg.flyte.pluginportal.common.types.InstallChoice
 import gg.flyte.pluginportal.common.types.LocalPlugin
@@ -71,10 +72,21 @@ object PluginChanges {
                 logChangeFailed("Update of ${local.name} (${local.platform} ${local.platformId})", "the catalog lookup failed: ${resolved.logText()}")
             }
         }
-        // Skipped newer versions don't make it a refusal: the installed version is current for this server.
-        val pick = answer.pick ?: return if (answer.reason == "up to date") ChangeResult.UpToDate(answer) else ChangeResult.Refused(answer)
-            .also { ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.UPDATE, "no_compatible_version") }
-        if (options.version != null && !reinstall && isInstalledFile(local, pick)) return ChangeResult.AlreadyOn(pick)
+        val pick = answer.pick
+        if (pick == null && answer.reason != "up to date") {
+            ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.UPDATE, "no_compatible_version")
+            return ChangeResult.Refused(answer)
+        }
+        if (pick == null || (options.version != null && !reinstall && isInstalledFile(local, pick))) {
+            return PluginModificationManager.exclusive {
+                local.verifiedJarName { failure ->
+                    ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.UPDATE, failure.code)
+                    logChangeFailed("Update of ${local.name}", failure.reason)
+                    return@exclusive ChangeResult.Failed(failure.reason)
+                }
+                if (pick == null) ChangeResult.UpToDate(answer) else ChangeResult.AlreadyOn(pick)
+            }
+        }
         onInstalling()
 
         val outcome = V4Installer.install(
