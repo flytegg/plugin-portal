@@ -8,7 +8,6 @@ import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.util.GSON_COMPACT
 import gg.flyte.pluginportal.common.util.currentServerTypePreference
 import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
 
 /** Succeeded and failed counts for one kind of change; failures by reason code. */
@@ -81,18 +80,14 @@ data class StartupFacts(
     val recognizedPluginCount: Int?,
     val unrecognizedPluginCount: Int?,
     val outcomes: Outcomes,
-    val licenseKeyHash: String? = null,
-    val licenseKeyMasked: String? = null,
 )
 
 /**
  * The `/versions/telemetry/startup` body. The 3.x counter fields stay for old dashboards and now carry the same
- * lifetime totals as [Outcomes]. Nulls are left out. No plugin names, versions or keys beyond the existing key hash.
+ * lifetime totals as [Outcomes]. Nulls are left out. No plugin names, installed plugin versions or license data.
  */
 fun startupBody(facts: StartupFacts): Map<String, Any?> = mapOf(
     "serverId" to facts.serverId,
-    "licenseKeyHash" to facts.licenseKeyHash,
-    "licenseKeyMasked" to facts.licenseKeyMasked,
     "version" to facts.version,
     "pluginType" to "free",
     "serverVersion" to facts.serverVersion,
@@ -144,23 +139,7 @@ object ServerTelemetryManager {
     fun recordSucceeded(change: Change) = change { it.succeeded(change) }
     fun recordFailed(change: Change, code: String) = change { it.failed(change, code) }
 
-    private fun licenseKeyTelemetry(): Pair<String?, String?> {
-        val key = Config.getApiKey()?.trim()
-        if (key.isNullOrEmpty()) return null to null
-
-        val hash = MessageDigest.getInstance("SHA-256")
-            .digest(key.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        return hash to maskLicenseKey(key)
-    }
-
-    private fun maskLicenseKey(key: String): String {
-        if (key.length <= 8) return "****"
-        return "${key.take(4)}...${key.takeLast(4)}"
-    }
-
     private fun facts(): StartupFacts {
-        val (licenseKeyHash, licenseKeyMasked) = licenseKeyTelemetry()
         val server = PluginPortalBase.plugin.server
         return StartupFacts(
             serverId = serverId(),
@@ -173,8 +152,6 @@ object ServerTelemetryManager {
             recognizedPluginCount = pluginCounts?.first,
             unrecognizedPluginCount = pluginCounts?.second,
             outcomes = outcomes(),
-            licenseKeyHash = licenseKeyHash,
-            licenseKeyMasked = licenseKeyMasked,
         )
     }
 

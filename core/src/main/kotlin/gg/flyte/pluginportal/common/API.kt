@@ -60,14 +60,15 @@ object API {
         endpoint: String,
         params: Map<String, String> = emptyMap(),
         body: String? = null,
-        overrideAuth: String? = null
+        overrideAuth: String? = null,
+        apiKey: String? = authKey,
     ): ApiResponse {
         val url = orpcUrl(HttpInfo.getApiBaseUrl(), endpoint, params)
 
         return try {
             val request = PortalHttp.request(url).apply {
                 body?.let { postJson(it) }
-                (overrideAuth ?: authKey)?.let {
+                (overrideAuth ?: apiKey)?.let {
                     header("Authorization", "Bearer $it")
                     if (overrideAuth == null) header("x-api-key", it)
                 }
@@ -131,7 +132,7 @@ object API {
 
     /** Sends release telemetry: [path] is `startup` or `update-queued`. ServerTelemetryManager builds the body. */
     fun recordReleaseTelemetry(path: String, body: Map<String, Any?>) {
-        val response = orpcCall("/versions/telemetry/$path", body = GSON.toJson(body))
+        val response = orpcCall("/versions/telemetry/$path", body = GSON.toJson(body), apiKey = null)
         if (!response.isSuccessful()) logRequestFailure("Release $path telemetry", response)
     }
     /*

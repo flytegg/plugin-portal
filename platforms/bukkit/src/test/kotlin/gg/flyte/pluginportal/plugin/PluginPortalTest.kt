@@ -9,6 +9,7 @@ import gg.flyte.pluginportal.common.commands.lamp.CommandAliasAudience
 import gg.flyte.pluginportal.common.commands.lamp.CommandSenderAudience
 import gg.flyte.pluginportal.common.commands.lamp.PortalCommandActor
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
+import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
 import gg.flyte.pluginportal.common.types.HangarPlatformEntry
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.ModrinthPlatformEntry
@@ -61,6 +62,34 @@ class PluginPortalTest {
         author = "fixture", description = null, iconURL = null, downloads = 0, lastModified = null,
         versions = emptyList(), followers = 0, lastSynced = Date(0),
     ), null, null, null), Date(0), Date(0))
+
+    @Test
+    fun `telemetry omits key data and credentials even with an authenticated client`() {
+        val api = TestServer.api
+        api.validKey = UUID.randomUUID().toString()
+        Config.setApiKey(api.validKey)
+        assertTrue(PortalApplication.refreshEntitlement())
+        api.telemetry.clear()
+        api.authenticatedTelemetry.clear()
+        try {
+            ServerTelemetryManager.recordStartup()
+            ServerTelemetryManager.recordUpdateQueued("4.0.1")
+            assertEquals(setOf("startup", "update-queued"), api.telemetry.keys)
+            assertEquals("4.0.1", api.telemetry.getValue("update-queued")["targetVersion"].asString)
+            org.junit.jupiter.api.Assertions.assertAll(
+                { assertTrue(api.authenticatedTelemetry.isEmpty(), "Telemetry sent authentication headers") },
+                {
+                    for (body in api.telemetry.values) {
+                        assertTrue(body.has("serverId") && body.has("outcomes"))
+                        assertFalse(body.has("licenseKeyHash") || body.has("licenseKeyMasked"), "Telemetry sent key fields")
+                        assertFalse(api.validKey in body.toString())
+                    }
+                },
+            )
+        } finally {
+            gg.flyte.pluginportal.common.API.enableAuthenticatedClient(null)
+        }
+    }
 
     @Test
     fun `remove completes and uninstalls with the same help as delete`() {

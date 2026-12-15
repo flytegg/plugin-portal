@@ -56,6 +56,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     @Volatile var searchDown = false
     /** Every request path, in arrival order, so tests can prove a call did or did not happen. */
     val requests = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    val telemetry = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
+    val authenticatedTelemetry = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
     init {
         http.createContext("/") { exchange ->
@@ -144,6 +146,11 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
                         "version" to found?.let { mapOf("id" to "ver_${it.third}", "number" to it.third) },
                     )
                 }))
+            }
+            path.startsWith("/versions/telemetry/") -> {
+                if ("Authorization" in exchange.requestHeaders || "x-api-key" in exchange.requestHeaders) authenticatedTelemetry += path
+                telemetry[path.substringAfterLast('/')] = com.google.gson.JsonParser.parseString(body).asJsonObject
+                exchange.reply(200, "{}")
             }
             path == "/versions/check-update" -> exchange.json(mapOf(
                 "updateAvailable" to true,
