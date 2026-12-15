@@ -70,34 +70,7 @@ object AdapterPluginCache : PluginCache<AdapterPlugin>() {
         toDelete.forEach { it?.delete() }
     }
 
-    private val updatedPluginMap: HashMap<AdapterPlugin, File?> = hashMapOf()
-    fun addToUpdatedPluginMap(newPlugin: AdapterPlugin, oldPlugin: AdapterPlugin) {
-        updatedPluginMap[newPlugin] = oldPlugin.findFile()
-    }
-
-    /**
-     * @return The file for the currently installed version of this plugin, if this [LocalPlugin] was installed via an update,
-     *             otherwise null
-     */
-    fun AdapterPlugin.popCurrentVersionFile() = updatedPluginMap.remove(this)
-
-    private val pluginsFolder = gg.flyte.pluginportal.common.Constants.INSTALL_DIRECTORY
-    // Where this platform stages updates: Bukkit's update folder, or Velocity's and Sponge's pending-updates.
-    private val updateFolder get() = gg.flyte.pluginportal.common.Constants.UPDATE_DIRECTORY
-
     private fun AdapterPlugin.hasValidPlatform() = runCatching { platform.name }.isSuccess
-
-    fun AdapterPlugin.findFile(): File? {
-        val files = mutableListOf<File>().apply {
-            addAll(pluginsFolder.listFiles() ?: emptyArray())
-            addAll(updateFolder.listFiles() ?: emptyArray())
-        }
-
-        return files.filter { file -> file.isFile }
-            .filter { file -> file.name.endsWith(".jar") }
-            .firstOrNull { file -> HashType.SHA256.hashOrNull(file) == sha256 }
-    }
-
 
     private fun getPluginsFile() = File(PortalApplication.runtime.dataFolder, "adapter-plugins.json").createIfNotExists()
 }

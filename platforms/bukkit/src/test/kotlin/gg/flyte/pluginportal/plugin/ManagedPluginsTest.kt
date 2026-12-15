@@ -16,7 +16,6 @@ import gg.flyte.pluginportal.plugin.TestServer.console
 import gg.flyte.pluginportal.plugin.TestServer.text
 import gg.flyte.pluginportal.plugin.TestServer.version
 import gg.flyte.pluginportal.plugin.adapters.AdapterPluginCache
-import gg.flyte.pluginportal.plugin.adapters.AdapterPluginCache.findFile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -232,21 +231,18 @@ class ManagedPluginsTest {
     }
 
     @Test
-    fun `an unreadable adapter JAR keeps its record and still allows finding another staged JAR`() {
+    fun `an unreadable adapter JAR keeps its record`() {
         val file = File(PortalApplication.runtime.dataFolder, "adapter-plugins.json")
         val previous = file.readText()
         val broken = replacement("Broken")
-        val staged = File(TestServer.updateDirectory, "Fixture.jar").apply { parentFile.mkdirs(); writeBytes(api.pluginJar("Fixture", "1.0")) }
         try {
             val saved = """[{"platformId":"broken","name":"Broken","version":"1.0","platform":"GITHUB","sha512":"","sha256":"${sha256(broken)}"}]"""
             file.writeText(saved)
             withUnreadable(broken) {
                 AdapterPluginCache.load()
                 TestServer.awaitWorkers()
-                val record = AdapterPluginCache.single { it.platformId == "broken" }
+                assertEquals(1, AdapterPluginCache.count { it.platformId == "broken" })
                 assertEquals(saved, file.readText())
-                assertEquals(staged, record.copy(sha256 = sha256(staged)).findFile())
-                assertNull(record.findFile())
             }
         } finally {
             TestServer.awaitWorkers()
