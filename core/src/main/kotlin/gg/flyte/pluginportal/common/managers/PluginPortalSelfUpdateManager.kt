@@ -57,7 +57,7 @@ object PluginPortalSelfUpdateManager {
         PluginPortalBase.updateIsAvailable = target != null && !staged
         PluginPortalBase.latestVersion = target?.version?.takeIf { PluginPortalBase.updateIsAvailable }
         when {
-            target != null && staged -> {
+            target != null && decision.newlyStaged -> {
                 val current = PluginPortalBase.plugin.description.version
                 ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
                 async {
@@ -65,7 +65,7 @@ object PluginPortalSelfUpdateManager {
                     DiscordWebhookNotifier.pluginPortalUpdated(current, target.version, automatic = true)
                 }
             }
-            target != null && decision.action == SelfUpdate.Action.STAGE ->
+            target != null && !staged && decision.action == SelfUpdate.Action.STAGE ->
                 ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.SELF_UPDATE, "download_failed")
         }
     }

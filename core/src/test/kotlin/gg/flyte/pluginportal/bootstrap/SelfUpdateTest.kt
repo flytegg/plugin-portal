@@ -690,6 +690,38 @@ class SelfUpdateTest {
         assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
     }
 
+    @Test fun `confirming an already staged update does not count another success`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host).apply { boot() }
+        val before = ServerTelemetryManager.outcomes().selfUpdate
+        val audience = Messages()
+        UpgradeSubCommand().performUpgrade(audience, updater, updater.check("stable", true))
+        assertEquals(before, ServerTelemetryManager.outcomes().selfUpdate)
+        audience.next()
+        assertTrue("restart" in audience.text())
+    }
+
+    @Test fun `adopting an existing update does not announce or count another download`() {
+        val host = host("4.0.0", true, "velocity")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        SelfUpdate(host).boot()
+        val before = ServerTelemetryManager.outcomes().selfUpdate
+        val kept = SelfUpdate(host).boot()
+        assertContentEquals(update, kept.staged.readBytes())
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        try {
+            PluginPortalSelfUpdateManager.start(executor)
+            assertEquals(before, ServerTelemetryManager.outcomes().selfUpdate)
+            assertFalse(PluginPortalBase.updateIsAvailable)
+        } finally {
+            PluginPortalSelfUpdateManager.stopPeriodicCheck()
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun `Velocity killed after staging keeps the JAR that is running as its rollback copy`() {
         val update = jar("4.0.1")
         serve(manifest(listOf(entry("4.0.1", update))), update)

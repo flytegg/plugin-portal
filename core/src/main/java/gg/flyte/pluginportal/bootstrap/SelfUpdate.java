@@ -164,6 +164,8 @@ public final class SelfUpdate {
         public final boolean retry;
         /** Set once the target's JAR is staged. */
         public volatile File staged;
+        /** Only the check that published the JAR reports a new download. */
+        public volatile boolean newlyStaged;
 
         Decision(Action action, Release target, boolean forced, String reason) {
             this(action, target, forced, reason, false);
@@ -671,6 +673,7 @@ public final class SelfUpdate {
             throw e;
         }
         log(Level.WARNING, "Staged Plugin Portal " + release.version + " (signature and SHA-256 checked). It loads on the next restart.");
+        decision.newlyStaged = true;
         decision.staged = pendingFile;
         return pendingFile;
     }

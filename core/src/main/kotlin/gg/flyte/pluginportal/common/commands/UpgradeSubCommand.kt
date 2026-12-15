@@ -196,9 +196,10 @@ class UpgradeSubCommand {
 
         try {
             updater.stage(decision) ?: return audience.updaterStopped()
-            val currentVersion = updater.version()
-            ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
-            DiscordWebhookNotifier.pluginPortalUpdated(currentVersion, versionString, automatic = false)
+            if (decision.newlyStaged) {
+                ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
+                DiscordWebhookNotifier.pluginPortalUpdated(updater.version(), versionString, automatic = false)
+            }
             sendUpgradeSuccess(audience, versionString, updater)
         } catch (e: SelfUpdate.OwnerChange) {
             audience.sendFailure(e.message!!)
