@@ -190,6 +190,7 @@ public final class SelfUpdate {
     /** A file left by another process has no continuing owner approval. */
     private boolean stagedHere;
     private String runningHash;
+    private boolean recoveryAttempted;
     private volatile boolean rolledBack;
     /** The last version a check told operators about without staging it. */
     private volatile String notified;
@@ -248,7 +249,7 @@ public final class SelfUpdate {
             return null;
         } finally {
             // Give a signed fix priority over the backup, even after a crash. Recover offline too.
-            if (crashedTwice) failed();
+            if (crashedTwice) recover(false);
         }
     }
 
@@ -336,9 +337,19 @@ public final class SelfUpdate {
      * Never throws.
      */
     public void failed() {
+        recover(true);
+    }
+
+    private void recover(boolean enableFailed) {
         try {
             synchronized (publication) {
-                if (unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK) rollback();
+                if (recoveryAttempted) {
+                    if (enableFailed) fail(disabledAdvice());
+                    return;
+                }
+                if (unfinishedStarts() < FAILED_STARTS_BEFORE_ROLLBACK) return;
+                recoveryAttempted = true;
+                rollback(enableFailed);
             }
         } catch (Throwable t) {
             fail("Could not restore the last working Plugin Portal JAR: " + describe(t));
@@ -578,25 +589,21 @@ public final class SelfUpdate {
                 String conflict = ownerChange();
                 if (conflict != null) fail(conflict);
                 else if (runningHash == null) discard(pending.version, "the installed JAR could not be verified at startup");
-                else if (host.applyOwnPending) installPending();
+                else if (host.applyOwnPending) {
+                    installPending();
+                    log(Level.WARNING, "Applied the staged Plugin Portal JAR. Restart the " + serverType() + " to load it.");
+                }
             } catch (IOException e) {
-                fail("Could not verify the staged Plugin Portal update: " + describe(e));
+                fail("Could not apply the staged Plugin Portal JAR: " + describe(e));
             }
         }
     }
 
-    private boolean installPending() {
-        try {
-            replaceJar(pendingFile, pending.sha256);
-        } catch (IOException e) {
-            fail("Could not apply the staged Plugin Portal JAR: " + describe(e));
-            return false;
-        }
+    private void installPending() throws IOException {
+        replaceJar(pendingFile, pending.sha256);
         pending = null;
         stagedHere = false;
         if (!pendingFile.delete()) log(Level.WARNING, "Could not remove the applied update " + pendingFile + ".");
-        log(Level.WARNING, "Applied the staged Plugin Portal JAR. Restart the " + serverType() + " to load it.");
-        return true;
     }
 
     private String serverType() {
@@ -1117,40 +1124,51 @@ public final class SelfUpdate {
         write(new File(stateDir, "start-marker"), host.version + "\n" + starts);
     }
 
-    /**
-     * Marks this version failed and stages the JAR that last started, once per start. A release this start
-     * already staged stays: it hasn't failed here, so it beats the rollback copy.
-     */
-    private void rollback() throws IOException {
-        if (rolledBack) return;
+    private String disabledAdvice() {
+        return "Plugin Portal is off for this start. Fix the startup error and restart the " + serverType() + ".";
+    }
+
+    /** A verified fix beats the backup. Only a successful placement closes the enable gate. */
+    private void rollback(boolean enableFailed) throws IOException {
         addFailedVersion(host.version);
+        String conflict = ownerChange();
+        if (conflict != null) {
+            fail(conflict);
+            return;
+        }
+        String failure = null;
         if (pending != null) {
             String version = pending.version;
-            rolledBack = !host.applyOwnPending || installPending();
-            if (rolledBack) {
+            try {
+                if (host.applyOwnPending) installPending();
+                rolledBack = true;
                 log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Restart the "
                         + serverType() + " to load Plugin Portal " + version + ".");
                 return;
-            }
-        } else {
-            File previous = new File(stateDir, "previous.jar");
-            if (previous.isFile()) {
-                try {
-                    String version = jarVersion(previous);
-                    if (!failedVersions().contains(version)) {
-                        replaceJar(previous, null);
-                        rolledBack = true;
-                        log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Restored " + version
-                                + ". Restart the " + serverType() + " to load it.");
-                        return;
-                    }
-                } catch (IOException e) {
-                    fail("Could not restore the last working Plugin Portal JAR: " + describe(e));
-                }
+            } catch (IOException e) {
+                // Keep the source for a manual copy, but don't try the same move again at shutdown.
+                failure = "Could not apply the staged Plugin Portal JAR: " + describe(e);
+                forgetPending();
             }
         }
-        log(Level.WARNING, "Plugin Portal " + host.version + " did not finish starting twice. There is no other version to go back to. "
-                + "Check the startup errors and run /" + host.command + " upgrade --yes to install an available fix.");
+        File previous = new File(stateDir, "previous.jar");
+        if (previous.isFile()) {
+            String version = jarVersion(previous);
+            if (!failedVersions().contains(version)) {
+                replaceJar(previous, null);
+                rolledBack = true;
+                log(Level.SEVERE, "Plugin Portal " + host.version + " failed to start twice in a row. Restored " + version
+                        + ". Restart the " + serverType() + " to load it.");
+                return;
+            }
+        }
+        if (failure != null) {
+            fail(failure);
+            return;
+        }
+        String advice = enableFailed ? disabledAdvice()
+                : "Check the startup errors and run /" + host.command + " upgrade --yes to install an available fix.";
+        log(Level.WARNING, "Plugin Portal " + host.version + " did not finish starting twice. There is no other version to go back to. " + advice);
     }
 
     /** Preserve the last healthy bytes, or the owner's original install until one starts cleanly. */

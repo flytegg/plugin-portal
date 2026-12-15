@@ -900,6 +900,58 @@ class SelfUpdateTest {
         assertTrue(logs.any { "Restored 4.0.1" in it })
     }
 
+    @Test fun `a recovery enable that throws gives one warning and a step that works while disabled`() {
+        val host = host("4.0.1").apply { keys = emptyMap() }
+        File(host.dataFolder, "self-update/start-marker").apply { parentFile.mkdirs(); writeText("4.0.1\n2") }
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertTrue(recovery.enabling())
+        recovery.failed()
+        assertEquals(1, logs.count { "no other version" in it }, logs.toString())
+        assertTrue("off for this start" in logs.last() && "startup error" in logs.last() && "/pp" !in logs.last(), logs.toString())
+    }
+
+    @Test fun `a failed fix falls back to the backup with a single restart instruction`() {
+        val host = host("4.0.1", true, "velocity")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        File(state, "start-marker").writeText("4.0.1\n1")
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", fix))), fix)
+        val updater = SelfUpdate(host).apply { boot(); enabling() }
+        val staged = File(host.stagingDir, host.jarFile.name)
+        assertContentEquals(fix, staged.readBytes())
+        staged.writeText("interrupted copy")
+        updater.failed()
+        updater.applyOwnPending()
+        assertContentEquals(jar("4.0.0"), host.jarFile.readBytes())
+        assertFalse(updater.enabling())
+        assertEquals(1, logs.count { "Restart the proxy" in it })
+        assertFalse(logs.any { "no other version" in it || "Copy " in it })
+    }
+
+    @Test fun `a staged fix at recovery asks for one restart on Velocity`() {
+        val host = host("4.0.1", true, "velocity")
+        File(host.dataFolder, "self-update/start-marker").apply { parentFile.mkdirs(); writeText("4.0.1\n2") }
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", fix))), fix)
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertFalse(recovery.enabling())
+        assertContentEquals(fix, host.jarFile.readBytes())
+        assertEquals(1, logs.count { "Restart the proxy" in it }, logs.toString())
+    }
+
+    @Test fun `a recovery never overwrites a Bukkit update put there by the owner`() {
+        val host = host("4.0.1").apply { keys = emptyMap() }
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        File(state, "start-marker").writeText("4.0.1\n2")
+        val manual = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(jar("4.0.3")) }
+        val recovery = SelfUpdate(host).apply { boot() }
+        assertContentEquals(jar("4.0.3"), manual.readBytes())
+        assertTrue(recovery.enabling())
+        assertTrue(logs.any { manual.name in it && "left" in it.lowercase() }, logs.toString())
+    }
+
     @Test fun `a failed restore leaves the gate open and names both paths for manual recovery`() {
         val host = host("4.0.1", true, "velocity").apply { keys = emptyMap() }
         val state = File(host.dataFolder, "self-update").apply { mkdirs() }
@@ -912,6 +964,9 @@ class SelfUpdateTest {
         assertTrue(recovery.enabling())
         assertTrue(logs.any { backup.absolutePath in it && host.jarFile.absolutePath in it && "proxy" in it && ".part" !in it }, logs.toString())
         assertTrue(backup.isFile)
+        recovery.failed()
+        assertEquals(1, logs.count { "Copy " in it }, logs.toString())
+        assertFalse(logs.any { "no other version" in it }, logs.toString())
     }
 
     @Test fun `Sponge publishes a complete update from a temporary file in mods and names the server`() {
@@ -942,6 +997,9 @@ class SelfUpdateTest {
         val pending = File(host.stagingDir, host.jarFile.name)
         assertTrue(recovery.enabling())
         assertContentEquals(fix, pending.readBytes())
+        recovery.applyOwnPending()
+        assertFalse(logs.any { "no other version" in it }, logs.toString())
+        assertEquals(1, logs.count { "Copy " in it }, logs.toString())
         assertTrue(logs.any { pending.absolutePath in it && host.jarFile.absolutePath in it && "server" in it && ".part" !in it }, logs.toString())
     }
 

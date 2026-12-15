@@ -113,8 +113,7 @@ public final class SpongePluginPortal {
 
     private void failed(Throwable t) {
         Throwable cause = t instanceof InvocationTargetException && t.getCause() != null ? t.getCause() : t;
-        logger.log(Level.SEVERE, "Plugin Portal failed to start: " + cause + ". The self-updater already ran: "
-                + "a fixed release, or the last working JAR after two failed starts, loads on the next restart.", cause);
+        logger.log(Level.SEVERE, "Plugin Portal failed to start: " + cause, cause);
         if (selfUpdate != null) selfUpdate.failed();
     }
 
