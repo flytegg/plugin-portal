@@ -10,6 +10,7 @@ import gg.flyte.pluginportal.common.runtime.StagedUpdates
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -23,6 +24,7 @@ import java.security.Signature
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
@@ -1260,6 +1262,79 @@ class SelfUpdateTest {
         assertContentEquals(fix, pending.readBytes())
     }
 
+    @Test fun `a manual stage outside the rollout gives the command to stage it again after a kill`() {
+        val host = host("4.0.0", true, "velocity")
+        val update = jar("4.0.1")
+        val id = generateSequence("owner") { it + "x" }.first { SelfUpdate.bucket(it, "4.0.1") > 0 }
+        File(host.dataFolder, "self-update/install-id").apply { parentFile.mkdirs(); writeText(id) }
+        serve(manifest(listOf(entry("4.0.1", update, percent = 1))), update)
+        val updater = SelfUpdate(host).apply { boot() }
+        val pending = assertNotNull(updater.stage(updater.check("stable", true)))
+        SelfUpdate(host).boot()
+        assertFalse(pending.exists())
+        assertTrue(logs.any { "4.0.1" in it && "/ppv upgrade --yes" in it && "again" in it }, logs.toString())
+    }
+
+    @Test fun `enabling the same instance again restarts manual and periodic checks`() {
+        val host = host("4.0.0")
+        serve(manifest(emptyList()), null)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started(); stop() }
+        assertNull(updater.check("stable", true))
+        assertTrue(updater.enabling())
+        updater.started()
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        assertEquals("4.0.1", updater.check("stable", true)?.target?.version)
+        assertContentEquals(update, assertNotNull(updater.recheck()?.staged).readBytes())
+    }
+
+    private class Messages : Audience {
+        val inbox = LinkedBlockingQueue<Component>()
+        override fun sendMessage(message: Component) { inbox.add(message) }
+        fun next() = assertNotNull(inbox.poll(3, TimeUnit.SECONDS), "missing upgrade reply")
+        fun text() = PlainTextComponentSerializer.plainText().serialize(next())
+    }
+
+    @Test fun `a stopped updater answers upgrade after the checking message`() {
+        val messages = Messages()
+        SelfUpdate(host("4.0.0").apply { keys = emptyMap() }).apply { boot(); stop() }
+        UpgradeSubCommand().onCommand(messages, false)
+        assertTrue("Checking" in messages.text())
+        assertTrue("stopped" in messages.text())
+    }
+
+    @Test fun `an interrupted manual stage explains why it stopped`() {
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host("4.0.0"))
+        val decision = updater.check("stable", true)
+        updater.stop()
+        val messages = Messages()
+        UpgradeSubCommand().performUpgrade(messages, updater, decision)
+        assertTrue("Starting" in messages.text())
+        assertTrue("stopped" in messages.text())
+    }
+
+    @Test fun `the upgrade button suggests the command with its selected channel`() {
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update, channel = "beta"))), update)
+        SelfUpdate(host("4.0.0")).boot()
+        val messages = Messages()
+        UpgradeSubCommand().onCommand(messages, false, "beta")
+        messages.next()
+        fun clicks(line: Component): List<Component> =
+            listOfNotNull(line.takeIf { it.clickEvent() != null }) + line.children().flatMap(::clicks)
+        val button = clicks(messages.next()).single()
+        assertEquals(ClickEvent.suggestCommand("/pp upgrade --yes --channel beta"), button.clickEvent())
+        assertTrue("Fill in" in PlainTextComponentSerializer.plainText().serialize(button))
+    }
+
+    @Test fun `an upgrade on Velocity asks the owner to restart the proxy`() {
+        val messages = Messages()
+        UpgradeSubCommand().sendUpgradeSuccess(messages, "4.0.1", SelfUpdate(host("4.0.0", true, "velocity")))
+        assertTrue("restart your proxy" in messages.text())
+    }
+
     @Test fun `an abandoned update cannot downgrade a newer JAR the owner installed`() {
         val host = host("4.0.2", true, "velocity")
         val update = jar("4.0.1")
@@ -1268,7 +1343,7 @@ class SelfUpdateTest {
         SelfUpdate(host).apply { boot(); applyOwnPending() }
         assertContentEquals(jar("4.0.2"), host.jarFile.readBytes())
         assertFalse(pending.exists())
-        assertTrue(logs.any { "4.0.1" in it && "4.0.2" in it && "Removed" in it }, logs.toString())
+        assertTrue(logs.any { "4.0.1" in it && "older than the running 4.0.2" in it && "Removed" in it }, logs.toString())
     }
 
     @Test fun `an abandoned Sponge update needs an automatic stage decision even after a manual check`() {
@@ -1380,6 +1455,7 @@ class SelfUpdateTest {
                 PluginPortalSelfUpdateManager.stopPeriodicCheck()
                 updater.applyOwnPending()
             }.get(2, TimeUnit.SECONDS)
+            assertTrue(updater.enabling()) // the old download cannot publish into a new enable
             release.countDown()
             assertNull(staged.get(5, TimeUnit.SECONDS))
             assertFalse(File(host.stagingDir, host.jarFile.name).exists())

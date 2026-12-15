@@ -28,6 +28,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -184,7 +185,7 @@ public final class SelfUpdate {
     private final File pendingFile;
     // Shutdown must serialize with disk changes without waiting for a manifest or JAR download.
     private final Object publication = new Object();
-    private volatile boolean stopping;
+    private volatile AtomicBoolean stopping = new AtomicBoolean();
     /** Only a release verified by this bootstrap may replace the installed file at shutdown. */
     private volatile Release pending;
     /** A file left by another process has no continuing owner approval. */
@@ -301,7 +302,7 @@ public final class SelfUpdate {
             } catch (IOException | RuntimeException alreadyLogged) {
                 // stage() logged why; the next check tries again.
             }
-            return stopping || stopped.getAsBoolean() ? null : decision;
+            return stopping.get() || stopped.getAsBoolean() ? null : decision;
         } catch (Throwable t) {
             fail("Could not check for Plugin Portal updates: " + describe(t) + ". Plugin Portal checks again in about 12 hours.");
             return null;
@@ -311,6 +312,13 @@ public final class SelfUpdate {
     /** Skip enable only when recovery put a replacement in place. Otherwise count this callback until it completes. */
     public boolean enabling() {
         if (rolledBack) return false;
+        synchronized (publication) {
+            // Downloads from a previous enable keep their cancelled flag.
+            if (stopping.get()) {
+                stopping = new AtomicBoolean();
+                last = null;
+            }
+        }
         try {
             stateDir.mkdirs();
             writeMarker(unfinishedStarts() + 1);
@@ -375,7 +383,8 @@ public final class SelfUpdate {
     }
 
     private Decision check(String channel, boolean manual, BooleanSupplier stopped) throws IOException, GeneralSecurityException {
-        if (stopping) return null;
+        AtomicBoolean shutdown = stopping;
+        if (shutdown.get()) return null;
         Map<String, PublicKey> keys = keys();
         if (keys.isEmpty()) {
             return remember(new Decision(Action.NONE, null, false, "Self-update is off: this build has no release keys."));
@@ -388,7 +397,7 @@ public final class SelfUpdate {
         Set<String> failed = failedVersions();
         synchronized (stopped) {
             synchronized (publication) {
-                if (stopping || stopped.getAsBoolean()) return null;
+                if (shutdown.get() || stopped.getAsBoolean()) return null;
                 acceptNewest(manifest.updated);
                 last = null;
                 lastManifest = manifest;
@@ -398,11 +407,11 @@ public final class SelfUpdate {
                     return remember(new Decision(Action.NONE, null, false, conflict));
                 }
                 reconcilePending(manifest, failed);
+                lastError = null;
+                return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failed,
+                        host.platform, host.minecraft, host.java, host.command));
             }
         }
-        lastError = null;
-        return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failed,
-                host.platform, host.minecraft, host.java, host.command));
     }
 
     public boolean isPulled(String version) {
@@ -476,9 +485,19 @@ public final class SelfUpdate {
             Decision automatic = decide(manifest, host.version, installedChannel(host.version), autoUpdate(), false,
                     installId(), failed, host.platform, host.minecraft, host.java, host.command);
             if (automatic.action != Action.STAGE || !staged.sha256.equals(automatic.target.sha256)) {
-                String why = automatic.action == Action.NOTIFY ? "automatic updates are off"
-                        : automatic.target == null ? "it is no longer offered to Plugin Portal " + host.version
-                        : "the current update is " + automatic.target.version;
+                String why;
+                if (compareVersions(staged.version, host.version) < 0) {
+                    why = "it is older than the running " + host.version;
+                } else {
+                    why = automatic.action == Action.NOTIFY ? "automatic updates are off"
+                            : automatic.target == null ? "it is no longer offered to Plugin Portal " + host.version
+                            : "the current update is " + automatic.target.version;
+                    Decision manual = decide(manifest, host.version, installedChannel(host.version), autoUpdate(), true,
+                            installId(), failed, host.platform, host.minecraft, host.java, host.command);
+                    if (manual.target != null && staged.sha256.equals(manual.target.sha256)) {
+                        why += ". Run /" + host.command + " upgrade --yes to stage it again";
+                    }
+                }
                 discard(staged.version, why);
                 return;
             }
@@ -526,7 +545,7 @@ public final class SelfUpdate {
     /** Stop outstanding checks and downloads from changing any files after shutdown. */
     public void stop() {
         synchronized (publication) {
-            stopping = true;
+            stopping.set(true);
         }
     }
 
@@ -537,8 +556,9 @@ public final class SelfUpdate {
 
     private File stage(Decision decision, BooleanSupplier stopped) throws IOException {
         Release release = decision.target;
+        AtomicBoolean shutdown = stopping;
         synchronized (publication) {
-            if (stopping || stopped.getAsBoolean()) return null;
+            if (shutdown.get() || stopped.getAsBoolean()) return null;
             if (decision != last) throw new Superseded(host.command);
             if (pending != null && pending.sha256.equals(release.sha256)) {
                 stagedHere = true;
@@ -556,7 +576,7 @@ public final class SelfUpdate {
                 // The timer stops under this same lock. Never hold it across a network read.
                 synchronized (stopped) {
                     synchronized (publication) {
-                        if (stopping || stopped.getAsBoolean()) return null;
+                        if (shutdown.get() || stopped.getAsBoolean()) return null;
                         String conflict = ownerChange();
                         if (conflict != null) throw new IOException(conflict);
                         move(part, pendingFile);
@@ -606,7 +626,7 @@ public final class SelfUpdate {
         if (!pendingFile.delete()) log(Level.WARNING, "Could not remove the applied update " + pendingFile + ".");
     }
 
-    private String serverType() {
+    public String serverType() {
         return "velocity".equals(host.platform) ? "proxy" : "server";
     }
 

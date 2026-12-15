@@ -34,19 +34,20 @@ class UpgradeSubCommand {
         @Optional @Switch("yes") confirm: Boolean,
         @Optional @Flag("channel") @SuggestWith(ReleaseChannelSuggestionProvider::class) channel: String? = null,
     ) {
-        val currentVersion = PluginPortalBase.plugin.description.version
+        val updater = PluginPortalSelfUpdateManager.updater()
+            ?: return audience.sendFailure("The updater did not start. Check the console from server startup.")
+        val currentVersion = updater.version()
         val currentChannel = PluginPortalSelfUpdateManager.installedChannel(currentVersion)
         val requestedChannel = PluginPortalSelfUpdateManager.normalizeChannel(channel) ?: currentChannel
         if (requestedChannel == "unknown") return audience.sendFailure("Plugin Portal has no $channel channel. Use stable or beta.")
-        val updater = PluginPortalSelfUpdateManager.updater()
-            ?: return audience.sendFailure("The updater did not start. Check the console from server startup.")
 
         audience.sendInfo("Checking for updates...")
 
         thread(isDaemon = true, name = "PluginPortal-upgrade") {
             try {
                 // The same signed-manifest check the bootstrap runs at startup, without the gradual rollout.
-                val decision = PluginPortalSelfUpdateManager.checkForUpgrade(updater, requestedChannel) ?: return@thread
+                val decision = PluginPortalSelfUpdateManager.checkForUpgrade(updater, requestedChannel)
+                    ?: return@thread audience.updaterStopped()
                 val target = decision.target
                 if (target == null) {
                     return@thread if (decision.forced || updater.lastError() != null || decision.reason.startsWith("Self-update is off")) {
@@ -138,7 +139,6 @@ class UpgradeSubCommand {
         }
         
         // Upgrade button for the latest stable or specified channel
-        val recommendedVersion = versions.find { it.channel.equals("release", ignoreCase = true) || it.channel.equals("stable", ignoreCase = true) } ?: versions.first()
         val channelSuffix = if (requestedChannel == currentChannel) "" else " --channel $requestedChannel"
         val upgradeCommand = "/pp upgrade --yes$channelSuffix"
         
@@ -158,9 +158,9 @@ class UpgradeSubCommand {
                     Component.empty()
                         .append(text("[", DARK_GRAY))
                         .append(
-                            text("CLICK TO UPGRADE TO ${recommendedVersion.version}", GREEN, TextDecoration.UNDERLINED)
-                                .clickEvent(ClickEvent.runCommand(upgradeCommand))
-                                .hoverEvent(HoverEvent.showText(text("Run $upgradeCommand", GREEN)))
+                            text("Fill in upgrade command", AQUA, TextDecoration.UNDERLINED)
+                                .clickEvent(ClickEvent.suggestCommand(upgradeCommand))
+                                .hoverEvent(HoverEvent.showText(text("Fill in $upgradeCommand", AQUA)))
                         )
                         .append(text("]", DARK_GRAY))
                 )
@@ -188,11 +188,11 @@ class UpgradeSubCommand {
         )
 
         try {
-            updater.stage(decision) ?: return
+            updater.stage(decision) ?: return audience.updaterStopped()
             val currentVersion = updater.version()
             ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
             DiscordWebhookNotifier.pluginPortalUpdated(currentVersion, versionString, automatic = false)
-            sendUpgradeSuccess(audience, versionString)
+            sendUpgradeSuccess(audience, versionString, updater)
         } catch (e: SelfUpdate.Superseded) {
             audience.sendFailure(e.message!!, "Check again with ", e.command)
         } catch (e: Exception) {
@@ -202,7 +202,10 @@ class UpgradeSubCommand {
         }
     }
 
-    private fun sendUpgradeSuccess(audience: Audience, versionString: String) {
+    private fun Audience.updaterStopped() =
+        sendFailure("The updater stopped.", "When Plugin Portal starts, run ", "/pp upgrade")
+
+    internal fun sendUpgradeSuccess(audience: Audience, versionString: String, updater: SelfUpdate) {
         audience.sendMessage(
             Component.empty()
                 .append(startLine())
@@ -212,7 +215,7 @@ class UpgradeSubCommand {
                 .append(Component.newline())
                 .append(Component.newline())
                 .append(text("  ", DARK_GRAY))
-                .append(text("Please restart your server to apply the update.", YELLOW))
+                .append(text("Please restart your ${updater.serverType()} to apply the update.", YELLOW))
                 .append(Component.newline())
                 .append(endLine())
         )
