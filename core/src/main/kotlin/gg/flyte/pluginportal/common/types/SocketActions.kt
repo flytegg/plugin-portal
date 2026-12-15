@@ -21,6 +21,7 @@ import gg.flyte.pluginportal.common.v4.V4Api
 import gg.flyte.pluginportal.common.v4.V4Installer
 import gg.flyte.pluginportal.common.v4.V4Resolve
 import gg.flyte.pluginportal.common.v4.V4Target
+import gg.flyte.pluginportal.common.v4.blocksInstall
 import gg.flyte.pluginportal.common.v4.changeNotes
 import gg.flyte.pluginportal.common.v4.failureMessage
 import gg.flyte.pluginportal.common.v4.logChangeFailed
@@ -48,7 +49,8 @@ class SocketActions {
         if (!Config.isDownloadPlatformEnabled(marketplacePlatform)) {
             return@SocketAction PluginActionResponse(false, "Downloading from ${marketplacePlatform.name} is disabled in config.yml")
         }
-        if (LocalPluginCache.any { it.platform == marketplacePlatform && it.platformId == id }) {
+        val tracked = LocalPluginCache.find { it.platform == marketplacePlatform && it.platformId == id }
+        if (tracked?.blocksInstall { return@SocketAction PluginActionResponse(false, it.reason) } == true) {
             return@SocketAction PluginActionResponse(false, "Plugin already installed; use Update instead")
         }
         

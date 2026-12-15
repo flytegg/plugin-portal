@@ -17,6 +17,7 @@ import gg.flyte.pluginportal.common.util.currentPluginFolder
 import gg.flyte.pluginportal.common.util.download
 import gg.flyte.pluginportal.common.util.getPluginYML
 import gg.flyte.pluginportal.common.util.isJarFile
+import gg.flyte.pluginportal.common.util.isPluginPortal
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.util.pluginIdentity
 import java.io.File
@@ -81,20 +82,26 @@ sealed interface InstallOutcome {
     data class Failed(val reason: String, val code: String) : InstallOutcome
 }
 
-/** An update must identify the current JAR even when the catalog recommends keeping it. */
-internal inline fun LocalPlugin.verifiedJarName(
-    hashes: MutableMap<File, String> = mutableMapOf(),
-    fail: (InstallOutcome.Failed) -> Nothing,
-): String {
-    val installed = try {
+private inline fun LocalPlugin.verifiedJar(hashes: MutableMap<File, String>, fail: (InstallOutcome.Failed) -> Nothing) =
+    try {
         managedFiles(hashes).firstOrNull()
     } catch (failure: IllegalArgumentException) {
         fail(InstallOutcome.Failed(failure.message ?: "Could not verify $name's JAR.", "jar_unverified"))
     }
-    return installed?.name ?: fail(InstallOutcome.Failed(
-        "Could not find $name's JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing",
-    ))
-}
+
+/** A stale record permits a fresh install only when both the installed and staged copies are gone. */
+internal inline fun LocalPlugin.blocksInstall(
+    hashes: MutableMap<File, String> = mutableMapOf(),
+    fail: (InstallOutcome.Failed) -> Nothing,
+) = isPluginPortal || manualUpdateUnresolved || verifiedJar(hashes, fail) != null
+
+/** An update must identify the current JAR even when the catalog recommends keeping it. */
+internal inline fun LocalPlugin.verifiedJarName(
+    hashes: MutableMap<File, String> = mutableMapOf(),
+    fail: (InstallOutcome.Failed) -> Nothing,
+): String = verifiedJar(hashes, fail)?.name ?: fail(InstallOutcome.Failed(
+    "Could not find $name's JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing",
+))
 
 /** Downloads exactly what the API picked, checks it against the answer's hash, and tracks it. */
 object V4Installer {
@@ -150,8 +157,10 @@ object V4Installer {
             ?: target.listingId(platform)
             ?: return InstallOutcome.Failed("Could not find ${target.name}'s ${platform.displayName} listing.", "no_listing")
         // Every resolve and updates call excludes the marketplaces config.yml turns off, so the source is enabled.
-        val replaced = replacing ?: LocalPluginCache.find(target::tracks)
         val hashes = mutableMapOf<File, String>()
+        if (replacing == null && LocalPluginCache.find(target::tracks)?.blocksInstall(hashes) { return it } == true) {
+            return InstallOutcome.Failed("This plugin is already installed", "already_installed")
+        }
         val installedName = replacing?.verifiedJarName(hashes) { return it }
         val fileName = installedName ?: Config.jarNames.fileName(target.name, platform, pick.version)
         val jar = File(if (replacing != null) Constants.UPDATE_DIRECTORY else Constants.INSTALL_DIRECTORY, fileName)
@@ -167,7 +176,6 @@ object V4Installer {
             }
             if (!ownedHere) return InstallOutcome.Failed("${jar.name} is already there and isn't tracked. Rename or remove it first.", "file_conflict")
         }
-        if (replacing == null && replaced != null) return InstallOutcome.Failed("This plugin is already installed", "already_installed")
 
         var failure: String? = null
         val file = download(URL(plan.url), jar, null, expectedSha256 = plan.sha256, expectedSha512 = plan.sha512,

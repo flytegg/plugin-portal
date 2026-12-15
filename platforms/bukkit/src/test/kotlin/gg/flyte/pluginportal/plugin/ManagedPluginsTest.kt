@@ -118,7 +118,7 @@ class ManagedPluginsTest {
         val installed = records("Fixture").single()
         publish("Fixture", "2.0", "1.0")
         withUnreadable(original) {
-            for (action in listOf("update", "uninstall")) {
+            for (action in listOf("update", "uninstall", "install")) {
                 val reply = text(console("pp $action Fixture"))
                 assertTrue("permissions" in reply && "Fixture" in reply && "/pp install" !in reply, reply)
                 assertEquals(listOf(installed), records("Fixture"))
@@ -149,6 +149,11 @@ class ManagedPluginsTest {
         assertTrue(jars("Fixture").keys.single().delete())
         val reply = text(console("pp update Fixture --version 1.0"))
         assertTrue("Fixture" in reply && "/pp install" in reply, reply)
+        val reinstall = text(console("pp install Fixture"))
+        assertEquals("1.0", jars("Fixture").values.singleOrNull(), reinstall)
+        assertEquals(sha256(jars("Fixture").keys.single()), records("Fixture").single().sha256)
+        assertTrue("already installed" in text(console("pp install Fixture")))
+        assertEquals(2, downloads().size)
     }
 
     @Test
@@ -978,10 +983,22 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `a dashboard install also replaces a missing tracked JAR`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        assertTrue(jars("Fixture").keys.single().delete())
+        val action = com.google.gson.JsonObject().apply { addProperty("platform", "MODRINTH"); addProperty("id", "fixture") }
+        val reinstalled = gg.flyte.pluginportal.common.types.SocketActions().install.run(action)
+        assertTrue(reinstalled.success, reinstalled.message)
+        assertEquals(sha256(jars("Fixture").keys.single()), records("Fixture").single().sha256)
+    }
+
+    @Test
     fun `a dashboard install of a project tracked from another marketplace by 3_x is refused`() {
         twoMarketplaces("Legacy3", modrinth = listOf("1.0"), hangar = listOf("1.0"))
         // What 3.x wrote: no project ID, tracked on Hangar.
-        LocalPluginCache.add(LocalPlugin("legacy:hangar:Hlegacy3", "Hlegacy3", "Legacy3", "1.0", MarketplacePlatform.HANGAR, "a", "b", 0))
+        LocalPluginCache.add(LocalPlugin("legacy:hangar:Hlegacy3", "Hlegacy3", "Legacy3", "1.0", MarketplacePlatform.HANGAR,
+            sha256(replacement("Legacy3", "1.0")), "b", 0))
         val action = com.google.gson.JsonObject().apply { addProperty("platform", "MODRINTH"); addProperty("id", "legacy3") }
 
         val refused = gg.flyte.pluginportal.common.types.SocketActions().install.run(action)

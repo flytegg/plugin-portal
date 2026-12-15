@@ -26,6 +26,7 @@ import gg.flyte.pluginportal.common.v4.ChangeResult
 import gg.flyte.pluginportal.common.v4.PluginChanges
 import gg.flyte.pluginportal.common.v4.V4Server
 import gg.flyte.pluginportal.common.v4.V4Target
+import gg.flyte.pluginportal.common.v4.blocksInstall
 import gg.flyte.pluginportal.common.v4.changeNotes
 import gg.flyte.pluginportal.common.v4.offeredChoice
 import gg.flyte.pluginportal.common.v4.refusalParts
@@ -84,7 +85,11 @@ class InstallSubCommand {
             server = V4Server.current(ignoreServerType = ignoreServerType),
             ifSingle = { plugin ->
                 async {
-                    if (LocalPluginCache.hasPlugin(plugin)) {
+                    val installed = LocalPluginCache.fromPlugin(plugin)?.blocksInstall {
+                        audience.sendFailure(it.reason)
+                        return@async
+                    }
+                    if (installed == true) {
                         audience.sendInfo("${plugin.name} is already installed.")
                         return@async
                     }
