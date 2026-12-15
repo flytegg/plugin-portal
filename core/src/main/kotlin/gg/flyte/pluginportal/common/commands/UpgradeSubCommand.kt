@@ -139,7 +139,7 @@ class UpgradeSubCommand {
                     message = message.append(Component.newline())
                 }
             }
-            message = message.append(Component.newline())
+            if (!retry) message = message.append(Component.newline())
         }
         
         // Upgrade button for the latest stable or specified channel

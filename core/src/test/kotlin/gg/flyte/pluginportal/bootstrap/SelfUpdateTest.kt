@@ -1412,6 +1412,7 @@ class SelfUpdateTest {
         messages.next()
         val offer = messages.text()
         assertTrue("4.0.1" in offer && "failed" in offer && "twice" in offer, offer)
+        assertTrue(offer.lines().size <= 10, "The retry warning pushed the offer out of closed chat")
     }
 
     @Test fun `the upgrade button suggests the command with its selected channel`() {
