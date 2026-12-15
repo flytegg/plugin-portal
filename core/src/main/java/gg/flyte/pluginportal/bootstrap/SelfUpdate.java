@@ -815,8 +815,9 @@ public final class SelfUpdate {
             if (r.version.equals(current) || pulled(m, r.version) || r.paused) continue;
             if (!"stable".equals(r.channel) && !"beta".equals(channel)) continue;
             boolean newer = compareVersions(r.version, current) > 0;
-            // A notification offers the same release the owner's command would download.
-            boolean offered = manual || (!auto && !forced) ? r.percent > 0 : bucket(installId, r.version) < r.percent;
+            // The owner asking for an update skips the gradual rollout, but never a release still at 0%.
+            // A notification follows the rollout like an automatic install, so it never reaches every server at once.
+            boolean offered = manual ? r.percent > 0 : bucket(installId, r.version) < r.percent;
             if (forced) {
                 if (!bad && !newer) continue;
             } else {

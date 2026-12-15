@@ -203,11 +203,11 @@ class SelfUpdateTest {
         assertContentEquals(update, updater.stage(manual).readBytes())
     }
 
-    @Test fun `an offer with automatic updates off agrees with upgrade during a gradual rollout`() {
+    @Test fun `a notification follows the gradual rollout while an owner's upgrade skips it`() {
         val percent = SelfUpdate.bucket("install-1", "4.0.2")
         val offers = parsed(entry("4.0.1", jar("a")), entry("4.0.2", jar("b"), percent = percent))
         assertEquals("4.0.2", decide(offers, manual = true).target.version)
-        assertEquals("4.0.2", decide(offers, auto = false).target.version)
+        assertEquals("4.0.1", decide(offers, auto = false).target.version)
         assertEquals("4.0.1", decide(offers).target.version)
     }
 
