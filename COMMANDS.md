@@ -279,7 +279,7 @@ Do not add new entries to the old `adapters.yml` file.
 A JAR from BuiltByBit or Voxel Shop contains your key. Plugin Portal saves it at the first start.
 For other purchases, use `/pp key set <key>` to validate and save a key.
 Access refreshes in the same session. A restart is not normally necessary.
-Use `/pp info` to check the result. If no key is set, it links to [Account](https://pluginportal.link/dashboard?tab=account).
+Use `/pp info` to check the result. If no key is set, or the API rejected the key, it links to [Account](https://pluginportal.link/dashboard?tab=account). A refused Premium command shows the same link.
 If you replaced a Premium JAR before its first start, link your purchase there. Under **API keys**, select **New key**. Run `pp key set <key>` in the console.
 Key commands require `pluginportal.manage`.
 
