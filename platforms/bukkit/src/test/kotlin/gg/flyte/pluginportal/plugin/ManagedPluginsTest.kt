@@ -270,8 +270,11 @@ class ManagedPluginsTest {
         }
         try {
             assertTrue(changing.await(5, java.util.concurrent.TimeUnit.SECONDS))
-            val reply = text(console("pp reload"))
-            assertTrue("[FAILURE]" in reply && "/pp reload" in reply, reply)
+            val player = TestServer.server.addPlayer().apply { isOp = true }
+            TestServer.server.dispatchCommand(player, "pp reload")
+            val messages = TestServer.drain(player)
+            val reply = text(messages)
+            assertTrue("[FAILURE]" in reply && "/pp reload" in messages.flatMap(TestServer::clicks), reply)
         } finally {
             save.countDown()
             install.join()

@@ -25,7 +25,7 @@ class ConfigSubCommand {
     @CommandPermission("pluginportal.manage.config")
     fun reload(audience: Audience) {
         if (!PluginModificationManager.tryExclusive { reloadFiles(audience) }) {
-            audience.sendFailure("A plugin change is in progress. Try /pp reload when it finishes.")
+            audience.sendFailure("A plugin change is in progress.", "When it finishes, run ", "/pp reload")
         }
     }
 
