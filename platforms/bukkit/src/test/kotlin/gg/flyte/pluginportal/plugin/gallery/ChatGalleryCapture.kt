@@ -362,9 +362,16 @@ class ChatGalleryCapture {
         })
         add("console-update-other-type", "Console: update refused for another server type", "/pp update RegionSync", console = true)
         add("updateall-locked", "updateAll without a premium key", "/pp updateAll")
+        add("console-updateall-locked", "Console: updateAll without a premium key", "/pp updateAll", console = true)
 
         add("key-menu", "Key menu", "/pp key")
         add("key-get-none", "Key status with no key", "/pp key get")
+        add("info-key-rejected", "Info with a key the API rejects", "/pp info", before = {
+            api.validKey = "pp_gallery_premium_key_7f3a"
+            gg.flyte.pluginportal.common.Config.setApiKey("pp_revoked_key_000")
+            PortalApplication.refreshEntitlement()
+        })
+        add("updateall-key-rejected", "updateAll with a key the API rejects", "/pp updateAll")
         add("key-set-invalid", "Set an invalid key", "/pp key set pp_not_a_real_key_000", before = { api.validKey = "pp_gallery_premium_key_7f3a" })
         add("key-set-valid", "Set a valid key", "/pp key set pp_gallery_premium_key_7f3a")
         add("key-get", "Key status with a key", "/pp key get")

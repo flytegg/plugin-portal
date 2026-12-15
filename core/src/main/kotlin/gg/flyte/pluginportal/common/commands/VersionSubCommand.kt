@@ -1,7 +1,6 @@
 package gg.flyte.pluginportal.common.commands
 
 import gg.flyte.pluginportal.common.managers.PluginPortalSelfUpdateManager
-import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.CommandPermission
@@ -35,12 +34,7 @@ class VersionSubCommand {
             .append(Component.newline()).append(detailLine(versionLine))
             .append(Component.newline()).append(detailLine(platformLine))
             .append(Component.newline()).append(detailLine(networkLine))
-        if (Config.getApiKey().isNullOrBlank()) {
-            val account = "pluginportal.link/dashboard?tab=account"
-            val link = textPrimary(account).clickEvent(ClickEvent.openUrl("https://$account"))
-                .hoverEvent(HoverEvent.showText(textSecondary("Open your account to manage API keys")))
-            message = message.append(Component.newline()).append(detailLine(textSecondary("API keys: ").append(link)))
-        }
+        if (PortalApplication.needsKey()) message = message.append(Component.newline()).append(detailLine(accountKeysLine()))
         val restartCount = plugin.inventory.snapshot().restartCount
         if (restartCount > 0) message = message.append(Component.newline()).append(detailLine(
             Component.text("Restart needed: $restartCount ${if (restartCount == 1) "change applies" else "changes apply"} after restart", YELLOW)))

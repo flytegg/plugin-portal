@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.plugin
 
 import gg.flyte.pluginportal.common.API
 import gg.flyte.pluginportal.common.Config
+import gg.flyte.pluginportal.common.chat.ACCOUNT_KEYS_URL
 import gg.flyte.pluginportal.common.util.GSON
 import gg.flyte.pluginportal.common.util.HttpInfo
 import gg.flyte.pluginportal.common.util.PortalHttp
@@ -71,6 +72,9 @@ class EntitlementManager(private val plugin: PortalRuntime) {
 
     fun hasPremiumAccess(): Boolean = state is EntitlementState.Valid
 
+    /** No key, or one the API refused, so the owner needs one from their account. An outage says nothing about the key. */
+    fun needsKey(): Boolean = state == EntitlementState.MissingKey || state is EntitlementState.Invalid
+
     /** Plan shown by /pp info: Premium, or Free with the reason a configured key does not apply. */
     fun planLabel(): String = when (state) {
         EntitlementState.Valid -> "Premium"
@@ -111,7 +115,8 @@ class EntitlementManager(private val plugin: PortalRuntime) {
                 }
                 // The API's answer about the key: valid:false, or a refusal of the key itself.
                 parsed?.valid == false || response.code == 401 || response.code == 403 -> {
-                    plugin.logger.warning("The Plugin Portal key in config is not valid; Premium actions stay locked. Check it with /${plugin.commandName} key.")
+                    plugin.logger.warning("The Plugin Portal key in config is not valid; Premium actions stay locked. " +
+                        "Check it with /${plugin.commandName} key, or get a new key at $ACCOUNT_KEYS_URL")
                     EntitlementState.Invalid(parsed?.message)
                 }
                 else -> {

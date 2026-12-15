@@ -92,14 +92,19 @@ class PluginPortalTest {
     }
 
     @Test
-    fun `keyless info links to the account page only when there is no key`() {
+    fun `info and Premium refusals link to the account page until Premium is active`() {
         val dashboard = "https://pluginportal.link/dashboard?tab=account"
+        fun links(input: String) = dashboard in dispatchAs("pp", input).flatMap(::clicks)
         val info = text(console("pp info"))
         assertTrue("API keys" in info && dashboard.removePrefix("https://") in info, info)
-        assertTrue(dashboard in dispatchAs("pp", "pp info").flatMap(::clicks))
+        assertTrue(links("pp info") && links("pp updateAll"), "no key")
         Config.setApiKey(UUID.randomUUID().toString())
         assertFalse(PortalApplication.refreshEntitlement())
-        assertFalse(dashboard in dispatchAs("pp", "pp info").flatMap(::clicks))
+        assertTrue(links("pp info") && links("pp updateAll"), "a key the API rejects")
+        TestServer.api.validKey = UUID.randomUUID().toString()
+        Config.setApiKey(TestServer.api.validKey)
+        assertTrue(PortalApplication.refreshEntitlement())
+        assertFalse(links("pp info"), "Premium")
     }
 
     @Test

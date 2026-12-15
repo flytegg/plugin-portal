@@ -88,6 +88,14 @@ fun Audience.sendSuccess(msg: String) = send(Status.SUCCESS, msg)
 fun Audience.sendWarning(msg: String) = send(Status.WARNING, msg)
 fun Audience.sendNote(note: gg.flyte.pluginportal.common.v4.ChangeNote) = if (note.warning) sendWarning(note.text) else sendInfo(note.text)
 
+/** The account page that lists and creates API keys. */
+const val ACCOUNT_KEYS_URL = "https://pluginportal.link/dashboard?tab=account"
+
+/** "API keys: " and the account page. Click opens it; the console prints the address. */
+fun accountKeysLine(): Component = textSecondary("API keys: ").append(
+    textPrimary(ACCOUNT_KEYS_URL.removePrefix("https://")).clickEvent(ClickEvent.openUrl(ACCOUNT_KEYS_URL))
+        .hoverEvent(HoverEvent.showText(textSecondary("Open your account to manage API keys"))))
+
 fun progress(action: String, target: String): Component =
     textSecondary("$action ").appendPrimary(target).appendSecondary("...")
 

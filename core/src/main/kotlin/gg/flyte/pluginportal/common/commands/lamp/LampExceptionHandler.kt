@@ -40,7 +40,7 @@ class LampExceptionHandler: DefaultExceptionHandler<PortalCommandActor>() {
 
     @HandleException
     fun handleAuthRequiredCommandException(ex: UnauthenticatedException, actor: PortalCommandActor) {
-        actor.audience.sendFailure(gg.flyte.pluginportal.plugin.PortalApplication.lockedPremiumMessage())
+        actor.audience.sendMessage(gg.flyte.pluginportal.plugin.PortalApplication.lockedPremiumMessage())
     }
 
     override fun onEnumNotFound(ex: EnumNotFoundException, actor: PortalCommandActor) {

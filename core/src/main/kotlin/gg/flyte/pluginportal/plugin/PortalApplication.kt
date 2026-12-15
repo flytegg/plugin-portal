@@ -2,6 +2,10 @@ package gg.flyte.pluginportal.plugin
 
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.chat.Status
+import gg.flyte.pluginportal.common.chat.accountKeysLine
+import gg.flyte.pluginportal.common.chat.boxed
+import gg.flyte.pluginportal.common.chat.status
 import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 import gg.flyte.pluginportal.plugin.commands.*
@@ -11,6 +15,8 @@ import gg.flyte.pluginportal.plugin.commands.recognize.RecognizeSubCommand
 import gg.flyte.pluginportal.plugin.websocket.TypedSocketManager
 import gg.flyte.pluginportal.plugin.network.NetworkClient
 import gg.flyte.pluginportal.plugin.network.ServerCommands
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
 
 object PortalApplication {
     lateinit var runtime: PortalRuntime
@@ -38,7 +44,13 @@ object PortalApplication {
     fun isAuthed() = entitlement.hasPremiumAccess()
     fun planLabel() = entitlement.planLabel()
     fun refreshEntitlement() = entitlement.refresh() is EntitlementState.Valid
-    fun lockedPremiumMessage() = entitlement.lockedMessage()
+    fun needsKey() = entitlement.needsKey()
+
+    /** A Premium command's refusal: why, and the account page when the owner needs a key. */
+    fun lockedPremiumMessage(): Component = Component.join(JoinConfiguration.newlines(), listOfNotNull(
+        status(Status.FAILURE, entitlement.lockedMessage()),
+        accountKeysLine().takeIf { needsKey() },
+    )).boxed()
     val networkStopped get() = !::network.isInitialized || network.isStopped
 
     fun stop() {

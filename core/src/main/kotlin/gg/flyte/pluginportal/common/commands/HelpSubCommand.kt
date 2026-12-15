@@ -25,7 +25,7 @@ class HelpSubCommand {
         // A failed @RequiresAuth condition falls through to this placeholder; say why.
         if (!gg.flyte.pluginportal.plugin.PortalApplication.isAuthed() && commands.any {
                 it.annotations().contains(gg.flyte.pluginportal.plugin.commands.lamp.RequiresAuth::class.java)
-            }) return actor.audience.sendFailure(gg.flyte.pluginportal.plugin.PortalApplication.lockedPremiumMessage())
+            }) return actor.audience.sendMessage(gg.flyte.pluginportal.plugin.PortalApplication.lockedPremiumMessage())
         val help = helpTopic(topic)
         if (commands.isEmpty() || help == null) return actor.audience.sendFailure("Unknown command. Use /pp help for available commands.")
         if (commands.none { it.isVisibleTo(actor) } || !actor.hasPermission(help.permission)) {

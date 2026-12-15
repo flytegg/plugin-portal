@@ -25,7 +25,7 @@
 - Write installs to the action history again, and name the Sponge console there.
 - The `/pp upgrade` button fills in `/pp upgrade --yes` for you to confirm instead of running it.
 - Turn automatic updates off for empty or unknown `AUTOMATICALLY_UPDATE_PPP` values. Omitting the setting keeps them on.
-- Send no license key data with telemetry. Keyless `/pp info` links to the account's API keys.
+- Send no license key data with telemetry. Without a key, or with one the API rejects, `/pp info` and a refused Premium command link to the account's API keys. The console warning for a rejected key gives the address.
 - Support Minecraft 26.4.
 
 ## 4.0.0-beta.2 (2026-12-12)
