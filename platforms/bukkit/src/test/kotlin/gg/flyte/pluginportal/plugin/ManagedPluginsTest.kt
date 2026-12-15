@@ -99,6 +99,18 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `an unreadable install destination is kept and the owner gets permission advice`() = withJarFormat("{plugin-name}") {
+        publish("Fixture", "1.0")
+        val occupied = File(TestServer.installDirectory, "Fixture.jar").apply { writeText("someone else's file") }
+        withUnreadable(occupied) {
+            val reply = text(console("pp install Fixture"))
+            assertTrue("Fixture.jar" in reply && "permissions" in reply, reply)
+            assertTrue(downloads().isEmpty() && records("Fixture").isEmpty())
+        }
+        assertEquals("someone else's file", occupied.readText())
+    }
+
+    @Test
     fun `an unreadable target gives permission advice and keeps its record`() {
         publish("Fixture", "1.0")
         console("pp install Fixture")
