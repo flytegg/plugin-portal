@@ -912,6 +912,32 @@ class SelfUpdateTest {
         assertTrue("off for this start" in logs.last() && "startup error" in logs.last() && "/pp" !in logs.last(), logs.toString())
     }
 
+    @Test fun `an update removed before Bukkit recovery cannot close the enable gate`() {
+        val host = host("4.0.1")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "start-marker").writeText("4.0.1\n1")
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", fix))), fix)
+        val updater = SelfUpdate(host).apply { boot(); enabling() }
+        assertTrue(File(host.stagingDir, host.jarFile.name).delete())
+        updater.failed()
+        assertTrue(updater.enabling(), logs.toString())
+        assertTrue("off for this start" in logs.last() && "/pp" !in logs.last(), logs.toString())
+    }
+
+    @Test fun `a missing staged file at shutdown returns the older backup`() {
+        val host = host("4.0.1", true, "velocity")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val backup = File(state, "previous.jar").apply { writeBytes(jar("4.0.0")) }
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", fix))), fix)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        assertTrue(File(host.stagingDir, host.jarFile.name).delete())
+        updater.applyOwnPending()
+        assertContentEquals(jar("4.0.0"), backup.readBytes())
+        assertContentEquals(jar("4.0.1"), host.jarFile.readBytes())
+    }
+
     @Test fun `a failed fix falls back to the backup with a single restart instruction`() {
         val host = host("4.0.1", true, "velocity")
         val state = File(host.dataFolder, "self-update").apply { mkdirs() }

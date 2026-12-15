@@ -421,6 +421,7 @@ public final class SelfUpdate {
 
     /** Called under publication, including after a download. Never replace an owner's change. */
     private String ownerChange() throws IOException {
+        if (pending != null && !pendingFile.isFile()) forgetPending();
         if (!host.applyOwnPending && pendingFile.isFile()
                 && (pending == null || !pending.sha256.equals(sha256(pendingFile)))) {
             if (pending != null) forgetPending();
@@ -438,10 +439,7 @@ public final class SelfUpdate {
 
     /** Revalidate an update left by a kill against the signed bytes before it can be applied. */
     private void reconcilePending(Manifest manifest, Set<String> failed) throws IOException {
-        if (!pendingFile.isFile()) {
-            if (pending != null) forgetPending();
-            return;
-        }
+        if (!pendingFile.isFile()) return;
         if (pending != null && pulled(manifest, pending.version)) {
             discardPull(pending.version);
             return;
@@ -517,8 +515,11 @@ public final class SelfUpdate {
     }
 
     private void removePending() throws IOException {
-        Files.deleteIfExists(pendingFile.toPath());
-        forgetPending();
+        try {
+            Files.deleteIfExists(pendingFile.toPath());
+        } finally {
+            forgetPending();
+        }
     }
 
     private void forgetPending() throws IOException {
@@ -607,8 +608,12 @@ public final class SelfUpdate {
             if (pending == null) return;
             try {
                 String conflict = ownerChange();
-                if (conflict != null) fail(conflict);
-                else if (runningHash == null) discard(pending.version, "the installed JAR could not be verified at startup");
+                if (conflict != null) {
+                    fail(conflict);
+                    return;
+                }
+                if (pending == null) return;
+                if (runningHash == null) discard(pending.version, "the installed JAR could not be verified at startup");
                 else if (host.applyOwnPending) {
                     installPending();
                     log(Level.WARNING, "Applied the staged Plugin Portal JAR. Restart the " + serverType() + " to load it.");
