@@ -2,6 +2,7 @@
 
 ## 4.0.0-beta.3 (unreleased)
 
+- Hover over **Version** in `/pp view` to see the build's Minecraft range and Folia support.
 - Name managed JARs with `JarNames` in `config.yml`: a format with `{plugin-name}`, `{source}` and `{version}`, and groups per plugin. Updates are staged under the installed name. Plugin Portal renames only the JARs it named, only when the server stops, and never onto a file that exists.
 - Follow a plugin's JAR when the owner replaces it by hand. Two JARs for one plugin hold its updates, and `list`, `update` and `recognize` name both files.
 - Download into a `.part` file, so a crash never leaves a half-written JAR in `plugins/`.

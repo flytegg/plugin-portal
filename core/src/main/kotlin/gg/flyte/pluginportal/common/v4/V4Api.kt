@@ -85,6 +85,11 @@ data class V4Pick(
     val sources: List<V4Source>?,
     /** The file to download. Null when only a manual download exists. */
     val download: V4Source?,
+    /** Newest first. Older catalog responses omit the build details. */
+    val minecraftVersions: List<String>? = null,
+    val servers: List<String>? = null,
+    val java: Int? = null,
+    val changelogUrl: String? = null,
 )
 
 /** [prerelease]: a beta, alpha or prerelease build. On the stable channel the API lists stable builds first. */

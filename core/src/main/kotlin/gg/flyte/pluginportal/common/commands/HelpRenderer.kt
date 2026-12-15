@@ -36,7 +36,7 @@ object HelpRenderer {
         val result = mutableListOf<Component>(title(help), textSecondary(help.summary))
         if (shown.isNotEmpty() || folded.isNotEmpty() || help.notes.isNotEmpty()) result += Component.empty()
         shown.forEach { option ->
-            val hover = listOf(optionText(option)) + wrap(option.note).map(::textSecondary) + textDark("Click to fill in")
+            val hover = listOf(optionText(option)) + wrapHover(option.note).map(::textSecondary) + textDark("Click to fill in")
             result += textSecondary("  ").append(optionText(option)).append(textSecondary("  ${option.text}"))
                 .clickEvent(ClickEvent.suggestCommand(help.suggestion(option)))
                 .hoverEvent(HoverEvent.showText(lines(*hover.toTypedArray())))
@@ -44,14 +44,14 @@ object HelpRenderer {
         val extras = mutableListOf<Component>()
         if (folded.isNotEmpty()) {
             val hover = folded.flatMap { option ->
-                listOf(optionText(option).append(textSecondary("  ${option.text}"))) + wrap(option.note).map { textDark("  $it") }
+                listOf(optionText(option).append(textSecondary("  ${option.text}"))) + wrapHover(option.note).map { textDark("  $it") }
             }
             extras += textDark("+ ${folded.size} advanced option${if (folded.size == 1) "" else "s"}")
                 .hoverEvent(HoverEvent.showText(lines(*hover.toTypedArray())))
         }
         if (help.notes.isNotEmpty()) {
             val hover = help.notes.flatMap { note ->
-                wrap(note).mapIndexed { index, line -> textDark(if (index == 0) "• " else "  ").append(textSecondary(line)) }
+                wrapHover(note).mapIndexed { index, line -> textDark(if (index == 0) "• " else "  ").append(textSecondary(line)) }
             }
             extras += textDark("ⓘ Notes").hoverEvent(HoverEvent.showText(lines(*hover.toTypedArray())))
         }
@@ -155,13 +155,6 @@ object HelpRenderer {
         val flag: Component = textPrimary(option.flag)
         return if (option.value == null) flag else flag.append(textDark(" ${option.value}"))
     }
-
-    /** Hover text does not wrap, so break long notes at word boundaries. */
-    private fun wrap(text: String?, width: Int = 48): List<String> = text?.split(' ')?.fold(mutableListOf<String>()) { lines, word ->
-        if (lines.isEmpty() || lines.last().length + 1 + word.length > width) lines += word
-        else lines[lines.lastIndex] = lines.last() + " " + word
-        lines
-    } ?: emptyList()
 
     /** Joins under an unstyled parent, so one line's bold or colour never leaks into the next. */
     private fun lines(vararg parts: Component): Component =

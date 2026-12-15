@@ -116,7 +116,8 @@ class ChatGalleryCapture {
     private fun fixtures(): List<Plugin> = listOf(
         plugin("luckperms", "LuckPerms",
             modrinth("Vebnzrzj", "LuckPerms", "Luck", "A permissions plugin for Minecraft servers.", 3_412_908,
-                listOf(version("5.4.150", "LuckPerms"))),
+                listOf(version("5.4.150", "LuckPerms", types = currentServerTypePreference() + ServerType.FOLIA,
+                    minecraft = listOfNotNull("26.3", currentMinecraftVersion(), "1.18.2")))),
             hangar("LuckPerms", "Luck", "A permissions plugin for Minecraft servers.", 912_441, listOf(version("5.4.150", "LuckPerms")))),
         simple("luckycrates", "LuckyCrates", "Rekt", "Crates with animated openings and key rewards.", 81_220, "2.3.1"),
         simple("luckyblock", "LuckyBlock Revamped", "Slayer", "Lucky blocks with configurable drops.", 41_904, "1.9.0"),

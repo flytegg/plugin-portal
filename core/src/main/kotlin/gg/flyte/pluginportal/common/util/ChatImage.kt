@@ -6,6 +6,7 @@ import gg.flyte.pluginportal.common.types.*
 import gg.flyte.pluginportal.common.v4.V4Resolve
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.format.NamedTextColor
@@ -186,7 +187,7 @@ fun Plugin.getImageComponent(answer: V4Resolve? = null): Component {
         }.setLine(description.size + 3, textSecondary("Downloads: ${totalDownloads.format()}"))
         .setLine(description.size + 4, textSecondary("Platforms: ${platforms.available.joinToString()}"))
         .setLine(description.size + 5, textSecondary("Version: ${answer?.pick?.version ?: "No compatible version"}")
-            .showOnHover(answer?.reason?.replaceFirstChar(Char::uppercase) ?: "Unknown")).setLine(
+            .hoverEvent(HoverEvent.showText(versionTooltip(answer)))).setLine(
             11, centerComponentLine(
                 text("").let {
                     if (localPlugin != null) it.append(SharedComponents.getUpdateButton(localPlugin)).append(text(" "))
@@ -201,6 +202,26 @@ fun Plugin.getImageComponent(answer: V4Resolve? = null): Component {
             )
         ).build()
     return image
+}
+
+internal fun versionTooltip(answer: V4Resolve?): Component {
+    val lines = mutableListOf<Component>()
+    val reason = answer?.reason?.replaceFirstChar(Char::uppercase) ?: "Unknown"
+    lines += wrapHover(reason).map { text(it, NamedTextColor.WHITE) }
+
+    val releases = answer?.pick?.minecraftVersions.orEmpty()
+    val servers = answer?.pick?.servers.orEmpty()
+    val support = when {
+        releases.isEmpty() -> servers.joinToString()
+        releases.first() == releases.last() -> releases.first()
+        else -> "${releases.last()} - ${releases.first()}"
+    }
+    if (support.isNotEmpty()) lines += wrapHover("Supports: $support").map(::textSecondary)
+    if (servers.isNotEmpty()) {
+        val folia = if ("folia" in servers) text("Yes", NamedTextColor.GREEN) else text("No", NamedTextColor.RED)
+        lines += Component.empty().append(textSecondary("Supports Folia: ")).append(folia)
+    }
+    return Component.join(JoinConfiguration.newlines(), lines)
 }
 
 private fun splitDescriptionIntoLines(description: String, maxLineLengthPixels: Int, maxLines: Int): List<String> {

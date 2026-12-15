@@ -289,6 +289,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
         val stable = v.releaseChannel.equals("release", true)
         val pick = mapOf("id" to "ver_${v.versionNumber}", "version" to v.versionNumber, "channel" to if (stable) "stable" else v.releaseChannel,
             "publishedAt" to null, "mc" to if (mc != null && v.mcVersions.orEmpty().contains(mc)) "listed" else "unknown",
+            "minecraftVersions" to v.mcVersions.orEmpty(), "servers" to v.serverTypes.map { it.name.lowercase() },
             "sources" to listOf(source), "download" to source)
         val update = current?.let { mapOf("sameMajor" to (it.substringBefore('.') == v.versionNumber.substringBefore('.')), "renumbered" to false) }
         return Picked(pick, "newest ${pick["channel"]} build for $server", newerSkips, update)

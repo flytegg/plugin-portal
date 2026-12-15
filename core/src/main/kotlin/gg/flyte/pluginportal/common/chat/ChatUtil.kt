@@ -62,6 +62,13 @@ fun TextComponent.suggestCommand(command: String) = clickEvent(ClickEvent.sugges
 fun TextComponent.showOnHover(text: String, color: NamedTextColor = WHITE) =
     hoverEvent(HoverEvent.showText(text(text, color)))
 
+/** Hover text does not wrap, so break long notes at word boundaries. */
+internal fun wrapHover(text: String?, width: Int = 48): List<String> = text?.split(' ')?.fold(mutableListOf<String>()) { lines, word ->
+    if (lines.isEmpty() || lines.last().length + 1 + word.length > width) lines += word
+    else lines[lines.lastIndex] = lines.last() + " " + word
+    lines
+} ?: emptyList()
+
 fun TextComponent.removeStrikethrough() = decoration(TextDecoration.STRIKETHROUGH, false)
 
 fun TextComponent.bold() = decoration(TextDecoration.BOLD, true)
