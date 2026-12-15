@@ -82,7 +82,7 @@ data class V4Pick(
     val publishedAt: String?,
     /**
      * Whether the build supports the server's Minecraft version: "listed", "likely", "unsupported" (picked only
-     * for an exact version) or "unknown" (the build lists none, or no version was sent).
+     * for an exact version) or "unknown" (the build lists none). Null when no Minecraft version was sent.
      */
     val mc: String?,
     val sources: List<V4Source>?,
