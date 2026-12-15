@@ -128,6 +128,35 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `a plugin kept because another JAR is unreadable names that JAR when a command can't verify it`() {
+        for (name in listOf("Fixture", "Other")) {
+            publish(name, "1.0")
+            console("pp install $name")
+        }
+        assertTrue(jars("Fixture").keys.single().delete())
+        val unreadable = jars("Other").keys.single()
+        withUnreadable(unreadable) {
+            startWithCache()
+            assertEquals(1, records("Fixture").size)
+            publish("Fixture", "2.0", "1.0")
+            for (action in listOf("update", "uninstall")) {
+                val reply = text(console("pp $action Fixture"))
+                assertTrue(unreadable.name in reply && "permissions" in reply, reply)
+            }
+        }
+    }
+
+    @Test
+    fun `recognize names an unreadable JAR instead of saying nothing`() {
+        premium()
+        val jar = File(TestServer.installDirectory, "Locked.jar").apply { writeText("not readable") }
+        withUnreadable(jar) {
+            val reply = text(console("pp recognize Locked.jar"))
+            assertTrue("Locked.jar" in reply && "permissions" in reply, reply)
+        }
+    }
+
+    @Test
     fun `an unreadable JAR does not stop renaming another installed plugin`() {
         for (name in listOf("Broken", "Fixture")) {
             publish(name, "1.0")

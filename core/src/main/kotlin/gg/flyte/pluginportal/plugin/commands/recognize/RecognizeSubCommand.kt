@@ -66,8 +66,11 @@ class RecognizeSubCommand {
                 return@async audience.sendFailure("This plugin looks familiar!") // Easter egg??
             }
 
-            val sha256 = HashType.SHA256.hash(pluginFile)
-            val sha512 = HashType.SHA512.hash(pluginFile)
+            val sha256 = HashType.SHA256.hashOrNull(pluginFile)
+            val sha512 = HashType.SHA512.hashOrNull(pluginFile)
+            if (sha256 == null || sha512 == null) {
+                return@async audience.sendFailure("Could not read ${pluginFile.name}. Check file permissions and try again.")
+            }
 
             LocalPluginCache.duplicateJar(sha256)?.let { return@async audience.sendFailure(it.reason) }
             val identity = pluginFile.getPluginYML()?.pluginIdentity

@@ -228,18 +228,21 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     fun LocalPlugin.findFile(hashes: MutableMap<File, String> = mutableMapOf()) = findFile(requirePluginJars(), hashes)
 
     private fun LocalPlugin.findFile(files: List<File>, hashes: MutableMap<File, String>): File? {
-        var unreadable = false
+        val unreadable = mutableListOf<String>()
         for (file in files) {
             // Verify current bytes before overwriting or deleting, even if size and modification time are unchanged.
             val hash = HashType.SHA256.hashOrNull(file)
             if (hash == null) {
-                unreadable = true
+                unreadable += file.name
                 continue
             }
             hashes[file] = hash
             if (hash.equals(sha256, ignoreCase = true)) return file
         }
-        require(!unreadable) { readFailure() }
+        // The JAR may be one of the files that can't be read, so name them.
+        require(unreadable.isEmpty()) {
+            "Could not verify $name's JAR: ${unreadable.joinToString()} can't be read. Check file permissions and try again."
+        }
         return null
     }
 
