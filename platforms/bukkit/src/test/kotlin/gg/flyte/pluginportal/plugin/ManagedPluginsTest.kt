@@ -222,7 +222,8 @@ class ManagedPluginsTest {
                 assertTrue(installed.name in reply.message && reason in reply.message, reply.message)
                 assertTrue(installed.isFile)
             }
-            refused("hash")
+            refused("Move")
+            premium()
             replacement("Example", "2.0").copyTo(staged)
             val original = installed.readBytes()
             val update = staged.readBytes()
@@ -231,6 +232,13 @@ class ManagedPluginsTest {
             assertTrue(manager.load().isEmpty())
             installed.writeText("replacement")
             refused("changed")
+            val player = TestServer.server.addPlayer().apply { isOp = true }
+            TestServer.server.dispatchCommand(player, "pp external uninstall example")
+            val sent = java.util.concurrent.CountDownLatch(1)
+            manager.executeAsync { sent.countDown() }
+            assertTrue(sent.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val retry = TestServer.drain(player)
+            assertTrue("Move" in text(retry) && "/pp external uninstall example" in retry.flatMap(TestServer::clicks), text(retry))
             assertTrue(staged.isFile)
             installed.writeBytes(original)
             staged.writeText("replacement")

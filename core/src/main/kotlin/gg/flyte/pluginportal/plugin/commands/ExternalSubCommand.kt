@@ -133,7 +133,11 @@ class ExternalSubCommand {
     ) {
         executeAsync(audience) {
             val result = operation()
-            if (result.success) audience.sendSuccess(result.message) else audience.sendFailure(result.message)
+            when {
+                result.success -> audience.sendSuccess(result.message)
+                result.retryCommand != null -> audience.sendFailure(result.message, "Then run ", result.retryCommand)
+                else -> audience.sendFailure(result.message)
+            }
         }
     }
 

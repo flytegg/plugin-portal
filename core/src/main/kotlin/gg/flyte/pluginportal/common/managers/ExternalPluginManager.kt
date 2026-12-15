@@ -20,7 +20,6 @@ import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.nodes.MappingNode
 import org.yaml.snakeyaml.nodes.ScalarNode
 import java.io.File
-import java.io.IOException
 import java.io.StringReader
 import java.net.URL
 import java.nio.file.Files
@@ -303,21 +302,23 @@ object ExternalPluginManager {
         val targets = listOf(installedFile to state?.installed, stagedFile to state?.staged)
             .distinctBy { it.first.parentFile.canonicalFile }
             .filterNot { Files.notExists(it.first.toPath(), NOFOLLOW_LINKS) }
-        if (targets.isEmpty() && state?.installed == null && state?.staged == null) {
+        val recorded = state?.installed != null || state?.staged != null
+        if (targets.isEmpty() && !recorded) {
             return failure("${config.id} is not installed")
         }
 
         // Verify both before deleting either. A staged JAR left behind could reinstall the plugin.
         for ((file, artifact) in targets) {
             val name = if (file == stagedFile) "staged ${file.name}" else file.name
-            if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) return failure("Kept $name. It is not a regular file.")
-            val expected = artifact?.sha256 ?: return failure("Kept $name. No saved hash for this file.")
-            val actual = try {
-                HashType.SHA256.hash(file)
-            } catch (_: IOException) {
-                return failure("Kept $name. Could not read it. Check file permissions.")
+            fun kept(reason: String, action: String = "Move it out of the folder."): ExternalPluginResult {
+                val retry = if (recorded || targets.size > 1) "/pp external uninstall $id" else null
+                val next = if (retry == null) "$action Restart the server." else action
+                return ExternalPluginResult(false, "Kept $name. $reason\n$next", retryCommand = retry)
             }
-            if (!actual.equals(expected, ignoreCase = true)) return failure("Kept $name. The file has changed since installation.")
+            if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) return kept("It is not a regular file.")
+            val expected = artifact?.sha256 ?: return kept("No record of installing it.")
+            val actual = HashType.SHA256.hashOrNull(file) ?: return kept("Could not read it.", "Fix file permissions.")
+            if (!actual.equals(expected, ignoreCase = true)) return kept("The file has changed.")
         }
 
         val failure = targets.firstNotNullOfOrNull { (file, _) ->
@@ -817,7 +818,8 @@ data class ExternalPluginResult(
     val message: String,
     val artifact: ExternalArtifact? = null,
     val updateAvailable: Boolean = false,
-    val changed: Boolean = false
+    val changed: Boolean = false,
+    val retryCommand: String? = null,
 )
 
 internal fun duplicateExternalPluginIds(contents: String): Set<String> {
