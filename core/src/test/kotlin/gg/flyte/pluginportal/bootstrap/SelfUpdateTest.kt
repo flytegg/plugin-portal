@@ -387,6 +387,94 @@ class SelfUpdateTest {
         assertTrue("checks again on the next start" in updater.lastError(), updater.lastError())
     }
 
+    // Periodic check
+
+    @Test fun `the periodic check stages a newer release once, and never replaces a newer staged one`() {
+        val host = host("4.0.0")
+        File(host.dataFolder, "self-update").mkdirs()
+        File(host.dataFolder, "self-update/healthy").writeText("4.0.0")
+        // An install outside 4.0.3's 1% rollout, so only the owner's upgrade takes 4.0.3.
+        val id = (0..1000).map { "install-$it" }.first { SelfUpdate.bucket(it, "4.0.3") >= 1 }
+        File(host.dataFolder, "self-update/install-id").writeText(id)
+        var downloads = 0
+        fun publish(updated: String, vararg versions: Pair<String, Int>) {
+            val jars = versions.associate { (v, _) -> v to jar(v) }
+            serve(manifest(versions.map { (v, percent) -> entry(v, jars.getValue(v), percent = percent, path = "/$v.jar") }, updated = updated), null)
+            jars.forEach { (v, bytes) -> routes["/$v.jar"] = { downloads++; it.respond(bytes) } }
+        }
+        publish("2026-12-08T00:00:00.000Z", "4.0.1" to 100)
+        val updater = SelfUpdate(host)
+        updater.boot()
+        assertNull(updater.recheck(), "4.0.1 is already staged")
+        assertEquals(1, downloads)
+
+        publish("2026-12-09T00:00:00.000Z", "4.0.1" to 100, "4.0.2" to 100)
+        val staged = assertNotNull(updater.recheck())
+        assertEquals("4.0.2", staged.target.version)
+        assertNotNull(staged.staged)
+        assertNull(updater.recheck())
+        assertEquals(2, downloads)
+        assertContentEquals(jar("4.0.2"), File(host.stagingDir, "PluginPortal.jar").readBytes())
+
+        // The owner's upgrade staged 4.0.3, still at 1%: the periodic check never puts 4.0.2 back.
+        publish("2026-12-10T00:00:00.000Z", "4.0.2" to 100, "4.0.3" to 1)
+        updater.stage(updater.check("stable", true))
+        assertNull(updater.recheck())
+        assertContentEquals(jar("4.0.3"), File(host.stagingDir, "PluginPortal.jar").readBytes())
+    }
+
+    @Test fun `with automatic updates off the periodic check names each new version once`() {
+        val host = host("4.0.0")
+        File(host.dataFolder, "config.yml").apply { parentFile.mkdirs() }.writeText("EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: false\n")
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1")))), null)
+        val updater = SelfUpdate(host)
+        assertEquals(SelfUpdate.Action.NOTIFY, updater.boot().action)
+        assertNull(updater.recheck(), "startup already named 4.0.1")
+
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1")), entry("4.0.2", jar("4.0.2"))), updated = "2026-12-09T00:00:00.000Z"), null)
+        val next = assertNotNull(updater.recheck())
+        assertEquals(SelfUpdate.Action.NOTIFY to "4.0.2", next.action to next.target.version)
+        assertNull(updater.recheck())
+        assertEquals(1, logs.count { "4.0.2 is available" in it }, logs.toString())
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
+    }
+
+    @Test fun `the periodic check moves a pulled version even with automatic updates off`() {
+        val host = host("4.0.1")
+        File(host.dataFolder, "config.yml").apply { parentFile.mkdirs() }.writeText("EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: off\n")
+        val good = jar("4.0.0")
+        serve(manifest(listOf(entry("4.0.0", good), entry("4.0.1", jar("4.0.1")))), good)
+        val updater = SelfUpdate(host)
+        assertEquals(SelfUpdate.Action.NONE, updater.boot().action)
+
+        serve(manifest(listOf(entry("4.0.0", good), entry("4.0.1", jar("4.0.1"))), bad = listOf("4.0.1"), updated = "2026-12-09T00:00:00.000Z"), good)
+        val moved = assertNotNull(updater.recheck())
+        assertTrue(moved.forced)
+        assertContentEquals(good, File(host.stagingDir, "PluginPortal.jar").readBytes())
+    }
+
+    @Test fun `the periodic check takes back a staged release that was pulled since`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host)
+        updater.boot()
+        assertTrue(File(host.stagingDir, "PluginPortal.jar").isFile)
+
+        serve(manifest(listOf(entry("4.0.1", update)), bad = listOf("4.0.1"), updated = "2026-12-09T00:00:00.000Z"), update)
+        updater.recheck()
+
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists(), "the pulled 4.0.1 would load at the next restart")
+        assertTrue(logs.any { "4.0.1 was pulled" in it }, logs.toString())
+    }
+
+    @Test fun `the periodic check never throws when the API is down`() {
+        val host = host("4.0.0").apply { apiBase = "http://127.0.0.1:1" }
+        val updater = SelfUpdate(host)
+        assertNull(updater.recheck())
+        assertNotNull(updater.lastError())
+    }
+
     // Install ID
 
     @Test fun `a fresh install gets a random install ID once and keeps it`() {

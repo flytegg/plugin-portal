@@ -186,6 +186,10 @@ public final class SelfUpdate {
     /** This process moved another JAR onto {@code host.jarFile}, so the file on disk is no longer the one running. */
     private volatile boolean jarReplaced;
     private volatile boolean rolledBack;
+    /** The last version a check told operators about without staging it. */
+    private volatile String notified;
+    /** The last manifest a check accepted. */
+    private volatile Manifest lastManifest;
 
     public SelfUpdate(Host host) {
         this.host = host;
@@ -209,7 +213,7 @@ public final class SelfUpdate {
     /**
      * Runs first, before anything else in Plugin Portal: rollback check, update check and staging. Never throws.
      */
-    public Decision boot() {
+    public synchronized Decision boot() {
         installed = this;
         try {
             stateDir.mkdirs();
@@ -219,6 +223,7 @@ public final class SelfUpdate {
             if (unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK) rollback();
             Decision decision = check(installedChannel(host.version), false);
             log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
+            if (decision.action == Action.NOTIFY) notified = decision.target.version;
             if (decision.action == Action.STAGE) {
                 try {
                     stage(decision);
@@ -229,6 +234,47 @@ public final class SelfUpdate {
             return decision;
         } catch (Throwable t) {
             fail("Could not check for Plugin Portal updates: " + describe(t) + ". Plugin Portal keeps running and checks again on the next start.");
+            return null;
+        }
+    }
+
+    /**
+     * The periodic check, on a worker thread: the startup check again, for servers that run for days. Stages a
+     * release only when it is newer than one this process already staged (the owner's {@code /pp upgrade}
+     * included), and names a version it can't stage only once. Returns the decision when it staged or tried to
+     * stage a release, or named a new one; null when there is nothing new. Never throws.
+     */
+    public synchronized Decision recheck() {
+        try {
+            Decision decision = check(installedChannel(host.version), false);
+            String staged = stagedVersion;
+            Manifest manifest = lastManifest;
+            if (staged != null && manifest != null && decision.action != Action.STAGE && pulled(manifest, staged)) {
+                // Pulled after it was staged: it must not load at the next restart.
+                Files.deleteIfExists(new File(host.stagingDir, host.jarFile.getName()).toPath());
+                stagedVersion = null;
+                log(Level.WARNING, "Plugin Portal " + staged + " was pulled after it was staged, so it was removed. Plugin Portal "
+                        + host.version + " keeps running.");
+                return decision;
+            }
+            if (decision.action == Action.NONE) return null;
+            if (decision.action == Action.NOTIFY) {
+                if (decision.target.version.equals(notified)) return null;
+                notified = decision.target.version;
+                log(Level.WARNING, decision.reason);
+                return decision;
+            }
+            if (staged != null && !pulled(manifest, staged)
+                    && (staged.equals(decision.target.version) || compareVersions(decision.target.version, staged) < 0)) return null;
+            log(Level.WARNING, decision.reason);
+            try {
+                stage(decision);
+            } catch (IOException | RuntimeException alreadyLogged) {
+                // stage() logged why; the next check tries again.
+            }
+            return decision;
+        } catch (Throwable t) {
+            fail("Could not check for Plugin Portal updates: " + describe(t) + ". Plugin Portal checks again in about 12 hours.");
             return null;
         }
     }
@@ -267,7 +313,7 @@ public final class SelfUpdate {
     }
 
     /** Fetches and verifies the manifest, then decides. {@code manual} is {@code /pp upgrade}. */
-    public Decision check(String channel, boolean manual) throws IOException, GeneralSecurityException {
+    public synchronized Decision check(String channel, boolean manual) throws IOException, GeneralSecurityException {
         Map<String, PublicKey> keys = keys();
         if (keys.isEmpty()) {
             return remember(new Decision(Action.NONE, null, false, "Self-update is off: this build has no release keys."));
@@ -278,13 +324,14 @@ public final class SelfUpdate {
         }
         Manifest manifest = parseManifest(signed.manifest);
         acceptNewest(manifest.updated);
+        lastManifest = manifest;
         lastError = null;
         return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failedVersions(),
                 host.platform, host.minecraft, host.java, host.command));
     }
 
     /** Downloads, checks and stages the decision's target. Throws with a reason when it can't. */
-    public File stage(Decision decision) throws IOException {
+    public synchronized File stage(Decision decision) throws IOException {
         Release release = decision.target;
         File target = new File(host.stagingDir, host.jarFile.getName());
         if (target.isFile() && target.length() == release.size && release.sha256.equals(sha256(target))) {
@@ -328,6 +375,11 @@ public final class SelfUpdate {
     }
 
     // Decision
+
+    /** The manifest pulls this version: listed as bad, or below the minimum safe version. */
+    static boolean pulled(Manifest m, String version) {
+        return m.badVersions.contains(version) || (m.minSafeVersion != null && compareVersions(version, m.minSafeVersion) < 0);
+    }
 
     static Decision decide(Manifest m, String current, String channel, boolean auto, boolean manual, String installId,
                            Set<String> failed, String platform, String minecraft, int java, String command) {

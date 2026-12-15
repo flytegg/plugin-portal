@@ -11,7 +11,6 @@ import gg.flyte.pluginportal.common.managers.LocalPluginCache
 import gg.flyte.pluginportal.common.managers.MarketplacePluginCache
 import gg.flyte.pluginportal.common.managers.PluginPortalSelfUpdateManager
 import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
-import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
 import gg.flyte.pluginportal.common.util.async
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
@@ -85,26 +84,9 @@ object PluginPortalBase {
         }
 
 
-        // Plugin Portal's own update already ran in the bootstrap, before anything else loaded. Report it.
-        PluginPortalSelfUpdateManager.updater()?.let { updater ->
-            val current = plugin.description.version
-            val decision = updater.last()
-            val target = decision?.target
-            val staged = decision?.staged != null
-            updateIsAvailable = target != null && !staged
-            latestVersion = target?.version?.takeIf { updateIsAvailable }
-            when {
-                target != null && staged -> {
-                    ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
-                    async {
-                        ServerTelemetryManager.recordUpdateQueued(target.version)
-                        DiscordWebhookNotifier.pluginPortalUpdated(current, target.version, automatic = true)
-                    }
-                }
-                target != null && decision.action == gg.flyte.pluginportal.bootstrap.SelfUpdate.Action.STAGE ->
-                    ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.SELF_UPDATE, "download_failed")
-            }
-        }
+        // Plugin Portal's own update already ran in the bootstrap, before anything else loaded. Report it, then
+        // check again every 12 hours.
+        PluginPortalSelfUpdateManager.start(plugin.executor)
 
         // Onboarding, then the update checks it may have added plugins to, then telemetry with this start's counts.
         async {
@@ -153,6 +135,7 @@ object PluginPortalBase {
     }
 
     fun onDisable() {
+        PluginPortalSelfUpdateManager.stopPeriodicCheck()
         ExternalPluginManager.close()
         MarketplacePluginCache.stopCacheLoader()
     }
