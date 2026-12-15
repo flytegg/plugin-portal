@@ -65,6 +65,8 @@ public final class SpongePluginPortal {
                     .getConstructor(PluginContainer.class, File.class, File.class, boolean.class)
                     .newInstance(container, dataDirectory, jar, hadPending);
         } catch (Throwable t) {
+            // Loading the rest of Plugin Portal is part of starting it: count this start as failed.
+            if (selfUpdate != null) selfUpdate.enabling();
             failed(t);
         }
     }
@@ -77,6 +79,7 @@ public final class SpongePluginPortal {
     @Listener
     public void started(StartedEngineEvent<Server> event) {
         if (portal == null) return;
+        if (selfUpdate != null) selfUpdate.enabling();
         try {
             portal.enable();
         } catch (Throwable t) {
@@ -102,6 +105,7 @@ public final class SpongePluginPortal {
         Throwable cause = t instanceof InvocationTargetException && t.getCause() != null ? t.getCause() : t;
         logger.log(Level.SEVERE, "Plugin Portal failed to start: " + cause + ". The self-updater already ran: "
                 + "a fixed release, or the last working JAR after two failed starts, loads on the next restart.", cause);
+        if (selfUpdate != null) selfUpdate.failed();
     }
 
     /** ModLauncher reports a union: code source, not a file, so fall back to the mods folder JAR that holds this class. */
