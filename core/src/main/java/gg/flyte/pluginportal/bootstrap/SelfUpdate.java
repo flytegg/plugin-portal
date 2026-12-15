@@ -183,6 +183,8 @@ public final class SelfUpdate {
     private final File pendingFile;
     /** Only a release verified by this bootstrap may replace the installed file at shutdown. */
     private volatile Release pending;
+    /** A file left by another process has no continuing owner approval. */
+    private boolean stagedHere;
     private String runningHash;
     private volatile boolean rolledBack;
     /** The last version a check told operators about without staging it. */
@@ -385,51 +387,86 @@ public final class SelfUpdate {
     private void reconcilePending(Manifest manifest, Set<String> failed) throws IOException {
         if (!pendingFile.isFile()) {
             pending = null;
+            stagedHere = false;
             return;
         }
-        Release staged = pending;
-        if (staged == null) {
-            String hash = sha256(pendingFile);
-            for (Release release : manifest.releases) {
-                if (release.sha256.equals(hash) && runsOn(release, host.platform)) {
-                    staged = release;
-                    break;
-                }
-            }
-            if (staged == null) {
-                // Bukkit shares its update folder with other plugins. Identify an unlisted JAR before removing it.
-                if (host.applyOwnPending || withdrawnBukkitJar(manifest)) Files.deleteIfExists(pendingFile.toPath());
-                return;
-            }
-            if (failed.contains(staged.version) || host.version.equals(staged.version)) {
-                // An abandoned file has no current owner approval to retry a failed version.
-                Files.deleteIfExists(pendingFile.toPath());
-                return;
+        if (pending != null && pulled(manifest, pending.version)) {
+            discardPull(pending.version);
+            return;
+        }
+        if (stagedHere) return;
+
+        pending = null;
+        String hash;
+        try {
+            hash = sha256(pendingFile);
+        } catch (IOException unreadable) {
+            log(Level.WARNING, "Could not identify the pending JAR " + pendingFile + ": " + describe(unreadable));
+            return;
+        }
+        Release staged = null;
+        for (Release release : manifest.releases) {
+            if (release.sha256.equals(hash) && runsOn(release, host.platform)) {
+                staged = release;
+                break;
             }
         }
+        if (staged == null) {
+            // Bukkit shares its update folder with other plugins. Remove only a known pull there.
+            String version;
+            try {
+                version = jarVersion(pendingFile);
+            } catch (IOException unidentified) {
+                if (host.applyOwnPending) discard(null, describe(unidentified));
+                return;
+            }
+            if (pulled(manifest, version)) discardPull(version);
+            else if (host.applyOwnPending) discard(version, "the signed release list does not include this JAR");
+            return;
+        }
         if (pulled(manifest, staged.version)) {
-            pending = null;
-            Files.deleteIfExists(pendingFile.toPath());
-            log(Level.WARNING, "Plugin Portal " + staged.version + " was pulled after it was staged, so it was removed. Plugin Portal "
-                    + host.version + " keeps running.");
-        } else if (pending == null) {
+            discardPull(staged.version);
+        } else if (failed.contains(staged.version)) {
+            discard(staged.version, "it failed to start twice here. Run /" + host.command + " upgrade --yes to retry it");
+        } else if (host.version.equals(staged.version)) {
+            discard(staged.version, "it is already running");
+        } else {
+            if (host.applyOwnPending) {
+                Decision automatic = decide(manifest, host.version, installedChannel(host.version), autoUpdate(), false,
+                        installId(), failed, host.platform, host.minecraft, host.java, host.command);
+                if (automatic.action != Action.STAGE || !staged.sha256.equals(automatic.target.sha256)) {
+                    String why = automatic.action == Action.NOTIFY ? "automatic updates are off"
+                            : automatic.target == null ? "it is no longer offered to Plugin Portal " + host.version
+                            : "the current update is " + automatic.target.version;
+                    discard(staged.version, why);
+                    return;
+                }
+            }
             try {
                 checkJar(pendingFile, staged, host.platform, host.minecraft, host.java);
                 pending = staged;
             } catch (IOException invalid) {
-                // Older updaters accepted JARs this loader cannot start. Let a valid release replace them.
-                Files.deleteIfExists(pendingFile.toPath());
+                discard(staged.version, describe(invalid));
             }
         }
     }
 
-    private boolean withdrawnBukkitJar(Manifest manifest) throws IOException {
-        try (JarFile jar = new JarFile(pendingFile)) {
-            if (jar.getEntry("plugin.yml") == null) return false;
-            String yml = new String(entryBytes(jar, "plugin.yml"), StandardCharsets.UTF_8);
-            String version = yamlValue(yml, null, "version");
-            return "PluginPortal".equals(yamlValue(yml, null, "name")) && version != null && pulled(manifest, version);
-        }
+    private void discardPull(String version) throws IOException {
+        removePending();
+        log(Level.WARNING, "Plugin Portal " + version + " was pulled after it was staged, so it was removed. Plugin Portal "
+                + host.version + " keeps running.");
+    }
+
+    private void removePending() throws IOException {
+        pending = null;
+        stagedHere = false;
+        Files.deleteIfExists(pendingFile.toPath());
+    }
+
+    private void discard(String version, String reason) throws IOException {
+        removePending();
+        String name = version == null ? pendingFile.getName() : "Plugin Portal " + version;
+        log(Level.WARNING, "Removed " + name + " from pending updates because " + reason + ".");
     }
 
     /** Downloads, checks and stages the decision's target. Throws with a reason when it can't. */
@@ -441,6 +478,7 @@ public final class SelfUpdate {
         if (decision != last) throw new IOException("The update changed. Run /" + host.command + " upgrade again.");
         Release release = decision.target;
         if (pending != null && pending.sha256.equals(release.sha256)) {
+            stagedHere = true;
             log(Level.INFO, "Plugin Portal " + release.version + " is already staged. It loads on the next restart.");
             decision.staged = pendingFile;
             return pendingFile;
@@ -456,6 +494,7 @@ public final class SelfUpdate {
                     if (stopped.getAsBoolean()) return null;
                     move(part, pendingFile);
                     pending = release;
+                    stagedHere = true;
                     try {
                         rememberPrevious();
                     } catch (IOException e) {
@@ -487,6 +526,7 @@ public final class SelfUpdate {
             return false;
         }
         pending = null;
+        stagedHere = false;
         if (!pendingFile.delete()) log(Level.WARNING, "Could not remove the applied update " + pendingFile + ".");
         log(Level.WARNING, "Applied the staged Plugin Portal JAR. Restart the " + serverType() + " to load it.");
         return true;
@@ -1069,7 +1109,7 @@ public final class SelfUpdate {
      * again to undo a pull. Compares with the stored time only, never the clock; the same time is fine.
      */
     private void acceptNewest(Instant updated) throws IOException {
-        File file = new File(stateDir, "manifest-updated");
+        File file = new File(stateDir, dev() ? "manifest-updated-dev" : "manifest-updated");
         Instant accepted = file.isFile() ? instant(read(file).trim()) : null;
         if (accepted != null && updated.isBefore(accepted)) {
             throw new SecurityException("the release manifest (updated " + updated + ") is older than one this server already accepted ("

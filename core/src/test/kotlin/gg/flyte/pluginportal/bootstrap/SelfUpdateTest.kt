@@ -556,7 +556,7 @@ class SelfUpdateTest {
 
         assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
         assertEquals(1, logs.count { "older than one this server already accepted" in it }, logs.toString())
-        assertEquals("2026-12-08T12:00:00Z", File(host.dataFolder, "self-update/manifest-updated").readText())
+        assertEquals("2026-12-08T12:00:00Z", File(host.dataFolder, "self-update/manifest-updated-dev").readText())
     }
 
     @Test fun `the same manifest signed again is accepted, and a newer one moves the accepted time forward`() {
@@ -571,7 +571,7 @@ class SelfUpdateTest {
 
         serve(manifest(listOf(entry("4.0.2", bytes)), updated = "2026-12-09T00:00:00.000Z"), bytes)
         assertEquals("4.0.2", SelfUpdate(host).check("stable", false).target.version)
-        assertEquals("2026-12-09T00:00:00Z", File(host.dataFolder, "self-update/manifest-updated").readText())
+        assertEquals("2026-12-09T00:00:00Z", File(host.dataFolder, "self-update/manifest-updated-dev").readText())
     }
 
     // Start marker and rollback
@@ -1087,6 +1087,7 @@ class SelfUpdateTest {
         val updater = SelfUpdate(host).apply { boot(); applyOwnPending() }
         assertContentEquals(running, host.jarFile.readBytes())
         assertFalse(pending.exists())
+        assertTrue(logs.any { "4.0.1" in it && "twice" in it && "Removed" in it }, logs.toString())
         updater.stage(updater.check("stable", true))
         updater.applyOwnPending()
         assertContentEquals(update, host.jarFile.readBytes())
@@ -1108,6 +1109,104 @@ class SelfUpdateTest {
         serve(manifest(listOf(entry("4.0.1", invalid), entry("4.0.2", fix))), fix)
         SelfUpdate(host).boot()
         assertContentEquals(fix, pending.readBytes())
+    }
+
+    @Test fun `an abandoned update cannot downgrade a newer JAR the owner installed`() {
+        val host = host("4.0.2", true, "velocity")
+        val update = jar("4.0.1")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(update) }
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        SelfUpdate(host).apply { boot(); applyOwnPending() }
+        assertContentEquals(jar("4.0.2"), host.jarFile.readBytes())
+        assertFalse(pending.exists())
+        assertTrue(logs.any { "4.0.1" in it && "4.0.2" in it && "Removed" in it }, logs.toString())
+    }
+
+    @Test fun `an abandoned Sponge update needs an automatic stage decision even after a manual check`() {
+        val host = host("4.0.0", true, "sponge")
+        val update = spongeJar("4.0.1")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(update) }
+        File(host.dataFolder, "config.yml").writeText("EnabledFeatures: {AUTOMATICALLY_UPDATE_PPP: false}")
+        val updater = SelfUpdate(host).apply { boot() } // offline at startup
+        serve(manifest(listOf(entry("4.0.1", update, servers = listOf("sponge")))), update)
+        assertEquals("4.0.1", updater.check("stable", true).target.version)
+        updater.applyOwnPending()
+        assertFalse(pending.exists())
+        assertContentEquals(spongeJar("4.0.0"), host.jarFile.readBytes())
+        assertTrue(logs.any { "4.0.1" in it && "automatic" in it }, logs.toString())
+    }
+
+    @Test fun `an abandoned update is removed if the chosen replacement cannot download`() {
+        val host = host("4.0.0", true, "velocity")
+        val update = jar("4.0.1")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(update) }
+        serve(manifest(listOf(entry("4.0.1", update), entry("4.0.2", jar("4.0.2")))), null)
+        SelfUpdate(host).apply { boot(); applyOwnPending() }
+        assertFalse(pending.exists())
+        assertContentEquals(jar("4.0.0"), host.jarFile.readBytes())
+        assertTrue(logs.any { "4.0.1" in it && "4.0.2" in it }, logs.toString())
+    }
+
+    @Test fun `an unlisted abandoned update is identified in the log before removal`() {
+        val host = host("4.0.0", true, "velocity")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(jar("4.0.1")) }
+        serve(manifest(emptyList()), null)
+        SelfUpdate(host).boot()
+        assertFalse(pending.exists())
+        assertTrue(logs.any { "4.0.1" in it && "signed" in it }, logs.toString())
+    }
+
+    @Test fun `an unreadable file in the Bukkit update folder cannot block a check`() {
+        val host = host("4.0.0")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeText("not a ZIP") }
+        serve(manifest(emptyList()), null)
+        assertEquals(SelfUpdate.Action.NONE, SelfUpdate(host).boot()?.action)
+        assertEquals("not a ZIP", pending.readText())
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        assertNotNull(SelfUpdate(host).boot()?.staged)
+        assertContentEquals(update, pending.readBytes())
+    }
+
+    @Test fun `a malformed Sponge plugin list is an invalid JAR and cannot block a later fix`() {
+        val host = host("4.0.0", true, "sponge")
+        val invalid = spongeJar("4.0.1", plugins = "{}")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(invalid) }
+        serve(manifest(listOf(entry("4.0.1", invalid, servers = listOf("sponge")))), null)
+        val updater = SelfUpdate(host)
+        assertNotNull(updater.boot())
+        assertFalse(pending.exists())
+        assertTrue(logs.any { "4.0.1" in it && "sponge_plugins.json" in it }, logs.toString())
+        val fix = spongeJar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", fix, servers = listOf("sponge")))), fix)
+        assertNotNull(updater.recheck()?.staged)
+        assertContentEquals(fix, pending.readBytes())
+    }
+
+    @Test fun `development checks leave the production replay stamp intact`() {
+        val host = host("4.0.0")
+        val production = File(host.dataFolder, "self-update/manifest-updated").apply {
+            parentFile.mkdirs()
+            writeText("2026-12-07T00:00:00Z")
+        }
+        serve(manifest(emptyList()), null)
+        SelfUpdate(host).boot()
+        assertEquals("2026-12-07T00:00:00Z", production.readText())
+        assertEquals("2026-12-08T00:00:00Z", File(production.parentFile, "manifest-updated-dev").readText())
+    }
+
+    @Test fun `a later pause withdraws a release adopted after a crash`() {
+        val host = host("4.0.0", true, "velocity")
+        val update = jar("4.0.1")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(update) }
+        serve(manifest(listOf(entry("4.0.1", update))), null)
+        val updater = SelfUpdate(host).apply { boot() }
+        assertTrue(pending.isFile)
+        serve(manifest(listOf(entry("4.0.1", update, paused = true)), updated = "2026-12-09T00:00:00Z"), null)
+        updater.recheck()
+        updater.applyOwnPending()
+        assertFalse(pending.exists())
+        assertContentEquals(jar("4.0.0"), host.jarFile.readBytes())
     }
 
     // Fixtures
@@ -1198,10 +1297,13 @@ ${releases.joinToString(",\n")}
     }.toByteArray()
 
     /** Shaped like the Sponge JAR: a Sponge descriptor and no Bukkit or Velocity one. */
-    private fun spongeJar(version: String, java: Int = 17, entrypoint: String = SPONGE_MAIN): ByteArray = ByteArrayOutputStream().also { out ->
+    private fun spongeJar(
+        version: String, java: Int = 17, entrypoint: String = SPONGE_MAIN,
+        plugins: String = """[{"id":"pluginportal","version":"$version","entrypoint":"$entrypoint"}]""",
+    ): ByteArray = ByteArrayOutputStream().also { out ->
         JarOutputStream(out).use { jar ->
             jar.putNextEntry(fixtureEntry("META-INF/sponge_plugins.json"))
-            jar.write("""{"loader":{"name":"java_plain","version":"1.0"},"plugins":[{"id":"pluginportal","version":"$version","entrypoint":"$entrypoint"}]}""".toByteArray())
+            jar.write("""{"loader":{"name":"java_plain","version":"1.0"},"plugins":$plugins}""".toByteArray())
             jar.classFile(SPONGE_MAIN, java)
             jar.classFile("gg.flyte.pluginportal.bootstrap.SelfUpdate", java)
             jar.classFile("gg.flyte.pluginportal.bootstrap.PortalEntry", java)
