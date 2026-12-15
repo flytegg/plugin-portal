@@ -1417,16 +1417,111 @@ class SelfUpdateTest {
         assertTrue(logs.any { "4.0.1" in it && "signed" in it }, logs.toString())
     }
 
-    @Test fun `an unreadable file in the Bukkit update folder cannot block a check`() {
+    @Test fun `a Bukkit reload can withdraw a pulled stage and replace it before restart`() {
         val host = host("4.0.0")
-        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeText("not a ZIP") }
-        serve(manifest(emptyList()), null)
-        assertEquals(SelfUpdate.Action.NONE, SelfUpdate(host).boot()?.action)
-        assertEquals("not a ZIP", pending.readText())
         val update = jar("4.0.1")
         serve(manifest(listOf(entry("4.0.1", update))), update)
-        assertNull(SelfUpdate(host).boot()?.staged)
+        SelfUpdate(host).apply { boot(); enabling(); started(); stop(); applyOwnPending() }
+        val pending = File(host.stagingDir, host.jarFile.name)
+        assertContentEquals(update, pending.readBytes())
+        val reload = SelfUpdate(host).apply { boot(); enabling(); started() }
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", fix)), bad = listOf("4.0.1")), fix)
+        reload.recheck()
+        assertContentEquals(fix, pending.readBytes())
+        assertTrue(logs.any { "4.0.1" in it && "pulled" in it })
+        pending.copyTo(host.jarFile, overwrite = true)
+        pending.delete()
+        SelfUpdate(host("4.0.2")).boot()
+        assertFalse(File(host.dataFolder, "self-update/staged").exists())
+    }
+
+    @Test fun `an owner replacement after a Bukkit reload pauses updates once per JAR and names a pulled install`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val pending = assertNotNull(SelfUpdate(host).boot().staged)
+        pending.writeBytes(jar("4.0.3"))
+        serve(manifest(listOf(entry("4.0.1", update)), bad = listOf("4.0.0")), update)
+        logs.clear()
+        val reload = SelfUpdate(host).apply { boot(); recheck(); check("stable", true) }
+        assertContentEquals(jar("4.0.3"), pending.readBytes())
+        assertEquals(1, logs.size, logs.toString())
+        assertTrue(listOf("4.0.0", "pulled", "4.0.3", pending.name, "won't update", "delete").all { it in logs.single() })
+        assertFalse(File(host.dataFolder, "self-update/staged").exists())
+        pending.writeBytes(jar("4.0.4"))
+        reload.recheck()
+        assertEquals(2, logs.size)
+        assertTrue("4.0.4" in logs.last())
+        pending.delete()
+        assertContentEquals(update, assertNotNull(reload.recheck()?.staged).readBytes())
+    }
+
+    @Test fun `a verified repair can replace an invalid Bukkit update but leaves it until then`() {
+        val host = host("4.0.0")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeText("not a ZIP") }
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update)), bad = listOf("4.0.0")), jar("wrong"))
+        val updater = SelfUpdate(host).apply { boot() }
         assertEquals("not a ZIP", pending.readText())
+        assertTrue(logs.any { pending.name in it })
+        serve(manifest(listOf(entry("4.0.1", update)), bad = listOf("4.0.0")), update)
+        assertContentEquals(update, assertNotNull(updater.recheck()?.staged).readBytes())
+    }
+
+    @Test fun `a changed install pauses checks with one restart instruction on the proxy`() {
+        val host = host("4.0.0", true, "velocity")
+        serve(manifest(emptyList()), null)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        host.jarFile.writeBytes(jar("4.0.2"))
+        logs.clear()
+        repeat(2) { updater.recheck() }
+        assertNull(updater.check("stable", true).target)
+        assertEquals(1, logs.size, logs.toString())
+        assertTrue("Restart the proxy" in logs.single())
+    }
+
+    @Test fun `a JAR changed during a manual upgrade is not a failed download`() {
+        val host = host("4.0.0", true, "sponge")
+        serve(manifest(emptyList()), null)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        val update = spongeJar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update, servers = listOf("sponge")))), update)
+        val offer = updater.check("stable", true)
+        host.jarFile.writeBytes(spongeJar("4.0.2"))
+        val before = ServerTelemetryManager.outcomes().selfUpdate
+        val messages = Messages()
+        logs.clear()
+        UpgradeSubCommand().performUpgrade(messages, updater, offer)
+        messages.next()
+        val reply = messages.text()
+        assertTrue("Restart the server" in reply && "download" !in reply, reply)
+        assertEquals(before, ServerTelemetryManager.outcomes().selfUpdate)
+        assertTrue("download" !in logs.single())
+        assertContentEquals(spongeJar("4.0.2"), host.jarFile.readBytes())
+    }
+
+    @Test fun `a hand placed Bukkit JAR during an automatic download cancels the offer without failure telemetry`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), null)
+        val pending = File(host.stagingDir, host.jarFile.name)
+        routes["/PluginPortal.jar"] = { pending.writeBytes(jar("4.0.2")); it.respond(update) }
+        val before = ServerTelemetryManager.outcomes().selfUpdate
+        val updater = SelfUpdate(host)
+        assertNull(updater.boot().target)
+        assertContentEquals(jar("4.0.2"), pending.readBytes())
+        assertEquals(1, logs.count { pending.name in it })
+        assertFalse(logs.any { "Could not download" in it })
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        try {
+            PluginPortalSelfUpdateManager.start(executor)
+            assertEquals(before, ServerTelemetryManager.outcomes().selfUpdate)
+            assertFalse(PluginPortalBase.updateIsAvailable)
+        } finally {
+            PluginPortalSelfUpdateManager.stopPeriodicCheck()
+            executor.shutdownNow()
+        }
     }
 
     @Test fun `a malformed Sponge plugin list is an invalid JAR and cannot block a later fix`() {

@@ -193,6 +193,8 @@ class UpgradeSubCommand {
             ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
             DiscordWebhookNotifier.pluginPortalUpdated(currentVersion, versionString, automatic = false)
             sendUpgradeSuccess(audience, versionString, updater)
+        } catch (e: SelfUpdate.OwnerChange) {
+            audience.sendFailure(e.message!!)
         } catch (e: SelfUpdate.Superseded) {
             audience.sendFailure(e.message!!, "Check again with ", e.command)
         } catch (e: Exception) {

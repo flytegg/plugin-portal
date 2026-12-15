@@ -183,6 +183,9 @@ public final class SelfUpdate {
     private volatile Decision last;
     private volatile String lastError;
     private final File pendingFile;
+    private final File stagedRecord;
+    private String warnedOwnerHash;
+    private boolean warnedInvalid;
     // Shutdown must serialize with disk changes without waiting for a manifest or JAR download.
     private final Object publication = new Object();
     private volatile AtomicBoolean stopping = new AtomicBoolean();
@@ -201,6 +204,7 @@ public final class SelfUpdate {
         this.host = host;
         this.stateDir = new File(host.dataFolder, "self-update");
         this.pendingFile = new File(host.stagingDir, host.jarFile.getName());
+        this.stagedRecord = new File(stateDir, "staged");
     }
 
     /** The last check's decision, or null when none finished. */
@@ -225,6 +229,7 @@ public final class SelfUpdate {
         boolean crashedTwice = false;
         try {
             stateDir.mkdirs();
+            if (!pendingFile.isFile()) Files.deleteIfExists(stagedRecord.toPath());
             crashedTwice = unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK;
             if (crashedTwice) addFailedVersion(host.version);
             if (host.jarFile.isFile()) runningHash = sha256(host.jarFile);
@@ -240,6 +245,8 @@ public final class SelfUpdate {
             if (decision.action == Action.STAGE && !alreadyStaged(decision)) {
                 try {
                     stage(decision);
+                } catch (OwnerChange changed) {
+                    return last;
                 } catch (IOException | RuntimeException alreadyLogged) {
                     // stage() logged why; the decision stands with nothing staged.
                 }
@@ -299,6 +306,8 @@ public final class SelfUpdate {
             log(Level.WARNING, decision.reason);
             try {
                 stage(decision, stopped);
+            } catch (OwnerChange changed) {
+                return last;
             } catch (IOException | RuntimeException alreadyLogged) {
                 // stage() logged why; the next check tries again.
             }
@@ -401,12 +410,9 @@ public final class SelfUpdate {
                 acceptNewest(manifest.updated);
                 last = null;
                 lastManifest = manifest;
-                String conflict = ownerChange();
-                if (conflict != null) {
-                    fail(conflict);
-                    return remember(new Decision(Action.NONE, null, false, conflict));
-                }
-                reconcilePending(manifest, failed);
+                if (ownerChange() != null) return last;
+                // Only the private pending folder can contain legacy updates without a record.
+                if (host.applyOwnPending || stagedRecord.isFile()) reconcilePending(manifest, failed);
                 lastError = null;
                 return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failed,
                         host.platform, host.minecraft, host.java, host.command));
@@ -419,22 +425,60 @@ public final class SelfUpdate {
         return manifest != null && pulled(manifest, version);
     }
 
+    public static final class OwnerChange extends IOException {
+        OwnerChange(String reason) { super(reason); }
+    }
+
     /** Called under publication, including after a download. Never replace an owner's change. */
-    private String ownerChange() throws IOException {
-        if (pending != null && !pendingFile.isFile()) forgetPending();
-        if (!host.applyOwnPending && pendingFile.isFile()
-                && (pending == null || !pending.sha256.equals(sha256(pendingFile)))) {
-            if (pending != null) forgetPending();
-            return "Left " + pendingFile + " in place because this updater did not stage it.";
+    private OwnerChange ownerChange() throws IOException {
+        if (!pendingFile.isFile()) {
+            warnedInvalid = false;
+            if (pending != null || stagedRecord.isFile()) forgetPending();
+        } else if (!host.applyOwnPending) {
+            String version = null;
+            String hash = null;
+            try {
+                version = jarVersion(pendingFile);
+                hash = sha256(pendingFile);
+                warnedInvalid = false;
+            } catch (IOException invalid) {
+                if (!warnedInvalid) log(Level.WARNING, pendingFile + " is not a readable Plugin Portal JAR. A verified update can replace it.");
+                warnedInvalid = true;
+            }
+            if (hash == null || !stagedRecord.isFile() || !read(stagedRecord).equals(version + "\n" + hash)) {
+                if (pending != null || stagedRecord.isFile()) forgetPending();
+                if (hash != null) {
+                    String path = host.stagingDir.getName() + "/" + pendingFile.getName();
+                    return ownerConflict(hash, "Left Plugin Portal " + version + " in " + path + " because Plugin Portal did not stage it."
+                            + " Plugin Portal won't update itself until that JAR loads or you delete it.");
+                }
+            }
         }
-        if (runningHash != null && (!host.jarFile.isFile() || !runningHash.equals(sha256(host.jarFile)))) {
-            String reason = "Plugin Portal's JAR changed since this start";
-            if (pending == null) return reason + ". No update was staged.";
-            String version = pending.version;
-            removePending();
-            return reason + ", so the staged " + version + " was removed.";
+        if (runningHash != null) {
+            String installed = host.jarFile.isFile() ? sha256(host.jarFile) : null;
+            if (!runningHash.equals(installed)) {
+                String reason = "Plugin Portal's JAR changed since this start";
+                if (pending != null) {
+                    reason += ", so the staged " + pending.version + " was removed";
+                    removePending();
+                }
+                String step = installed == null ? "Put a Plugin Portal JAR back before restarting the " + serverType() + "."
+                        : "Restart the " + serverType() + " to load the new JAR.";
+                return ownerConflict("installed:" + installed, reason + ". " + step);
+            }
         }
+        warnedOwnerHash = null;
         return null;
+    }
+
+    private OwnerChange ownerConflict(String hash, String reason) {
+        boolean pulled = isPulled(host.version);
+        if (pulled) reason += " The running version " + host.version + " was pulled.";
+        lastError = reason;
+        remember(new Decision(Action.NONE, null, pulled, reason));
+        if (!hash.equals(warnedOwnerHash)) log(Level.WARNING, reason);
+        warnedOwnerHash = hash;
+        return new OwnerChange(reason);
     }
 
     /** Revalidate an update left by a kill against the signed bytes before it can be applied. */
@@ -529,6 +573,7 @@ public final class SelfUpdate {
     private void forgetPending() throws IOException {
         pending = null;
         stagedHere = false;
+        Files.deleteIfExists(stagedRecord.toPath());
         restoreEarlierBackup();
     }
 
@@ -582,9 +627,9 @@ public final class SelfUpdate {
                 synchronized (stopped) {
                     synchronized (publication) {
                         if (shutdown.get() || stopped.getAsBoolean()) return null;
-                        String conflict = ownerChange();
-                        if (conflict != null) throw new IOException(conflict);
-                        move(part, pendingFile);
+                        OwnerChange conflict = ownerChange();
+                        if (conflict != null) throw conflict;
+                        publish(part, release.version, release.sha256);
                         pending = release;
                         stagedHere = true;
                         try {
@@ -597,6 +642,8 @@ public final class SelfUpdate {
             } finally {
                 Files.deleteIfExists(part.toPath());
             }
+        } catch (OwnerChange changed) {
+            throw changed;
         } catch (IOException | RuntimeException e) {
             fail("Could not download Plugin Portal " + release.version + ": " + describe(e) + ". Nothing was changed.");
             throw e;
@@ -606,17 +653,24 @@ public final class SelfUpdate {
         return pendingFile;
     }
 
+    /** Record ownership before the rename so a reload can still withdraw a published JAR. */
+    private void publish(File part, String version, String hash) throws IOException {
+        write(stagedRecord, version + "\n" + hash);
+        try {
+            move(part, pendingFile);
+        } catch (IOException failure) {
+            if (pending == null) Files.deleteIfExists(stagedRecord.toPath());
+            else write(stagedRecord, pending.version + "\n" + pending.sha256);
+            throw failure;
+        }
+    }
+
     /** Bukkit applies its own update folder on restart. Velocity and Sponge need the move here. */
     public void applyOwnPending() {
         synchronized (publication) {
             if (pending == null) return;
             try {
-                String conflict = ownerChange();
-                if (conflict != null) {
-                    fail(conflict);
-                    return;
-                }
-                if (pending == null) return;
+                if (ownerChange() != null || pending == null) return;
                 if (runningHash == null) discard(pending.version, "the installed JAR could not be verified at startup");
                 else if (host.applyOwnPending) {
                     installPending();
@@ -633,6 +687,7 @@ public final class SelfUpdate {
         pending = null;
         stagedHere = false;
         if (!pendingFile.delete()) log(Level.WARNING, "Could not remove the applied update " + pendingFile + ".");
+        if (stagedRecord.exists() && !stagedRecord.delete()) log(Level.WARNING, "Could not remove " + stagedRecord + ".");
     }
 
     public String serverType() {
@@ -649,7 +704,8 @@ public final class SelfUpdate {
             Files.copy(source.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING);
             if (expectedHash != null && !expectedHash.equals(sha256(part))) throw new IOException("SHA-256 mismatch");
             try {
-                move(part, target);
+                if (host.applyOwnPending) move(part, target);
+                else publish(part, jarVersion(part), sha256(part));
             } catch (IOException e) {
                 String reason = e instanceof FileSystemException ? ((FileSystemException) e).getReason() : e.getMessage();
                 if (reason == null) reason = e.getClass().getSimpleName();
@@ -1160,11 +1216,7 @@ public final class SelfUpdate {
     /** A verified fix beats the backup. Only a successful placement closes the enable gate. */
     private void rollback(boolean enableFailed) throws IOException {
         addFailedVersion(host.version);
-        String conflict = ownerChange();
-        if (conflict != null) {
-            fail(conflict);
-            return;
-        }
+        if (ownerChange() != null) return;
         String failure = null;
         if (pending != null) {
             String version = pending.version;
