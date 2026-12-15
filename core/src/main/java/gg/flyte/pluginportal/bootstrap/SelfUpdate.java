@@ -195,6 +195,8 @@ public final class SelfUpdate {
     private BukkitJar bukkitStage;
     private final File stagedRecord;
     private String warnedOwnerState;
+    /** Our announced Bukkit stage removed for the owner's JAR, named in the warning while that JAR waits. */
+    private String removedForOwner;
     private boolean warnedInvalid;
     // Shutdown must serialize with disk changes without waiting for a manifest or JAR download.
     private final Object publication = new Object();
@@ -501,10 +503,12 @@ public final class SelfUpdate {
         }
         warnedInvalid = invalid;
         bukkitStage = own;
+        if (owner == null) removedForOwner = null;
         if (own == null) {
             if (pending != null || stagedRecord.isFile()) forgetPending();
         } else if (owner != null) {
             // Paper applies the first matching descriptor. Never leave our JAR competing with the owner's.
+            removedForOwner = own.version;
             removePending();
         } else if (record.length == 3 && !record[2].equals(runningHash)) {
             discard(own.version, "the installed JAR changed before this start");
@@ -517,8 +521,11 @@ public final class SelfUpdate {
         if (!host.applyOwnPending) {
             BukkitJar owner = inspectBukkitStage();
             if (owner != null) {
+                String removed = removedForOwner == null ? ""
+                        : ", and removed the " + removedForOwner + " update staged earlier so only that JAR loads";
                 return ownerConflict(owner.hash, "Left Plugin Portal " + owner.version + " in " + updatePath(owner.file)
-                        + " because Plugin Portal did not stage it. Plugin Portal won't update itself until that JAR loads or you delete it.");
+                        + " because Plugin Portal did not stage it" + removed
+                        + ". Plugin Portal won't update itself until that JAR loads or you delete it.");
             }
         } else if (!defaultPendingFile.isFile() && (pending != null || stagedRecord.isFile())) {
             forgetPending();

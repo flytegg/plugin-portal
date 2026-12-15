@@ -1605,6 +1605,23 @@ class SelfUpdateTest {
         assertFalse(staged.exists())
     }
 
+    @Test fun `the owner warning says which announced update it removed, at a check and after a restart`() {
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        for (restart in listOf(false, true)) {
+            val host = host("4.0.0")
+            val updater = SelfUpdate(host)
+            val staged = assertNotNull(updater.boot().staged)
+            val owner = File(host.stagingDir, "Mine.jar").apply { writeBytes(jar("4.0.3")) }
+            logs.clear()
+            if (restart) SelfUpdate(host).boot() else repeat(2) { updater.recheck() }
+            assertFalse(staged.exists())
+            val warning = logs.single { "Mine.jar" in it }
+            assertTrue(listOf("4.0.3", "update/Mine.jar", "removed the 4.0.1 update").all { it in warning }, warning)
+            owner.delete()
+        }
+    }
+
     @Test fun `Paper follows the record after a rename and withdraws only the pulled stage`() {
         val host = host("4.0.0")
         val update = jar("4.0.1")
