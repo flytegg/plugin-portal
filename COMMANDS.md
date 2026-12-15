@@ -356,12 +356,19 @@ It does not schedule updates for all installed marketplace plugins.
 
 Plugin Portal checks for its own update at each start, before the rest of the plugin loads, and again about every 12 hours while it runs.
 It installs only releases signed by the Plugin Portal release keys, and it checks the SHA-256 of each download.
-It does not install a JAR that this server cannot load, such as one built for a newer Java.
+It checks the platform descriptor, the entry classes and the Java version before staging a JAR.
 Stable installs get stable releases. Beta installs get beta and stable releases.
 A release can roll out to a share of servers first; `/pp upgrade` skips that wait.
-With `AUTOMATICALLY_UPDATE_PPP: false` (`no` and `off` also work), the console tells you about each new version once and `/pp upgrade --yes` downloads it.
+Automatic updates are on when `AUTOMATICALLY_UPDATE_PPP` is absent or set to `true`, `yes` or `on`.
+Set it to `false` to turn them off. All other values also turn them off.
+With automatic updates off, the console tells you about each new version once. Run `/pp upgrade --yes` to download it.
+Each check removes a pending update if the signed release list pulls it or raises the minimum safe version above it.
+Velocity and Sponge apply Plugin Portal's update on a clean shutdown. After an interrupted shutdown, the next start checks the pending JAR again.
 Plugin Portal always updates when its version is pulled or below the minimum safe version, even with `AUTOMATICALLY_UPDATE_PPP: false`.
-If a new version fails to start twice in a row, Plugin Portal restores the version that last started and does not install the failed version again by itself. `/pp upgrade --yes` can install it again.
+If a version fails to start twice in a row, the updater skips it and uses a staged fix or restores the last working JAR.
+If the only working backup was pulled, the updater restores it and looks for a safe release at the next start.
+After two crashes, the updater can run on its own for one start. Restart again to load the replacement.
+Run `/pp upgrade --yes` to retry a failed version that is still available.
 It keeps that state in the `self-update` folder of its data folder.
 
 - `DownloadPlatforms.Disabled` lists marketplace names to exclude from downloads.
