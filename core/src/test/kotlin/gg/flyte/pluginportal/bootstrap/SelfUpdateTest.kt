@@ -910,7 +910,7 @@ class SelfUpdateTest {
         host.jarFile.mkdir() // a directory cannot be replaced by a file
         val recovery = SelfUpdate(host).apply { boot() }
         assertTrue(recovery.enabling())
-        assertTrue(logs.any { backup.absolutePath in it && host.jarFile.absolutePath in it && "proxy" in it }, logs.toString())
+        assertTrue(logs.any { backup.absolutePath in it && host.jarFile.absolutePath in it && "proxy" in it && ".part" !in it }, logs.toString())
         assertTrue(backup.isFile)
     }
 
@@ -942,7 +942,7 @@ class SelfUpdateTest {
         val pending = File(host.stagingDir, host.jarFile.name)
         assertTrue(recovery.enabling())
         assertContentEquals(fix, pending.readBytes())
-        assertTrue(logs.any { pending.absolutePath in it && host.jarFile.absolutePath in it && "server" in it }, logs.toString())
+        assertTrue(logs.any { pending.absolutePath in it && host.jarFile.absolutePath in it && "server" in it && ".part" !in it }, logs.toString())
     }
 
     @Test fun `boot clears abandoned download and backup copies without touching unrelated files`() {
@@ -1312,7 +1312,7 @@ class SelfUpdateTest {
         val jar = File(plugins, "PluginPortal.jar").apply { writeBytes(if (platform == "sponge") spongeJar(version) else jar(version)) }
         return SelfUpdate.Host(
             logger, File(plugins, "PluginPortal"), jar, File(plugins, if (applyOwnPending) "PluginPortal/pending-updates" else "update"),
-            version, platform, minecraft, "pp", applyOwnPending,
+            version, platform, minecraft, if (platform == "velocity") "ppv" else "pp", applyOwnPending,
         ).apply {
             apiBase = base
             keys = trusted()

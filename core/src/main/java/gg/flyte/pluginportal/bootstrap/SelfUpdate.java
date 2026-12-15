@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
@@ -481,7 +482,7 @@ public final class SelfUpdate {
         public final String command;
 
         Superseded(String command) {
-            super("Another check ran, so this update offer is out of date.");
+            super("Another check ran. This offer is out of date.");
             this.command = "/" + command + " upgrade";
         }
     }
@@ -579,8 +580,10 @@ public final class SelfUpdate {
             try {
                 move(part, target);
             } catch (IOException e) {
-                throw new IOException(describe(e) + ". Stop the " + serverType() + ", copy " + source.getAbsolutePath()
-                        + " over " + host.jarFile.getAbsolutePath() + " and start the " + serverType() + " again.", e);
+                String reason = e instanceof FileSystemException ? ((FileSystemException) e).getReason() : e.getMessage();
+                if (reason == null) reason = e.getClass().getSimpleName();
+                throw new IOException(reason + ". Stop the " + serverType() + ". Copy " + source.getAbsolutePath()
+                        + " over " + host.jarFile.getAbsolutePath() + ". Start the " + serverType() + " again.", e);
             }
         } finally {
             Files.deleteIfExists(part.toPath());
