@@ -353,13 +353,14 @@ A disabled feature blocks its related commands.
 `AUTOMATICALLY_UPDATE_PPP` controls updates for Plugin Portal itself.
 It does not schedule updates for all installed marketplace plugins.
 
-Plugin Portal checks for its own update at each start, before the rest of the plugin loads.
+Plugin Portal checks for its own update at each start, before the rest of the plugin loads, and again about every 12 hours while it runs.
 It installs only releases signed by the Plugin Portal release keys, and it checks the SHA-256 of each download.
+It does not install a JAR that this server cannot load, such as one built for a newer Java.
 Stable installs get stable releases. Beta installs get beta and stable releases.
 A release can roll out to a share of servers first; `/pp upgrade` skips that wait.
-With `AUTOMATICALLY_UPDATE_PPP: false`, the console tells you about an update and `/pp upgrade --yes` downloads it.
+With `AUTOMATICALLY_UPDATE_PPP: false` (`no` and `off` also work), the console tells you about each new version once and `/pp upgrade --yes` downloads it.
 Plugin Portal always updates when its version is pulled or below the minimum safe version, even with `AUTOMATICALLY_UPDATE_PPP: false`.
-If a new version fails to start twice in a row, Plugin Portal restores the version that last started and does not install the failed version again.
+If a new version fails to start twice in a row, Plugin Portal restores the version that last started and does not install the failed version again by itself. `/pp upgrade --yes` can install it again.
 It keeps that state in the `self-update` folder of its data folder.
 
 - `DownloadPlatforms.Disabled` lists marketplace names to exclude from downloads.
