@@ -53,8 +53,9 @@ public final class VelocityPluginPortal {
             portal = (PortalEntry) Class.forName("gg.flyte.pluginportal.velocity.VelocityPortal", true, getClass().getClassLoader())
                     .getConstructor(ProxyServer.class, File.class, Object.class, boolean.class)
                     .newInstance(proxy, dataDirectory, this, hadPending);
-            portal.enable();
+            portal.enableWithCleanup();
         } catch (Throwable t) {
+            portal = null;
             Throwable cause = t instanceof InvocationTargetException && t.getCause() != null ? t.getCause() : t;
             logger.log(Level.SEVERE, "Plugin Portal failed to start: " + cause + ". The self-updater already ran: "
                     + "a fixed release, or the last working JAR after two failed starts, loads on the next restart.", cause);

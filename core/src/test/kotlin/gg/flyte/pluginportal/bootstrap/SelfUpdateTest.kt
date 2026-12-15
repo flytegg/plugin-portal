@@ -1293,6 +1293,18 @@ class SelfUpdateTest {
         assertFalse("download" in lines.last())
     }
 
+    @Test fun `a failed enable stops the partial runtime and preserves the startup error`() {
+        var stops = 0
+        val failure = IllegalStateException("command registration")
+        val entry = object : PortalEntry {
+            override fun enable() { throw failure }
+            override fun disable() { stops++; error("shutdown") }
+        }
+        assertEquals(failure, assertFailsWith<IllegalStateException> { entry.enableWithCleanup() })
+        assertEquals(1, stops)
+        assertEquals("shutdown", failure.suppressed.single().message)
+    }
+
     // Fixtures
 
     private fun host(version: String, applyOwnPending: Boolean = false, platform: String = "paper", minecraft: String = "1.21.4"): SelfUpdate.Host {

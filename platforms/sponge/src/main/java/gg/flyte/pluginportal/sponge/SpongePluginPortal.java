@@ -87,9 +87,9 @@ public final class SpongePluginPortal {
     public void started(StartedEngineEvent<Server> event) {
         if (portal == null || (selfUpdate != null && !selfUpdate.enabling())) return;
         try {
-            portal.enable();
+            portal.enableWithCleanup();
         } catch (Throwable t) {
-            disable();
+            portal = null;
             failed(t);
             return;
         }

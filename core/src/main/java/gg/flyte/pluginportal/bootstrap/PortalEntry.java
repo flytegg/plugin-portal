@@ -4,5 +4,19 @@ package gg.flyte.pluginportal.bootstrap;
 public interface PortalEntry {
     void enable() throws Exception;
 
+    /** Velocity and Sponge do not disable a runtime whose startup throws. */
+    default void enableWithCleanup() throws Exception {
+        try {
+            enable();
+        } catch (Throwable failure) {
+            try {
+                disable();
+            } catch (Throwable cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
+
     void disable();
 }
