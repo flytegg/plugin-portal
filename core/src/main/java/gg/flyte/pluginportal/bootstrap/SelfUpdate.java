@@ -191,9 +191,10 @@ public final class SelfUpdate {
     private final File stateDir;
     private volatile Decision last;
     private volatile String lastError;
-    private final File pendingFile;
+    private final File defaultPendingFile;
+    private BukkitJar bukkitStage;
     private final File stagedRecord;
-    private String warnedOwnerHash;
+    private String warnedOwnerState;
     private boolean warnedInvalid;
     // Shutdown must serialize with disk changes without waiting for a manifest or JAR download.
     private final Object publication = new Object();
@@ -212,7 +213,7 @@ public final class SelfUpdate {
     public SelfUpdate(Host host) {
         this.host = host;
         this.stateDir = new File(host.dataFolder, "self-update");
-        this.pendingFile = new File(host.stagingDir, host.jarFile.getName());
+        this.defaultPendingFile = new File(host.stagingDir, host.jarFile.getName());
         this.stagedRecord = new File(stateDir, "staged");
     }
 
@@ -238,7 +239,6 @@ public final class SelfUpdate {
         boolean crashedTwice = false;
         try {
             stateDir.mkdirs();
-            if (!pendingFile.isFile()) Files.deleteIfExists(stagedRecord.toPath());
             crashedTwice = unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK;
             if (crashedTwice) addFailedVersion(host.version);
             if (host.jarFile.isFile()) runningHash = sha256(host.jarFile);
@@ -247,7 +247,14 @@ public final class SelfUpdate {
             // Paper scans even files without a .jar suffix. Older builds downloaded there.
             cleanParts(host.stagingDir, "PluginPortal-");
             cleanParts(stateDir, "(?:PluginPortal|previous)-");
-            if (host.applyOwnPending) cleanParts(host.jarFile.getAbsoluteFile().getParentFile(), "PluginPortal-");
+            if (host.applyOwnPending) {
+                cleanParts(host.jarFile.getAbsoluteFile().getParentFile(), "PluginPortal-");
+                if (!defaultPendingFile.isFile()) Files.deleteIfExists(stagedRecord.toPath());
+            } else {
+                synchronized (publication) {
+                    inspectBukkitStage();
+                }
+            }
             Decision decision = check(installedChannel(host.version), false);
             if (decision.action == Action.STAGE && alreadyStaged(decision)) {
                 if (crashedTwice) return decision; // Recovery applies it immediately and gives its own restart step.
@@ -290,7 +297,7 @@ public final class SelfUpdate {
     private boolean alreadyStaged(Decision decision) {
         Release staged = pending;
         if (staged == null || compareVersions(decision.target.version, staged.version) > 0) return false;
-        if (decision.target.version.equals(staged.version)) decision.staged = pendingFile;
+        if (decision.target.version.equals(staged.version)) decision.staged = pendingFile();
         return true;
     }
 
@@ -435,7 +442,7 @@ public final class SelfUpdate {
                 lastManifest = manifest;
                 if (ownerChange() != null) return last;
                 // Only the private pending folder can contain legacy updates without a record.
-                if (host.applyOwnPending || stagedRecord.isFile()) reconcilePending(manifest, failed);
+                if (host.applyOwnPending || bukkitStage != null) reconcilePending(manifest, failed);
                 lastError = null;
                 return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failed,
                         host.platform, host.minecraft, host.java, host.command));
@@ -452,37 +459,77 @@ public final class SelfUpdate {
         OwnerChange(String reason) { super(reason); }
     }
 
+    private record BukkitJar(File file, String version, String hash) {}
+
+    private File pendingFile() {
+        return bukkitStage == null ? defaultPendingFile : bukkitStage.file;
+    }
+
+    private String updatePath(File file) {
+        return host.stagingDir.getName() + "/" + file.getName();
+    }
+
+    /** Identify our file without relying on the network. Only reconcilePending can trust it as a signed fix. */
+    private BukkitJar inspectBukkitStage() throws IOException {
+        String[] record = stagedRecord.isFile() ? read(stagedRecord).split("\n") : new String[0];
+        File[] files = "spigot".equals(host.platform) ? new File[]{defaultPendingFile} : host.stagingDir.listFiles();
+        if (files == null) {
+            if (!Files.notExists(host.stagingDir.toPath())) throw new IOException("Could not list " + host.stagingDir);
+            files = new File[0];
+        }
+        BukkitJar own = null, owner = null;
+        boolean invalid = false;
+        for (File file : files) {
+            if (!file.isFile()) continue;
+            BukkitJar jar;
+            try (JarFile candidate = new JarFile(file)) {
+                jar = new BukkitJar(file, bukkitVersion(candidate), sha256(file));
+            } catch (IOException unreadable) {
+                // Unrelated files belong to other plugins unless they occupy our download destination.
+                if (file.equals(defaultPendingFile)) invalid = true;
+                continue;
+            }
+            if ((record.length == 2 || record.length == 3) && record[0].equals(jar.version) && record[1].equals(jar.hash)) {
+                own = jar;
+            } else if (owner == null) {
+                owner = jar;
+            }
+        }
+        if (invalid && !warnedInvalid) {
+            log(Level.WARNING, updatePath(defaultPendingFile) + " is not a readable Plugin Portal JAR. "
+                    + "Delete it before restarting the server. A verified update can replace it.");
+        }
+        warnedInvalid = invalid;
+        bukkitStage = own;
+        if (own == null) {
+            if (pending != null || stagedRecord.isFile()) forgetPending();
+        } else if (owner != null) {
+            // Paper applies the first matching descriptor. Never leave our JAR competing with the owner's.
+            removePending();
+        } else if (record.length == 3 && !record[2].equals(runningHash)) {
+            discard(own.version, "the installed JAR changed before this start");
+        }
+        return owner;
+    }
+
     /** Called under publication, including after a download. Never replace an owner's change. */
     private OwnerChange ownerChange() throws IOException {
-        if (!pendingFile.isFile()) {
-            warnedInvalid = false;
-            if (pending != null || stagedRecord.isFile()) forgetPending();
-        } else if (!host.applyOwnPending) {
-            String version = null;
-            String hash = null;
-            try {
-                version = jarVersion(pendingFile);
-                hash = sha256(pendingFile);
-                warnedInvalid = false;
-            } catch (IOException invalid) {
-                if (!warnedInvalid) log(Level.WARNING, pendingFile + " is not a readable Plugin Portal JAR. A verified update can replace it.");
-                warnedInvalid = true;
+        if (!host.applyOwnPending) {
+            BukkitJar owner = inspectBukkitStage();
+            if (owner != null) {
+                return ownerConflict(owner.hash, "Left Plugin Portal " + owner.version + " in " + updatePath(owner.file)
+                        + " because Plugin Portal did not stage it. Plugin Portal won't update itself until that JAR loads or you delete it.");
             }
-            if (hash == null || !stagedRecord.isFile() || !read(stagedRecord).equals(version + "\n" + hash)) {
-                if (pending != null || stagedRecord.isFile()) forgetPending();
-                if (hash != null) {
-                    String path = host.stagingDir.getName() + "/" + pendingFile.getName();
-                    return ownerConflict(hash, "Left Plugin Portal " + version + " in " + path + " because Plugin Portal did not stage it."
-                            + " Plugin Portal won't update itself until that JAR loads or you delete it.");
-                }
-            }
+        } else if (!defaultPendingFile.isFile() && (pending != null || stagedRecord.isFile())) {
+            forgetPending();
         }
         if (runningHash != null) {
             String installed = host.jarFile.isFile() ? sha256(host.jarFile) : null;
             if (!runningHash.equals(installed)) {
                 String reason = "Plugin Portal's JAR changed since this start";
-                if (pending != null) {
-                    reason += ", so the staged " + pending.version + " was removed";
+                if (pending != null || bukkitStage != null) {
+                    String version = pending != null ? pending.version : bukkitStage.version;
+                    reason += ", so the staged " + version + " was removed";
                     removePending();
                 }
                 String step = installed == null ? "Put a Plugin Portal JAR back before restarting the " + serverType() + "."
@@ -490,7 +537,7 @@ public final class SelfUpdate {
                 return ownerConflict("installed:" + installed, reason + ". " + step);
             }
         }
-        warnedOwnerHash = null;
+        warnedOwnerState = null;
         return null;
     }
 
@@ -499,14 +546,15 @@ public final class SelfUpdate {
         if (pulled) reason += " The running version " + host.version + " was pulled.";
         lastError = reason;
         remember(new Decision(Action.NONE, null, pulled, reason));
-        if (!hash.equals(warnedOwnerHash)) log(Level.WARNING, reason);
-        warnedOwnerHash = hash;
+        String state = hash + ":" + pulled;
+        if (!state.equals(warnedOwnerState)) log(Level.WARNING, reason);
+        warnedOwnerState = state;
         return new OwnerChange(reason);
     }
 
     /** Revalidate an update left by a kill against the signed bytes before it can be applied. */
     private void reconcilePending(Manifest manifest, Set<String> failed) throws IOException {
-        if (!pendingFile.isFile()) return;
+        if (!pendingFile().isFile()) return;
         if (pending != null && pulled(manifest, pending.version)) {
             discardPull(pending.version);
             return;
@@ -516,9 +564,9 @@ public final class SelfUpdate {
         pending = null;
         String hash;
         try {
-            hash = sha256(pendingFile);
+            hash = sha256(pendingFile());
         } catch (IOException unreadable) {
-            log(Level.WARNING, "Could not identify the pending JAR " + pendingFile + ": " + describe(unreadable));
+            log(Level.WARNING, "Could not identify the pending JAR " + pendingFile() + ": " + describe(unreadable));
             return;
         }
         Release staged = null;
@@ -531,7 +579,7 @@ public final class SelfUpdate {
         if (staged == null) {
             String version;
             try {
-                version = jarVersion(pendingFile);
+                version = jarVersion(pendingFile());
             } catch (IOException unidentified) {
                 discard(null, describe(unidentified));
                 return;
@@ -572,7 +620,7 @@ public final class SelfUpdate {
                 return;
             }
             try {
-                checkJar(pendingFile, staged, host.platform, host.minecraft, host.java);
+                checkJar(pendingFile(), staged, host.platform, host.minecraft, host.java);
                 pending = staged;
             } catch (IOException invalid) {
                 discard(staged.version, describe(invalid));
@@ -588,13 +636,14 @@ public final class SelfUpdate {
 
     private void removePending() throws IOException {
         try {
-            Files.deleteIfExists(pendingFile.toPath());
+            Files.deleteIfExists(pendingFile().toPath());
         } finally {
             forgetPending();
         }
     }
 
     private void forgetPending() throws IOException {
+        bukkitStage = null;
         pending = null;
         stagedHere = false;
         Files.deleteIfExists(stagedRecord.toPath());
@@ -602,8 +651,8 @@ public final class SelfUpdate {
     }
 
     private void discard(String version, String reason) throws IOException {
+        String name = version == null ? pendingFile().getName() : "Plugin Portal " + version;
         removePending();
-        String name = version == null ? pendingFile.getName() : "Plugin Portal " + version;
         log(Level.WARNING, "Removed " + name + " from pending updates because " + reason + ".");
     }
 
@@ -637,8 +686,8 @@ public final class SelfUpdate {
             if (pending != null && pending.sha256.equals(release.sha256)) {
                 stagedHere = true;
                 log(Level.INFO, "Plugin Portal " + release.version + " is already staged. It loads on the next restart.");
-                decision.staged = pendingFile;
-                return pendingFile;
+                decision.staged = pendingFile();
+                return pendingFile();
             }
         }
         try {
@@ -674,18 +723,21 @@ public final class SelfUpdate {
         }
         log(Level.WARNING, "Staged Plugin Portal " + release.version + " (signature and SHA-256 checked). It loads on the next restart.");
         decision.newlyStaged = true;
-        decision.staged = pendingFile;
-        return pendingFile;
+        decision.staged = pendingFile();
+        return pendingFile();
     }
 
     /** Record ownership before the rename so a reload can still withdraw a published JAR. */
     private void publish(File part, String version, String hash) throws IOException {
-        write(stagedRecord, version + "\n" + hash);
+        String previous = stagedRecord.isFile() ? read(stagedRecord) : null;
+        // Bind a Bukkit stage to the installed bytes even if the owner swaps JARs before a plugin reload.
+        String source = !host.applyOwnPending && runningHash != null ? "\n" + runningHash : "";
+        write(stagedRecord, version + "\n" + hash + source);
         try {
-            move(part, pendingFile);
+            move(part, pendingFile());
         } catch (IOException failure) {
-            if (pending == null) Files.deleteIfExists(stagedRecord.toPath());
-            else write(stagedRecord, pending.version + "\n" + pending.sha256);
+            if (previous == null) Files.deleteIfExists(stagedRecord.toPath());
+            else write(stagedRecord, previous);
             throw failure;
         }
     }
@@ -693,7 +745,7 @@ public final class SelfUpdate {
     /** Bukkit applies its own update folder on restart. Velocity and Sponge need the move here. */
     public void applyOwnPending() {
         synchronized (publication) {
-            if (pending == null) return;
+            if (pending == null && bukkitStage == null) return;
             try {
                 if (ownerChange() != null || pending == null) return;
                 if (runningHash == null) discard(pending.version, "the installed JAR could not be verified at startup");
@@ -708,10 +760,10 @@ public final class SelfUpdate {
     }
 
     private void installPending() throws IOException {
-        replaceJar(pendingFile, pending.sha256);
+        replaceJar(pendingFile(), pending.sha256);
         pending = null;
         stagedHere = false;
-        if (!pendingFile.delete()) log(Level.WARNING, "Could not remove the applied update " + pendingFile + ".");
+        if (!pendingFile().delete()) log(Level.WARNING, "Could not remove the applied update " + pendingFile() + ".");
         if (stagedRecord.exists() && !stagedRecord.delete()) log(Level.WARNING, "Could not remove " + stagedRecord + ".");
     }
 
@@ -721,7 +773,7 @@ public final class SelfUpdate {
 
     /** Rename on the destination filesystem. Paper scans every file in its update folder, even .part files. */
     private void replaceJar(File source, String expectedHash) throws IOException {
-        File target = host.applyOwnPending ? host.jarFile : pendingFile;
+        File target = host.applyOwnPending ? host.jarFile : pendingFile();
         File directory = host.applyOwnPending ? target.getAbsoluteFile().getParentFile() : stateDir;
         if (!host.applyOwnPending) host.stagingDir.mkdirs();
         File part = File.createTempFile("PluginPortal-", ".part", directory);
@@ -1142,6 +1194,17 @@ public final class SelfUpdate {
         }
     }
 
+    /** An owner's build can have a version label outside the signed release format. */
+    private String bukkitVersion(JarFile jar) throws IOException {
+        String descriptor = !"spigot".equals(host.platform) && jar.getEntry("paper-plugin.yml") != null
+                ? "paper-plugin.yml" : "plugin.yml";
+        String yml = new String(entryBytes(jar, descriptor), StandardCharsets.UTF_8);
+        expect(descriptor, "name", yamlValue(yml, null, "name"), "PluginPortal");
+        String version = yamlValue(yml, null, "version");
+        if (version == null || version.isBlank()) throw new IOException("missing Plugin Portal version in " + descriptor);
+        return version;
+    }
+
     /** A crash can leave previous.version one write behind previous.jar. Trust the loader's descriptor. */
     private String jarVersion(File file) throws IOException {
         try (JarFile jar = new JarFile(file)) {
@@ -1153,9 +1216,7 @@ public final class SelfUpdate {
                 expect("velocity-plugin.json", "id", descriptor.get("id"), "pluginportal");
                 version = descriptor.get("version");
             } else {
-                String yml = new String(entryBytes(jar, "plugin.yml"), StandardCharsets.UTF_8);
-                expect("plugin.yml", "name", yamlValue(yml, null, "name"), "PluginPortal");
-                version = yamlValue(yml, null, "version");
+                version = bukkitVersion(jar);
             }
             if (!(version instanceof String) || !VERSION.matcher((String) version).matches()) {
                 throw new IOException("missing or invalid Plugin Portal version in " + file);

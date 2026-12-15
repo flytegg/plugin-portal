@@ -1546,6 +1546,115 @@ class SelfUpdateTest {
         assertTrue(logs.any { "4.0.1" in it && "signed" in it }, logs.toString())
     }
 
+    @Test fun `an offline Bukkit reload can still withdraw its own stage at clean stop`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val staged = assertNotNull(SelfUpdate(host).boot().staged)
+        // Existing records have no installed hash.
+        File(host.dataFolder, "self-update/staged").writeText("4.0.1\n${sha256(update)}")
+        routes.clear()
+        val reload = SelfUpdate(host)
+        assertNull(reload.boot())
+        host.jarFile.writeBytes(jar("4.0.3"))
+        reload.stop()
+        reload.applyOwnPending()
+        assertFalse(staged.exists())
+        assertFalse(File(host.dataFolder, "self-update/staged").exists())
+        assertContentEquals(jar("4.0.3"), host.jarFile.readBytes())
+    }
+
+    @Test fun `a replacement already running at reload cancels the stage before the first request`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", update))), update)
+        val staged = assertNotNull(SelfUpdate(host).boot().staged)
+        var pendingAtRequest: Boolean? = null
+        routes["/v4/self"] = { pendingAtRequest = staged.exists(); it.sendResponseHeaders(503, -1) }
+        SelfUpdate(host("4.0.1")).boot()
+        assertEquals(false, pendingAtRequest)
+        assertFalse(staged.exists())
+    }
+
+    @Test fun `a differently named owner update takes precedence on Paper and Folia but not Spigot`() {
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update, servers = emptyList()))), update)
+        for (platform in listOf("paper", "folia", "spigot")) {
+            val host = host("4.0.0", platform = platform)
+            val owner = File(host.stagingDir, "owner.jar").apply { parentFile.mkdirs(); writeBytes(jar("4.0.3")) }
+            val decision = SelfUpdate(host).boot()
+            assertContentEquals(jar("4.0.3"), owner.readBytes())
+            if (platform == "spigot") assertContentEquals(update, decision.staged.readBytes())
+            else {
+                assertTrue("update/owner.jar" in decision.reason, decision.reason)
+                assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+            }
+        }
+    }
+
+    @Test fun `a new owner's JAR beside a pending update leaves only the owner's JAR on Paper`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host)
+        val staged = assertNotNull(updater.boot().staged)
+        val owner = File(host.stagingDir, "replacement.jar").apply { writeBytes(jar("4.0.3")) }
+        updater.stop()
+        updater.applyOwnPending()
+        assertContentEquals(jar("4.0.3"), owner.readBytes())
+        assertFalse(staged.exists())
+    }
+
+    @Test fun `Paper follows the record after a rename and withdraws only the pulled stage`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val staged = assertNotNull(SelfUpdate(host).boot().staged)
+        val renamed = File(host.stagingDir, "renamed.bin")
+        assertTrue(staged.renameTo(renamed))
+        val other = File(host.stagingDir, "Other.jar").apply { writeBytes(jar("4.0.3", name = "Other")) }
+        serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
+        SelfUpdate(host).boot()
+        assertTrue(other.exists())
+        assertFalse(renamed.exists())
+        assertFalse(File(host.dataFolder, "self-update/staged").exists())
+    }
+
+    @Test fun `a later pull warns once more about the same owner update`() {
+        val host = host("4.0.0")
+        File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(jar("4.0.3")) }
+        serve(manifest(emptyList()), null)
+        val updater = SelfUpdate(host).apply { boot(); recheck() }
+        serve(manifest(emptyList(), bad = listOf("4.0.0")), null)
+        repeat(2) { updater.recheck() }
+        assertEquals(1, logs.count { "4.0.3" in it && "pulled" !in it })
+        assertEquals(1, logs.count { "4.0.0" in it && "pulled" in it })
+    }
+
+    @Test fun `a broken Spigot update names the relative file to delete before restarting`() {
+        val host = host("4.0.0", platform = "spigot")
+        File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeText("invalid") }
+        serve(manifest(emptyList()), null)
+        SelfUpdate(host).apply { boot(); recheck() }
+        val warning = logs.single { "update/PluginPortal.jar" in it }
+        assertTrue("Delete" in warning && "before restarting" in warning && root.path !in warning, warning)
+    }
+
+    @Test fun `Paper uses paper-plugin yml before plugin yml for a renamed owner update`() {
+        val host = host("4.0.0")
+        val owner = File(host.stagingDir, "custom.jar").apply { parentFile.mkdirs() }
+        JarOutputStream(owner.outputStream()).use { jar ->
+            jar.putNextEntry(fixtureEntry("plugin.yml"))
+            jar.write("name: Other\nversion: 1.0\nmain: other.Main\n".toByteArray())
+            jar.putNextEntry(fixtureEntry("paper-plugin.yml"))
+            jar.write("name: PluginPortal\nversion: '4.0.3 custom'\nmain: $BUKKIT_MAIN\napi-version: '1.21'\n".toByteArray())
+        }
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        assertTrue("update/custom.jar" in SelfUpdate(host).boot().reason)
+        assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+    }
+
     @Test fun `a Bukkit reload can withdraw a pulled stage and replace it before restart`() {
         val host = host("4.0.0")
         val update = jar("4.0.1")
