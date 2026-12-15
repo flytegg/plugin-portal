@@ -1301,6 +1301,17 @@ class SelfUpdateTest {
         assertTrue(logs.any { "4.0.1" in it && "/ppv upgrade --yes" in it && "again" in it }, logs.toString())
     }
 
+    @Test fun `an interrupted beta upgrade from stable gives the requested channel in the retry command`() {
+        val host = host("4.0.0", true, "velocity")
+        val update = jar("4.0.1-beta.1")
+        serve(manifest(listOf(entry("4.0.1-beta.1", update, channel = "beta"))), update)
+        val updater = SelfUpdate(host).apply { boot() }
+        val pending = assertNotNull(updater.stage(updater.check("beta", true)))
+        SelfUpdate(host).boot()
+        assertFalse(pending.exists())
+        assertTrue(logs.any { "/ppv upgrade --yes --channel beta" in it }, logs.toString())
+    }
+
     @Test fun `enabling the same instance again restarts manual and periodic checks`() {
         val host = host("4.0.0")
         serve(manifest(emptyList()), null)

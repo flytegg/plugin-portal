@@ -480,8 +480,11 @@ public final class SelfUpdate {
         } else if (host.version.equals(staged.version)) {
             discard(staged.version, "it is already running");
         } else {
-            Decision automatic = decide(manifest, host.version, installedChannel(host.version), autoUpdate(), false,
-                    installId(), failed, host.platform, host.minecraft, host.java, host.command);
+            String channel = installedChannel(host.version);
+            String id = installId();
+            boolean auto = autoUpdate();
+            Decision automatic = decide(manifest, host.version, channel, auto, false,
+                    id, failed, host.platform, host.minecraft, host.java, host.command);
             if (automatic.action != Action.STAGE || !staged.sha256.equals(automatic.target.sha256)) {
                 String why;
                 if (compareVersions(staged.version, host.version) < 0) {
@@ -490,10 +493,11 @@ public final class SelfUpdate {
                     why = automatic.action == Action.NOTIFY ? "automatic updates are off"
                             : automatic.target == null ? "it is no longer offered to Plugin Portal " + host.version
                             : "the current update is " + automatic.target.version;
-                    Decision manual = decide(manifest, host.version, installedChannel(host.version), autoUpdate(), true,
-                            installId(), failed, host.platform, host.minecraft, host.java, host.command);
+                    Decision manual = decide(manifest, host.version, staged.channel, auto, true,
+                            id, failed, host.platform, host.minecraft, host.java, host.command);
                     if (manual.target != null && staged.sha256.equals(manual.target.sha256)) {
-                        why += ". Run /" + host.command + " upgrade --yes to stage it again";
+                        String flag = staged.channel.equals(channel) ? "" : " --channel " + staged.channel;
+                        why += ". Run /" + host.command + " upgrade --yes" + flag + " to stage it again";
                     }
                 }
                 discard(staged.version, why);
