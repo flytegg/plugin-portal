@@ -1099,12 +1099,97 @@ class SelfUpdateTest {
         assertContentEquals(update, host.jarFile.readBytes())
     }
 
-    @Test fun `a pull at boot removes a pending Bukkit JAR even if its release left the manifest`() {
+    @Test fun `Velocity leaves an installed replacement alone at shutdown`() = ownerChange("velocity", delete = false)
+    @Test fun `Velocity leaves a removed JAR absent at shutdown`() = ownerChange("velocity", delete = true)
+    @Test fun `Sponge leaves an installed replacement alone at shutdown`() = ownerChange("sponge", delete = false)
+    @Test fun `Sponge leaves a removed JAR absent at shutdown`() = ownerChange("sponge", delete = true)
+    @Test fun `Bukkit withdraws its update for a replaced JAR on disable`() = ownerChange("paper", delete = false)
+    @Test fun `Bukkit withdraws its update for a deleted JAR on disable`() = ownerChange("paper", delete = true)
+    @Test fun `a periodic check withdraws an update after the owner swaps the installed JAR`() =
+        ownerChange("velocity", delete = false, recheck = true)
+
+    private fun ownerChange(platform: String, delete: Boolean, recheck: Boolean = false) {
+        val host = host("4.0.0", platform != "paper", platform)
+        val update = if (platform == "sponge") spongeJar("4.0.1") else jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update, servers = listOf(platform)))), update)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        val pending = File(host.stagingDir, host.jarFile.name)
+        assertContentEquals(update, pending.readBytes())
+        val replacement = if (platform == "sponge") spongeJar("4.0.2") else jar("4.0.2")
+        if (delete) assertTrue(host.jarFile.delete()) else host.jarFile.writeBytes(replacement)
+        if (recheck) updater.recheck() else {
+            updater.stop()
+            updater.applyOwnPending()
+        }
+        if (delete) assertFalse(host.jarFile.exists()) else assertContentEquals(replacement, host.jarFile.readBytes())
+        assertFalse(pending.exists())
+        assertTrue(logs.any { "4.0.1" in it && "changed" in it && "removed" in it }, logs.toString())
+    }
+
+    @Test fun `a pulled stage gives back the older working backup even after a new check`() {
+        val host = host("4.0.1")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val previous = File(state, "previous.jar").apply { writeBytes(jar("4.0.0")) }
+        File(state, "previous.version").writeText("4.0.0")
+        val update = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", update))), update)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        assertContentEquals(host.jarFile.readBytes(), previous.readBytes())
+        serve(manifest(emptyList(), bad = listOf("4.0.2")), null)
+        updater.recheck()
+        assertContentEquals(jar("4.0.0"), previous.readBytes())
+        assertEquals("4.0.0", File(state, "previous.version").readText())
+        File(state, "start-marker").writeText("4.0.1\n2")
+        assertFalse(SelfUpdate(host).apply { boot() }.enabling())
+        assertContentEquals(jar("4.0.0"), File(host.stagingDir, host.jarFile.name).readBytes())
+    }
+
+    @Test fun `a kill before the shutdown move preserves a distinct backup when the release is withdrawn`() {
+        val host = host("4.0.1", true, "velocity")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        val previous = File(state, "previous.jar").apply { writeBytes(jar("4.0.0")) }
+        val update = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", update))), update)
+        SelfUpdate(host).apply { boot(); enabling(); started() }
+        serve(manifest(emptyList(), bad = listOf("4.0.2")), null)
+        SelfUpdate(host).boot()
+        assertContentEquals(jar("4.0.0"), previous.readBytes())
+    }
+
+    @Test fun `Bukkit leaves the owner's failed retry in place even when another release is offered`() {
+        val host = host("4.0.0")
+        val retry = jar("4.0.1")
+        val fix = jar("4.0.2")
+        File(host.dataFolder, "self-update/failed-versions").apply { parentFile.mkdirs(); writeText("4.0.1") }
+        serve(manifest(listOf(entry("4.0.1", retry))), retry)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(retry) }
+        serve(manifest(listOf(entry("4.0.1", retry), entry("4.0.2", fix))), fix)
+        updater.recheck()
+        assertContentEquals(retry, pending.readBytes())
+        assertTrue(logs.any { pending.name in it && "left" in it.lowercase() }, logs.toString())
+    }
+
+    @Test fun `Bukkit also leaves a hand replacement of its own staged JAR in place`() {
+        val host = host("4.0.0")
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        val pending = File(host.stagingDir, host.jarFile.name)
+        val manual = jar("4.0.2")
+        pending.writeBytes(manual)
+        serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
+        updater.recheck()
+        assertContentEquals(manual, pending.readBytes())
+    }
+
+    @Test fun `Bukkit keeps a JAR staged by the owner even if its release was pulled`() {
         val host = host("4.0.0")
         val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(jar("4.0.1")) }
         serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
         SelfUpdate(host).boot()
-        assertFalse(pending.exists())
+        assertContentEquals(jar("4.0.1"), pending.readBytes())
+        assertTrue(logs.any { pending.name in it && "left" in it.lowercase() })
     }
 
     @Test fun `a rejected legacy pending JAR does not block a valid replacement`() {
@@ -1170,8 +1255,8 @@ class SelfUpdateTest {
         assertEquals("not a ZIP", pending.readText())
         val update = jar("4.0.1")
         serve(manifest(listOf(entry("4.0.1", update))), update)
-        assertNotNull(SelfUpdate(host).boot()?.staged)
-        assertContentEquals(update, pending.readBytes())
+        assertNull(SelfUpdate(host).boot()?.staged)
+        assertEquals("not a ZIP", pending.readText())
     }
 
     @Test fun `a malformed Sponge plugin list is an invalid JAR and cannot block a later fix`() {

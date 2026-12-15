@@ -57,13 +57,16 @@ public class PluginPortal extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        if (portal == null) return;
         try {
-            portal.disable();
+            if (portal != null) portal.disable();
         } catch (Throwable t) {
             getLogger().log(Level.WARNING, "Plugin Portal did not stop cleanly: " + t, t);
         }
         portal = null;
+        if (selfUpdate != null) {
+            selfUpdate.stop();
+            selfUpdate.applyOwnPending();
+        }
     }
 
     /** Paper may load a remapped copy; updates and rollback act on the JAR in the plugins folder. */

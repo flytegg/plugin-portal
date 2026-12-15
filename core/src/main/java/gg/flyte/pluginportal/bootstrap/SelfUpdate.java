@@ -226,12 +226,14 @@ public final class SelfUpdate {
             crashedTwice = unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK;
             if (crashedTwice) addFailedVersion(host.version);
             if (host.jarFile.isFile()) runningHash = sha256(host.jarFile);
+            // A kill can leave the running JAR as its own backup until the next start.
+            restoreEarlierBackup();
             // Paper scans even files without a .jar suffix. Older builds downloaded there.
             cleanParts(host.stagingDir, "PluginPortal-");
             cleanParts(stateDir, "(?:PluginPortal|previous)-");
             if (host.applyOwnPending) cleanParts(host.jarFile.getAbsoluteFile().getParentFile(), "PluginPortal-");
             Decision decision = check(installedChannel(host.version), false);
-            log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
+            if (lastError == null) log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
             if (decision.action == Action.NOTIFY) notified = decision.target.version;
             if (decision.action == Action.STAGE && !alreadyStaged(decision)) {
                 try {
@@ -379,6 +381,11 @@ public final class SelfUpdate {
                 acceptNewest(manifest.updated);
                 last = null;
                 lastManifest = manifest;
+                String conflict = ownerChange();
+                if (conflict != null) {
+                    fail(conflict);
+                    return remember(new Decision(Action.NONE, null, false, conflict));
+                }
                 reconcilePending(manifest, failed);
             }
         }
@@ -392,11 +399,27 @@ public final class SelfUpdate {
         return manifest != null && pulled(manifest, version);
     }
 
+    /** Called under publication, including after a download. Never replace an owner's change. */
+    private String ownerChange() throws IOException {
+        if (!host.applyOwnPending && pendingFile.isFile()
+                && (pending == null || !pending.sha256.equals(sha256(pendingFile)))) {
+            if (pending != null) forgetPending();
+            return "Left " + pendingFile + " in place because this updater did not stage it.";
+        }
+        if (runningHash != null && (!host.jarFile.isFile() || !runningHash.equals(sha256(host.jarFile)))) {
+            String reason = "Plugin Portal's JAR changed since this start";
+            if (pending == null) return reason + ". No update was staged.";
+            String version = pending.version;
+            removePending();
+            return reason + ", so the staged " + version + " was removed.";
+        }
+        return null;
+    }
+
     /** Revalidate an update left by a kill against the signed bytes before it can be applied. */
     private void reconcilePending(Manifest manifest, Set<String> failed) throws IOException {
         if (!pendingFile.isFile()) {
-            pending = null;
-            stagedHere = false;
+            if (pending != null) forgetPending();
             return;
         }
         if (pending != null && pulled(manifest, pending.version)) {
@@ -421,16 +444,15 @@ public final class SelfUpdate {
             }
         }
         if (staged == null) {
-            // Bukkit shares its update folder with other plugins. Remove only a known pull there.
             String version;
             try {
                 version = jarVersion(pendingFile);
             } catch (IOException unidentified) {
-                if (host.applyOwnPending) discard(null, describe(unidentified));
+                discard(null, describe(unidentified));
                 return;
             }
             if (pulled(manifest, version)) discardPull(version);
-            else if (host.applyOwnPending) discard(version, "the signed release list does not include this JAR");
+            else discard(version, "the signed release list does not include this JAR");
             return;
         }
         if (pulled(manifest, staged.version)) {
@@ -440,16 +462,14 @@ public final class SelfUpdate {
         } else if (host.version.equals(staged.version)) {
             discard(staged.version, "it is already running");
         } else {
-            if (host.applyOwnPending) {
-                Decision automatic = decide(manifest, host.version, installedChannel(host.version), autoUpdate(), false,
-                        installId(), failed, host.platform, host.minecraft, host.java, host.command);
-                if (automatic.action != Action.STAGE || !staged.sha256.equals(automatic.target.sha256)) {
-                    String why = automatic.action == Action.NOTIFY ? "automatic updates are off"
-                            : automatic.target == null ? "it is no longer offered to Plugin Portal " + host.version
-                            : "the current update is " + automatic.target.version;
-                    discard(staged.version, why);
-                    return;
-                }
+            Decision automatic = decide(manifest, host.version, installedChannel(host.version), autoUpdate(), false,
+                    installId(), failed, host.platform, host.minecraft, host.java, host.command);
+            if (automatic.action != Action.STAGE || !staged.sha256.equals(automatic.target.sha256)) {
+                String why = automatic.action == Action.NOTIFY ? "automatic updates are off"
+                        : automatic.target == null ? "it is no longer offered to Plugin Portal " + host.version
+                        : "the current update is " + automatic.target.version;
+                discard(staged.version, why);
+                return;
             }
             try {
                 checkJar(pendingFile, staged, host.platform, host.minecraft, host.java);
@@ -467,9 +487,14 @@ public final class SelfUpdate {
     }
 
     private void removePending() throws IOException {
+        Files.deleteIfExists(pendingFile.toPath());
+        forgetPending();
+    }
+
+    private void forgetPending() throws IOException {
         pending = null;
         stagedHere = false;
-        Files.deleteIfExists(pendingFile.toPath());
+        restoreEarlierBackup();
     }
 
     private void discard(String version, String reason) throws IOException {
@@ -521,6 +546,8 @@ public final class SelfUpdate {
                 synchronized (stopped) {
                     synchronized (publication) {
                         if (stopping || stopped.getAsBoolean()) return null;
+                        String conflict = ownerChange();
+                        if (conflict != null) throw new IOException(conflict);
                         move(part, pendingFile);
                         pending = release;
                         stagedHere = true;
@@ -543,10 +570,18 @@ public final class SelfUpdate {
         return pendingFile;
     }
 
-    /** Velocity and Sponge leave updates revocable until shutdown, even after an unclean stop. */
+    /** Bukkit applies its own update folder on restart. Velocity and Sponge need the move here. */
     public void applyOwnPending() {
         synchronized (publication) {
-            if (host.applyOwnPending && pending != null) installPending();
+            if (pending == null) return;
+            try {
+                String conflict = ownerChange();
+                if (conflict != null) fail(conflict);
+                else if (runningHash == null) discard(pending.version, "the installed JAR could not be verified at startup");
+                else if (host.applyOwnPending) installPending();
+            } catch (IOException e) {
+                fail("Could not verify the staged Plugin Portal update: " + describe(e));
+            }
         }
     }
 
@@ -1131,10 +1166,25 @@ public final class SelfUpdate {
         try {
             Files.copy(host.jarFile.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING);
             if (!runningHash.equals(sha256(part))) return;
+            // Keep a distinct rollback option until the replacement actually runs.
+            if (previous.isFile()) Files.copy(previous.toPath(), new File(stateDir, "earlier.jar").toPath(), StandardCopyOption.REPLACE_EXISTING);
             move(part, previous);
             write(version, host.version);
         } finally {
             Files.deleteIfExists(part.toPath());
+        }
+    }
+
+    private void restoreEarlierBackup() throws IOException {
+        File earlier = new File(stateDir, "earlier.jar");
+        if (!earlier.isFile() || runningHash == null) return;
+        File previous = new File(stateDir, "previous.jar");
+        if (previous.isFile() && runningHash.equals(sha256(previous))) {
+            String version = jarVersion(earlier);
+            move(earlier, previous);
+            write(new File(stateDir, "previous.version"), version);
+        } else {
+            Files.delete(earlier.toPath());
         }
     }
 
