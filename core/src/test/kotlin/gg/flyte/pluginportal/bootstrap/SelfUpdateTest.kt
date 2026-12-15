@@ -189,6 +189,39 @@ class SelfUpdateTest {
         assertTrue(spread in 180..320, "25% rollout reached $spread of 1000")
     }
 
+    @Test fun `the available line and manual upgrade prefer a working release over a newer retry`() {
+        val host = host("4.0.0")
+        File(host.dataFolder, "config.yml").apply { parentFile.mkdirs(); writeText("EnabledFeatures: {AUTOMATICALLY_UPDATE_PPP: false}") }
+        File(host.dataFolder, "self-update/failed-versions").apply { parentFile.mkdirs(); writeText("4.0.2") }
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.2", jar("4.0.2")), entry("4.0.1", update))), update)
+        val updater = SelfUpdate(host)
+        assertEquals("4.0.1", updater.boot().target.version)
+        val manual = updater.check("stable", true)
+        assertEquals("4.0.1", manual.target.version)
+        assertFalse(manual.retry)
+        assertContentEquals(update, updater.stage(manual).readBytes())
+    }
+
+    @Test fun `an offer with automatic updates off agrees with upgrade during a gradual rollout`() {
+        val percent = SelfUpdate.bucket("install-1", "4.0.2")
+        val offers = parsed(entry("4.0.1", jar("a")), entry("4.0.2", jar("b"), percent = percent))
+        assertEquals("4.0.2", decide(offers, manual = true).target.version)
+        assertEquals("4.0.2", decide(offers, auto = false).target.version)
+        assertEquals("4.0.1", decide(offers).target.version)
+    }
+
+    @Test fun `a successful recovery can announce the update skipped before enable`() {
+        val host = host("4.0.0", true, "velocity")
+        File(host.dataFolder, "config.yml").apply { parentFile.mkdirs(); writeText("EnabledFeatures: {AUTOMATICALLY_UPDATE_PPP: false}") }
+        File(host.dataFolder, "self-update/start-marker").apply { parentFile.mkdirs(); writeText("4.0.0\n2") }
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1")))), null)
+        val updater = SelfUpdate(host).apply { boot(); enabling(); started() }
+        assertFalse(logs.any { "4.0.1" in it })
+        repeat(2) { updater.recheck() }
+        assertEquals(1, logs.count { "4.0.1" in it && "/ppv upgrade --yes" in it })
+    }
+
     @Test fun `automatic updates off only notifies`() {
         val d = decide(parsed(entry("4.0.1", jar("a"))), auto = false)
         assertEquals(SelfUpdate.Action.NOTIFY, d.action)
