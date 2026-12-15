@@ -392,13 +392,12 @@ public final class SelfUpdate {
         String unmetReason = null;
         String failedHere = null;
         for (Release r : m.releases) {
-            if (r.version.equals(current) || m.badVersions.contains(r.version) || r.paused) continue;
+            if (r.version.equals(current) || pulled(m, r.version) || r.paused) continue;
             if (!"stable".equals(r.channel) && !"beta".equals(channel)) continue;
             boolean newer = compareVersions(r.version, current) > 0;
             // The owner asking for an update skips the gradual rollout, but never a release still at 0%.
             boolean offered = manual ? r.percent > 0 : bucket(installId, r.version) < r.percent;
             if (forced) {
-                if (belowMin && compareVersions(r.version, m.minSafeVersion) < 0) continue;
                 if (!bad && !newer) continue;
             } else {
                 if (!newer || !offered) continue;
@@ -637,7 +636,11 @@ public final class SelfUpdate {
         if (host.keys != null) return host.keys;
         Map<String, PublicKey> keys = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : RELEASE_KEYS.entrySet()) keys.put(e.getKey(), publicKey(e.getValue()));
-        if (dev()) for (Map.Entry<String, String> e : DEV_KEYS.entrySet()) keys.put(e.getKey(), publicKey(e.getValue()));
+        if (dev()) {
+            for (Map.Entry<String, String> e : DEV_KEYS.entrySet()) keys.put(e.getKey(), publicKey(e.getValue()));
+            String local = System.getProperty("pluginportal.devKey");
+            if (local != null) keys.put("dev-local", publicKey(local));
+        }
         return keys;
     }
 
@@ -722,6 +725,7 @@ public final class SelfUpdate {
      */
     static void checkJar(File file, Release release, String platform, String minecraft, int java) throws IOException {
         try (JarFile jar = new JarFile(file)) {
+            if (jar.getEntry("paper-plugin.yml") != null) throw new IOException("it has an unexpected paper-plugin.yml");
             boolean sponge = jar.getEntry("META-INF/sponge_plugins.json") != null;
             boolean main = jar.getEntry("plugin.yml") != null && jar.getEntry("velocity-plugin.json") != null;
             if ("sponge".equals(platform) ? !sponge || main : !main || sponge) {
@@ -788,6 +792,12 @@ public final class SelfUpdate {
     private static int javaNeeded(JarFile jar, String mainClass) throws IOException {
         String mainEntry = mainClass.replace('.', '/') + ".class";
         if (jar.getEntry(mainEntry) == null) throw new IOException("it has no main class " + mainClass);
+        for (String name : List.of(BOOTSTRAP_CLASSES + "SelfUpdate.class", BOOTSTRAP_CLASSES + "PortalEntry.class")) {
+            if (jar.getEntry(name) == null) throw new IOException("it has no " + name);
+        }
+        if (SPONGE_MAIN.equals(mainClass) && jar.getEntry("gg/flyte/pluginportal/sponge/SpongeEntry.class") == null) {
+            throw new IOException("it has no SpongeEntry.class");
+        }
         int needs = 0;
         for (java.util.Enumeration<java.util.jar.JarEntry> e = jar.entries(); e.hasMoreElements(); ) {
             String name = e.nextElement().getName();
@@ -909,12 +919,11 @@ public final class SelfUpdate {
         if (failed.add(version)) write(new File(stateDir, "failed-versions"), String.join("\n", failed));
     }
 
-    /** {@code EnabledFeatures.AUTOMATICALLY_UPDATE_PPP} in config.yml; on unless it says false, no or off, as YAML does. */
+    /** {@code EnabledFeatures.AUTOMATICALLY_UPDATE_PPP} defaults to on only when absent. */
     boolean autoUpdate() throws IOException {
         String value = configValue("EnabledFeatures", "AUTOMATICALLY_UPDATE_PPP");
         if (value == null) return true;
-        String off = value.toLowerCase(Locale.ROOT);
-        return !off.equals("false") && !off.equals("no") && !off.equals("off");
+        return value.equalsIgnoreCase("true") || value.equalsIgnoreCase("yes") || value.equalsIgnoreCase("on");
     }
 
     /**
@@ -939,7 +948,7 @@ public final class SelfUpdate {
     }
 
     /**
-     * One scalar from block-style YAML, without a YAML library: a top-level {@code key}, or {@code key} one level
+     * One scalar from a YAML block or inline map, without a YAML library: a top-level {@code key}, or {@code key} one level
      * under the top-level {@code section}. Handles what hand edits add: comments, quoted keys and values, a space
      * before the colon, a byte order mark. Null when the key isn't there.
      */
@@ -953,6 +962,12 @@ public final class SelfUpdate {
                 if (topLevel && entry[0].equals(key)) return entry[1];
             } else if (topLevel) {
                 inSection = entry[0].equals(section);
+                if (inSection && entry[1].startsWith("{")) {
+                    for (String field : entry[1].substring(1).split("[,}]")) {
+                        String[] item = yamlEntry(field);
+                        if (item != null && item[0].equals(key)) return item[1];
+                    }
+                }
             } else if (inSection && entry[0].equals(key)) {
                 return entry[1];
             }
@@ -984,7 +999,8 @@ public final class SelfUpdate {
             int end = value.indexOf(value.charAt(0), 1);
             return new String[]{key, end < 0 ? value.substring(1) : value.substring(1, end)};
         }
-        int comment = value.startsWith("#") ? 0 : value.indexOf(" #");
+        int comment = value.indexOf('#');
+        while (comment > 0 && !Character.isWhitespace(value.charAt(comment - 1))) comment = value.indexOf('#', comment + 1);
         return new String[]{key, (comment < 0 ? value : value.substring(0, comment)).trim()};
     }
 

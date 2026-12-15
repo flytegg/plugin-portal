@@ -507,6 +507,11 @@ class SelfUpdateTest {
             "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: false\n",
             "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: \"false\"\n",
             "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: 'False'\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: \"false # not a comment\"\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: false\t# off\n",
+            "EnabledFeatures: {INSTALL: true, AUTOMATICALLY_UPDATE_PPP: false}\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: unexpected\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP:\n",
             "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: no\n",
             "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: OFF\n",
             "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: false # updates off\n",
@@ -518,10 +523,11 @@ class SelfUpdateTest {
         ).forEach { yaml -> assertFalse(auto(yaml), yaml) }
         listOf(
             "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: true\n",
+            "EnabledFeatures: {AUTOMATICALLY_UPDATE_PPP: on}\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: true\t# on\n",
             "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: yes\n",
             "EnabledFeatures:\n  INSTALL: false\n",
             "Other:\n  AUTOMATICALLY_UPDATE_PPP: false\n",
-            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: \"false # not a comment\"\n",
         ).forEach { yaml -> assertTrue(auto(yaml), yaml) }
     }
 
@@ -710,6 +716,40 @@ class SelfUpdateTest {
         assertFalse(File(host.stagingDir, "PluginPortal.jar").exists())
     }
 
+    @Test fun `a forced downgrade never crosses the minimum for rollout`() {
+        val m = parsed(entry("4.0.0", jar("a")), entry("4.0.1", jar("b"), percent = 0),
+            bad = listOf("4.0.2"), minSafe = "4.0.1")
+        assertEquals("4.0.1", decide(m, current = "4.0.2").target.version)
+    }
+
+    @Test fun `only development builds trust the extra local signing key`() {
+        val host = host("4.0.0").apply { keys = null }
+        val prior = System.getProperty("pluginportal.devKey")
+        try {
+            System.setProperty("pluginportal.devKey", Base64.getEncoder().encodeToString(second.public.encoded))
+            System.clearProperty("pluginportal.dev")
+            assertEquals(SelfUpdate.RELEASE_KEYS.keys, SelfUpdate(host).keys().keys)
+            System.setProperty("pluginportal.dev", "true")
+            val trusted = SelfUpdate(host).keys()
+            assertTrue(trusted.keys.containsAll(SelfUpdate.DEV_KEYS.keys))
+            val text = manifest(emptyList())
+            assertTrue(SelfUpdate.verify(text, listOf(sign(text, "dev-local", second.private)), trusted))
+        } finally {
+            System.setProperty("pluginportal.dev", "true")
+            if (prior == null) System.clearProperty("pluginportal.devKey") else System.setProperty("pluginportal.devKey", prior)
+        }
+    }
+
+    @Test fun `a competing Paper descriptor cannot override plugin yml`() {
+        assertTrue("paper-plugin.yml" in refused(jar("4.0.1", paper = true)))
+    }
+
+    @Test fun `the updater and the entry interface must both be present`() {
+        for (missing in listOf("SelfUpdate", "PortalEntry")) {
+            assertTrue(missing in refused(jar("4.0.1", missing = missing)))
+        }
+    }
+
     // Fixtures
 
     private fun host(version: String, applyOwnPending: Boolean = false, platform: String = "paper", minecraft: String = "1.21.4"): SelfUpdate.Host {
@@ -783,30 +823,37 @@ ${releases.joinToString(",\n")}
     private fun jar(
         version: String, java: Int = 17, bootstrapJava: Int = java, name: String = "PluginPortal", main: String = BUKKIT_MAIN,
         velocity: String = """{"id":"pluginportal","name":"PluginPortal","version":"$version","main":"$VELOCITY_MAIN"}""",
+        paper: Boolean = false, missing: String? = null,
         extraYaml: String = "api-version: 1.13\nfolia-supported: true\n",
     ): ByteArray = ByteArrayOutputStream().also { out ->
         JarOutputStream(out).use { jar ->
-            jar.putNextEntry(JarEntry("plugin.yml")); jar.write("name: $name\nmain: $main\nauthor: Flyte\nversion: $version\n$extraYaml".toByteArray())
-            jar.putNextEntry(JarEntry("velocity-plugin.json")); jar.write(velocity.toByteArray())
+            jar.putNextEntry(fixtureEntry("plugin.yml")); jar.write("name: $name\nmain: $main\nauthor: Flyte\nversion: $version\n$extraYaml".toByteArray())
+            jar.putNextEntry(fixtureEntry("velocity-plugin.json")); jar.write(velocity.toByteArray())
             jar.classFile(BUKKIT_MAIN, java)
             jar.classFile(VELOCITY_MAIN, java)
-            jar.classFile("gg.flyte.pluginportal.bootstrap.SelfUpdate", bootstrapJava)
+            if (paper) jar.putNextEntry(fixtureEntry("paper-plugin.yml"))
+            if (missing != "SelfUpdate") jar.classFile("gg.flyte.pluginportal.bootstrap.SelfUpdate", bootstrapJava)
+            if (missing != "PortalEntry") jar.classFile("gg.flyte.pluginportal.bootstrap.PortalEntry", bootstrapJava)
         }
     }.toByteArray()
 
     /** Shaped like the Sponge JAR: a Sponge descriptor and no Bukkit or Velocity one. */
     private fun spongeJar(version: String, java: Int = 17, entrypoint: String = SPONGE_MAIN): ByteArray = ByteArrayOutputStream().also { out ->
         JarOutputStream(out).use { jar ->
-            jar.putNextEntry(JarEntry("META-INF/sponge_plugins.json"))
+            jar.putNextEntry(fixtureEntry("META-INF/sponge_plugins.json"))
             jar.write("""{"loader":{"name":"java_plain","version":"1.0"},"plugins":[{"id":"pluginportal","version":"$version","entrypoint":"$entrypoint"}]}""".toByteArray())
             jar.classFile(SPONGE_MAIN, java)
             jar.classFile("gg.flyte.pluginportal.bootstrap.SelfUpdate", java)
+            jar.classFile("gg.flyte.pluginportal.bootstrap.PortalEntry", java)
+            jar.classFile("gg.flyte.pluginportal.sponge.SpongeEntry", java)
         }
     }.toByteArray()
 
+    private fun fixtureEntry(name: String) = JarEntry(name).apply { time = 0L }
+
     /** A class file header: enough for the Java version check, which reads nothing else. */
     private fun JarOutputStream.classFile(name: String, java: Int) {
-        putNextEntry(JarEntry(name.replace('.', '/') + ".class"))
+        putNextEntry(fixtureEntry(name.replace('.', '/') + ".class"))
         write(byteArrayOf(0xCA.toByte(), 0xFE.toByte(), 0xBA.toByte(), 0xBE.toByte(), 0, 0, 0, (44 + java).toByte()))
     }
 
