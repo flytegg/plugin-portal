@@ -11,8 +11,10 @@
 - Accept `remove` as an alias for `uninstall`.
 - Say when a search got no answer, instead of "No plugin matches".
 - Check for Plugin Portal updates every 12 hours, not only at startup.
-- Self-update: keep the last JAR that started cleanly as the rollback copy, count failed starts on Sponge, refuse a JAR this server can't load, never stage a pulled release or one below the minimum, and withdraw a staged update when its release is pulled.
-- Read `AUTOMATICALLY_UPDATE_PPP` the way YAML writes booleans.
+- Check that Plugin Portal can load a downloaded JAR. Withdraw pulled updates and skip releases below the minimum safe version.
+- On Velocity and Sponge, apply Plugin Portal's own updates only at a clean stop during normal operation. Check an interrupted update against the latest signed release list before keeping it.
+- Count failed starts on Sponge too. After two unfinished starts, try a staged fix or restore a different working version immediately. Skip backups that failed twice. A recovery start skips enable only when it placed a replacement. Restart again to load it. Otherwise Plugin Portal warns you and tries to start so you can run `/pp upgrade --yes` or `/ppv upgrade --yes` on Velocity. If the move failed, stop the server or proxy and copy the JAR between the paths in the console before starting again.
+- Turn automatic updates off for empty or unknown `AUTOMATICALLY_UPDATE_PPP` values. Omitting the setting keeps them on.
 - Send no license key data with telemetry. Keyless `/pp info` links to the account's API keys.
 - Support Minecraft 26.4.
 

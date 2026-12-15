@@ -360,16 +360,26 @@ It checks the platform descriptor, the entry classes and the Java version before
 Stable installs get stable releases. Beta installs get beta and stable releases.
 A release can roll out to a share of servers first; `/pp upgrade` skips that wait.
 Automatic updates are on when `AUTOMATICALLY_UPDATE_PPP` is absent or set to `true`, `yes` or `on`.
-Set it to `false` to turn them off. All other values also turn them off.
+Set it to `false` to turn updates off. An empty or unknown value also turns them off.
 With automatic updates off, the console tells you about each new version once. Run `/pp upgrade --yes` to download it.
-Each check removes a pending update if the signed release list pulls it or raises the minimum safe version above it.
-Velocity and Sponge apply Plugin Portal's update on a clean shutdown. After an interrupted shutdown, the next start checks the pending JAR again.
-Plugin Portal always updates when its version is pulled or below the minimum safe version, even with `AUTOMATICALLY_UPDATE_PPP: false`.
-If a version fails to start twice in a row, the updater skips it and uses a staged fix or restores the last working JAR.
-If the only working backup was pulled, the updater restores it and looks for a safe release at the next start.
-After two crashes, the updater can run on its own for one start. Restart again to load the replacement.
-Run `/pp upgrade --yes` to retry a failed version that is still available.
-It keeps that state in the `self-update` folder of its data folder.
+Plugin Portal still looks for a replacement if its version was pulled or falls below the minimum safe version.
+Each check removes a pending update if the signed release list pulls it or raises the minimum above it.
+Velocity and Sponge apply Plugin Portal's own update only at a clean stop during normal operation.
+After an interrupted stop, they keep a pending JAR only if the latest verified release list still selects it for automatic installation.
+
+### Recovering from a failed start
+
+After two unfinished starts in a row, Plugin Portal tries a verified fix first, then the last working JAR of a different version.
+It skips backups that also failed twice. It can restore a working backup even if it was pulled or falls below the minimum, then check again on the next start.
+Velocity and Sponge put the replacement in place immediately during recovery.
+If the updater placed a replacement during startup, it skips the rest of Plugin Portal for that start. Restart the server or proxy again to load the replacement.
+If it could not place a replacement, it warns you and tries to start the installed version so you can still use the commands.
+
+- Check the console for startup errors. If the console names two paths for a failed move, stop the server or proxy. Copy the first JAR over the installed JAR at the second path. Start the server or proxy again.
+- To retry a failed version that is still available, run `/pp upgrade --yes` or `/ppv upgrade --yes` on Velocity. Restart after the download finishes.
+- A successful start clears that version's failure record. Plugin Portal keeps recovery files in `self-update` inside its data folder.
+
+### Other configuration settings
 
 - `DownloadPlatforms.Disabled` lists marketplace names to exclude from downloads.
 - `UpdateAll.Exclude` lists plugin names that `updateAll` skips. Names ignore case. The default is empty.
