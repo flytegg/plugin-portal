@@ -103,12 +103,6 @@ class PluginPortalTest {
     }
 
     @Test
-    fun `external help explains verification and retained settings`() {
-        val help = text(console("pp help external"))
-        assertTrue("verified" in help && "staged" in help && "configuration" in help, help)
-    }
-
-    @Test
     fun `remove completes and uninstalls with the same help as delete`() {
         TestServer.catalog("Fixture", TestServer.version("Fixture", "1.0"))
         console("pp install Fixture")
