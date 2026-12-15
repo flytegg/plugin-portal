@@ -145,11 +145,34 @@ class ChatGalleryCapture {
         multiverseAddon("ZvZ8Rd8H", "Multiverse-Inventories", "Separate inventories per world group."),
         simple("multiverse-core", "Multiverse-Core", "Multiverse", "World management.", 3_904_120, "5.3.0"),
         simple("worldguard", "WorldGuard", "EngineHub", "Protect regions of your world.", 3_620_550, "7.0.14"),
+        plugin("coreprotect", "CoreProtect", modrinth("coreprotect", "CoreProtect", "Intelli", "Block logging and rollbacks.", 1_904_220,
+            listOfNotNull(version("23.1", "CoreProtect").copy(releasedAt = Date(released.time + 1)).takeIf { coreProtectUpdate },
+                version("23.0", "CoreProtect")))),
         // Three newer builds under one version number, none for this Minecraft version.
         plugin("bordergen", "BorderGen", modrinth("bordergen", "BorderGen", "Mapmakers", "Pre-generates the world inside a border.", 64_310,
             (1..3).map { version("1.5.120", "BorderGen", minecraft = listOf("1.8.8")).copy(releasedAt = Date(released.time + it)) } +
                 version("1.4.40", "BorderGen"))),
     )
+
+    /** Whether the marketplace has published CoreProtect 23.1 yet. */
+    @Volatile private var coreProtectUpdate = false
+
+    /** CoreProtect 23.0 is the only plugin installed, the update check offered 23.1, and `/pp update` staged it. */
+    private fun stageUpdate() {
+        api.searchDown = false
+        File(PortalApplication.runtime.dataFolder, "external-plugins.yml").writeText("plugins: {}\n")
+        gg.flyte.pluginportal.common.managers.ExternalPluginManager.reload()
+        LocalPluginCache.clear()
+        LocalPluginCache.save()
+        listOf(PortalApplication.runtime.installDirectory, PortalApplication.runtime.updateDirectory)
+            .forEach { directory -> directory.listFiles { file -> file.extension == "jar" }.orEmpty().forEach(File::delete) }
+        server.dispatchCommand(server.consoleSender, "pp install CoreProtect")
+        collect(server.consoleSender)
+        coreProtectUpdate = true
+        refreshUpdateCheck()
+        server.dispatchCommand(server.consoleSender, "pp update CoreProtect")
+        collect(server.consoleSender)
+    }
 
     private fun multiverseAddon(id: String, name: String, description: String) = plugin(name.lowercase(), name,
         modrinth(id, name, "Multiverse", description, 1_204_311, listOf(version("5.3.0", name)
@@ -408,6 +431,9 @@ class ChatGalleryCapture {
         add("search-unreachable", "Search while the catalog gives no answer", "/pp search LuckPerms", before = { api.searchDown = true })
         add("install-unreachable", "Install while the catalog gives no answer", "/pp install ViaVersion")
         add("console-install-unreachable", "Console: install while the catalog gives no answer", "/pp install ViaVersion", console = true)
+
+        add("list-staged-update", "List right after an update was staged", "/pp list", before = ::stageUpdate)
+        add("console-list-staged-update", "Console: list right after an update was staged", "/pp list", console = true)
 
         for (scenario in scenarios) {
             try {

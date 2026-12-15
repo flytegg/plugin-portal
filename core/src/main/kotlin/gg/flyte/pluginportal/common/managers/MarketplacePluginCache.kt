@@ -50,11 +50,13 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
     @Volatile var pluginUpdateCount = 0
         private set
     @Volatile private var updatesAnnounced = false
-    @Volatile private var lastAnswers: Map<PlatformId, V4PluginUpdate> = emptyMap()
+    /** An answer and the JAR it was asked about. It says nothing about another JAR, such as an update staged since. */
+    private class Checked(val sha256: String, val answer: V4PluginUpdate)
+    @Volatile private var lastAnswers: Map<PlatformId, Checked> = emptyMap()
 
-    /** The update the API offered in the last check, or null when unknown or current. */
-    fun latestVersionFor(plugin: LocalPlugin): String? =
-        if (plugin.manualUpdateUnresolved) null else lastAnswers[plugin.platformWithId]?.update?.version
+    /** The update the API offered for this plugin's JAR in the last check, or null when unknown or current. */
+    fun latestVersionFor(plugin: LocalPlugin): String? = if (plugin.manualUpdateUnresolved) null
+        else lastAnswers[plugin.platformWithId]?.takeIf { it.sha256.equals(plugin.sha256, ignoreCase = true) }?.answer?.update?.version
 
     /**
      * Asks the API about every installed plugin in one `POST /v4/updates` and keeps the answers for the
@@ -70,7 +72,7 @@ object MarketplacePluginCache: PluginCache<Plugin>() {
             return null
         }
         val byPlugin = plugins.zip(updates).toMap()
-        lastAnswers = lastAnswers + byPlugin.mapKeys { it.key.platformWithId }
+        lastAnswers = lastAnswers + byPlugin.map { (plugin, update) -> plugin.platformWithId to Checked(plugin.sha256, update) }
         return byPlugin
     }
 

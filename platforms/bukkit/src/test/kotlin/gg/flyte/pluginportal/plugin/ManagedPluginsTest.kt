@@ -242,6 +242,30 @@ class ManagedPluginsTest {
         assertEquals(emptyMap<File, String>(), jars("Fixture"))
     }
 
+    @Test
+    fun `list offers an update only for the JAR the check was about`() {
+        val updates = gg.flyte.pluginportal.common.managers.MarketplacePluginCache
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        publish("Fixture", "2.0", "1.0")
+        updates.refreshUpdateCount()
+        val offered = text(console("pp list"))
+        assertTrue("version=1.0 latest=2.0 status=Update available" in offered, offered)
+
+        console("pp update Fixture")
+        val staged = text(console("pp list"))
+        assertTrue("version=2.0 status=Up to date" in staged, staged)
+        assertNull(updates.latestVersionFor(records("Fixture").single()), "the join notice and the dashboard read the same answer")
+
+        // The restart: the server moves the staged JAR over the installed one, then Plugin Portal loads and checks again.
+        val update = jars("Fixture").entries.single { it.value == "2.0" }.key
+        java.nio.file.Files.move(update.toPath(), File(TestServer.installDirectory, update.name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        startWithCache()
+        updates.refreshUpdateCount()
+        val restarted = text(console("pp list"))
+        assertTrue("version=2.0 status=Up to date" in restarted, restarted)
+    }
+
     private fun startWithCache() {
         // TestServer.reset removes the mock plugin JAR along with the fixtures.
         val jar = PortalApplication.runtime.jarFile
