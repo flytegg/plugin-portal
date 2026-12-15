@@ -160,11 +160,18 @@ public final class SelfUpdate {
         /** The running version is pulled or below the minimum safe version: update even with automatic updates off. */
         public final boolean forced;
         public final String reason;
+        /** The owner explicitly asked about a version that failed to start here twice. */
+        public final boolean retry;
         /** Set once the target's JAR is staged. */
         public volatile File staged;
 
         Decision(Action action, Release target, boolean forced, String reason) {
+            this(action, target, forced, reason, false);
+        }
+
+        Decision(Action action, Release target, boolean forced, String reason, boolean retry) {
             this.action = action;
+            this.retry = retry;
             this.target = target;
             this.forced = forced;
             this.reason = reason;
@@ -784,8 +791,8 @@ public final class SelfUpdate {
             if (forced) return new Decision(Action.NONE, null, true, why + ", but no safe release fits this server" + skipped + ".");
             return new Decision(Action.NONE, null, false, "Plugin Portal " + current + " is up to date on the " + channel + " channel" + skipped + ".");
         }
-        if (forced) return new Decision(Action.STAGE, best, true, why + ": updating to " + best.version + ", even if automatic updates are off.");
-        if (auto || manual) return new Decision(Action.STAGE, best, false, "Plugin Portal " + best.version + " is available: updating.");
+        if (forced) return new Decision(Action.STAGE, best, true, why + ": updating to " + best.version + ", even if automatic updates are off.", failed.contains(best.version));
+        if (auto || manual) return new Decision(Action.STAGE, best, false, "Plugin Portal " + best.version + " is available: updating.", failed.contains(best.version));
         return new Decision(Action.NOTIFY, best, false, "Plugin Portal " + best.version + " is available. Run /" + command + " upgrade --yes to download it.");
     }
 

@@ -48,7 +48,7 @@ class VersionSubCommand {
         // Show local information immediately, even when the update API is unavailable.
         PortalApplication.runtime.executor.execute {
             val channel = PluginPortalSelfUpdateManager.installedChannel(version)
-            val latest = runCatching { PluginPortalSelfUpdateManager.updater()?.check(channel, true)?.target }.getOrNull()
+            val latest = runCatching { PluginPortalSelfUpdateManager.updater()?.check(channel, true)?.takeUnless { it.retry }?.target }.getOrNull()
             if (latest != null) {
                 audience.sendMessage(detailLine(textSecondary("Update available: ").append(Component.text(latest.version, WHITE))
                     .append(Component.text("  [Review]", GREEN))

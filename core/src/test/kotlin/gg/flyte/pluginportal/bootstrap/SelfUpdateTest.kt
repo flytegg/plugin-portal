@@ -1388,6 +1388,19 @@ class SelfUpdateTest {
         assertTrue("stopped" in messages.text())
     }
 
+    @Test fun `an explicit retry names the two failed starts before the owner confirms`() {
+        val host = host("4.0.0")
+        File(host.dataFolder, "self-update/failed-versions").apply { parentFile.mkdirs(); writeText("4.0.1") }
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), update)
+        SelfUpdate(host).boot()
+        val messages = Messages()
+        UpgradeSubCommand().onCommand(messages, false)
+        messages.next()
+        val offer = messages.text()
+        assertTrue("4.0.1" in offer && "failed" in offer && "twice" in offer, offer)
+    }
+
     @Test fun `the upgrade button suggests the command with its selected channel`() {
         val update = jar("4.0.1")
         serve(manifest(listOf(entry("4.0.1", update, channel = "beta"))), update)

@@ -3,6 +3,7 @@ package gg.flyte.pluginportal.common.commands
 import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
 import gg.flyte.pluginportal.bootstrap.SelfUpdate
 import gg.flyte.pluginportal.common.LatestVersion
+import gg.flyte.pluginportal.common.util.currentServerNoun
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.chat.*
 import gg.flyte.pluginportal.common.commands.lamp.ReleaseChannelSuggestionProvider
@@ -35,7 +36,7 @@ class UpgradeSubCommand {
         @Optional @Flag("channel") @SuggestWith(ReleaseChannelSuggestionProvider::class) channel: String? = null,
     ) {
         val updater = PluginPortalSelfUpdateManager.updater()
-            ?: return audience.sendFailure("The updater did not start. Check the console from server startup.")
+            ?: return audience.sendFailure("The updater did not start. Check the console from ${currentServerNoun()} startup.")
         val currentVersion = updater.version()
         val currentChannel = PluginPortalSelfUpdateManager.installedChannel(currentVersion)
         val requestedChannel = PluginPortalSelfUpdateManager.normalizeChannel(channel) ?: currentChannel
@@ -60,7 +61,7 @@ class UpgradeSubCommand {
                     performUpgrade(audience, updater, decision)
                 } else {
                     val latest = LatestVersion(target.version, target.channel, target.url, target.notes.takeIf { it.isNotBlank() })
-                    showAvailableUpdates(audience, currentVersion, currentChannel, requestedChannel, listOf(latest))
+                    showAvailableUpdates(audience, currentVersion, currentChannel, requestedChannel, listOf(latest), decision.retry)
                 }
             } catch (e: Exception) {
                 val reason = e.message ?: e::class.simpleName
@@ -75,7 +76,8 @@ class UpgradeSubCommand {
         currentVersion: String,
         currentChannel: String,
         requestedChannel: String,
-        versions: List<LatestVersion>
+        versions: List<LatestVersion>,
+        retry: Boolean,
     ) {
         var message = Component.empty()
         
@@ -126,6 +128,8 @@ class UpgradeSubCommand {
             message = message.append(text(")", DARK_GRAY))
             message = message.append(Component.newline())
             
+            if (retry) message = message.append(retryWarning())
+
             // Changelog if available
             val changelog = version.changelog
             if (changelog != null) {
@@ -173,6 +177,8 @@ class UpgradeSubCommand {
         audience.sendMessage(message)
     }
     
+    private fun retryWarning() = text("    This version failed to start here twice.", YELLOW).append(Component.newline())
+
     internal fun performUpgrade(audience: Audience, updater: SelfUpdate, decision: SelfUpdate.Decision) {
         val versionString = decision.target.version
 
@@ -184,6 +190,7 @@ class UpgradeSubCommand {
                 .append(text(versionString, AQUA))
                 .append(text("...", GRAY))
                 .append(Component.newline())
+                .append(if (decision.retry) retryWarning() else Component.empty())
                 .append(endLine())
         )
 
