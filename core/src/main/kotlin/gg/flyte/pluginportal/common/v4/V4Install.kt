@@ -137,7 +137,11 @@ object V4Installer {
         // Every resolve and updates call excludes the marketplaces config.yml turns off, so the source is enabled.
         val replaced = replacing ?: LocalPluginCache.find(target::tracks)
         val hashes = mutableMapOf<File, String>()
-        val installedName = replacing?.let { runCatching { it.managedFiles(hashes) }.getOrNull()?.firstOrNull()?.name }
+        val installedName = try {
+            replacing?.managedFiles(hashes)?.firstOrNull()?.name
+        } catch (failure: IllegalArgumentException) {
+            return InstallOutcome.Failed(failure.message ?: "Could not verify ${target.name}'s JAR.", "jar_unverified")
+        }
         // The update folder replaces a JAR by its file name; without the installed file there is nothing to replace.
         if (replacing != null && installedName == null) {
             return InstallOutcome.Failed("Could not find ${replacing.name}'s JAR in the ${currentPluginFolder()}. Install it again with /pp install.", "jar_missing")
@@ -148,7 +152,8 @@ object V4Installer {
             return InstallOutcome.Failed("$fileName belongs to an external plugin.\nChange JarNames.Format in config.yml.", "file_conflict")
         }
         if (jar.exists()) {
-            val sha256 = hashes[jar] ?: HashType.SHA256.hash(jar)
+            val sha256 = hashes[jar] ?: HashType.SHA256.hashOrNull(jar)
+                ?: return InstallOutcome.Failed("Could not read ${jar.name}. Check file permissions and try again.", "jar_unverified")
             val ownedHere = LocalPluginCache.any { owner ->
                 owner.sha256.equals(sha256, true) && (owner === replacing || owner.projectId == target.projectId ||
                     (owner.platform == platform && owner.platformId == platformId))

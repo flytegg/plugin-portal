@@ -139,8 +139,8 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
                 tracked += plugin.recoveredWith(jar)
                 logger.info("Linked ${plugin.name} to ${jar.file.name} by its plugin descriptor.")
             }, duplicates = { tracked += hold(it) }, deleted = { plugin ->
-                // Older entries have no name, so an unreadable JAR could be theirs.
-                if (unreadable.isNotEmpty() && (plugin.fileName == null || plugin.fileName in unreadable)) tracked += plugin
+                // Even a named JAR may have been renamed while the server was stopped.
+                if (unreadable.isNotEmpty()) tracked += plugin
                 else PortalLogger.info(PortalLogger.Action.NOTICED_DELETE, "of ${plugin.name} (${plugin.platformId}) while Plugin Portal was disabled.")
             })
             duplicateJars = held
@@ -194,18 +194,21 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
 
     /** Resolve installed and staged copies from the verified managed JAR, including after a crash. */
     fun LocalPlugin.managedFiles(hashes: MutableMap<File, String> = mutableMapOf()): List<File> {
-        val anchor = findFile(hashes) ?: return emptyList()
+        val jars = requirePluginJars()
+        val anchor = findFile(jars, hashes) ?: return emptyList()
         require(!Files.isSymbolicLink(anchor.toPath())) { "Symbolic-link plugin JAR" }
         val metadata = requireNotNull(anchor.getPluginYML()) { "Missing plugin descriptor" }
         val identity = requireNotNull(metadata.pluginIdentity) { "Missing plugin identity" }
-        return listOf(pluginsFolder, updateFolder).distinctBy { it.canonicalPath }.flatMap { directory ->
-            val matches = directory.listFiles { file -> file.isFile && file.extension == "jar" }.orEmpty().filter { file ->
-                val descriptor = file.getPluginYML()
+        return jars.groupBy { it.parentFile }.values.flatMap { files ->
+            val matches = files.filter { file ->
+                val descriptor = if (file == anchor) metadata else file.getPluginYML()
+                // Never remove just one half of an installed/staged pair.
+                require(file.name != anchor.name || descriptor != null) { readFailure() }
                 descriptor?.pluginIdentity == identity
             }
             require(matches.size <= 1) { "Multiple JARs have this plugin identity; inspect them manually" }
             require(matches.none { Files.isSymbolicLink(it.toPath()) }) { "Symbolic-link plugin JAR" }
-            matches.toList()
+            matches
         }
     }
 
@@ -216,10 +219,29 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
         return installed + (updateFolder.listPluginJars() ?: return null)
     }
 
-    fun LocalPlugin.findFile(hashes: MutableMap<File, String> = mutableMapOf()) =
-        requireNotNull(pluginJars()) { "Could not list plugin JARs" }.firstOrNull { file ->
-            hashes.getOrPut(file) { HashType.SHA256.hash(file) }.equals(sha256, ignoreCase = true)
+    private fun LocalPlugin.readFailure() = "Could not verify $name's JAR. Check file permissions and try again."
+
+    private fun LocalPlugin.requirePluginJars() = requireNotNull(pluginJars()) {
+        "Could not list JARs for $name. Check folder permissions and try again."
+    }
+
+    fun LocalPlugin.findFile(hashes: MutableMap<File, String> = mutableMapOf()) = findFile(requirePluginJars(), hashes)
+
+    private fun LocalPlugin.findFile(files: List<File>, hashes: MutableMap<File, String>): File? {
+        var unreadable = false
+        for (file in files) {
+            // Verify current bytes before overwriting or deleting, even if size and modification time are unchanged.
+            val hash = HashType.SHA256.hashOrNull(file)
+            if (hash == null) {
+                unreadable = true
+                continue
+            }
+            hashes[file] = hash
+            if (hash.equals(sha256, ignoreCase = true)) return file
         }
+        require(!unreadable) { readFailure() }
+        return null
+    }
 
     /**
      * Renames the JARs Plugin Portal named to their configured names. Call it only as the server stops. Plugins that
@@ -238,7 +260,7 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
             val request = plugin.fileName?.let { File(pluginsFolder, it) }?.takeIf(File::isFile)?.let(plugin::renameRequest)
                 ?.takeIf { it.targetName != it.source.name } ?: return@mapNotNull null
             // Hashed now, not from the startup cache: the file may have been replaced by hand since.
-            request.takeIf { HashType.SHA256.hash(it.source).equals(plugin.sha256, ignoreCase = true) }?.let { it to plugin }
+            request.takeIf { HashType.SHA256.hashOrNull(it.source).equals(plugin.sha256, ignoreCase = true) }?.let { it to plugin }
         }
         val renamed = renameManagedJars(owners.map { it.first })
         renamed.forEach { (source, target) ->

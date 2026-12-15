@@ -95,7 +95,7 @@ object AdapterPluginCache : PluginCache<AdapterPlugin>() {
 
         return files.filter { file -> file.isFile }
             .filter { file -> file.name.endsWith(".jar") }
-            .firstOrNull { file -> HashType.SHA256.hash(file) == sha256 }
+            .firstOrNull { file -> HashType.SHA256.hashOrNull(file) == sha256 }
     }
 
 

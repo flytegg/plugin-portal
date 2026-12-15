@@ -15,6 +15,8 @@ import gg.flyte.pluginportal.plugin.TestServer.catalog
 import gg.flyte.pluginportal.plugin.TestServer.console
 import gg.flyte.pluginportal.plugin.TestServer.text
 import gg.flyte.pluginportal.plugin.TestServer.version
+import gg.flyte.pluginportal.plugin.adapters.AdapterPluginCache
+import gg.flyte.pluginportal.plugin.adapters.AdapterPluginCache.findFile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -62,6 +64,125 @@ class ManagedPluginsTest {
         api.validKey = "pp_fixture_premium"
         Config.setApiKey("pp_fixture_premium")
         assertTrue(PortalApplication.refreshEntitlement())
+    }
+
+    private fun withUnreadable(file: File, action: () -> Unit) {
+        try {
+            file.setReadable(false, false)
+            org.junit.jupiter.api.Assumptions.assumeFalse(file.canRead())
+            action()
+        } finally {
+            file.setReadable(true)
+        }
+    }
+
+    @Test
+    fun `an unreadable JAR does not prevent updating and uninstalling another plugin`() {
+        val names = listOf("Fixture", "Other")
+        names.forEach { publish(it, "1.0"); console("pp install $it") }
+        val files = TestServer.installDirectory.listFiles()!!.mapNotNull { file ->
+            LocalPluginCache.singleOrNull { it.fileName == file.name && it.name in names }?.let { file to it.name }
+        }
+        assertEquals(2, files.size)
+        val (broken, kept) = files.first()
+        val (jar, target) = files.last()
+        withUnreadable(broken) {
+            startWithCache()
+            publish(target, "2.0", "1.0")
+            val update = text(console("pp update $target"))
+            val staged = File(TestServer.updateDirectory, jar.name)
+            assertTrue(staged.isFile && records(target).single().version == "2.0", update)
+            val uninstall = text(console("pp uninstall $target"))
+            assertTrue(records(target).isEmpty() && !jar.exists() && !staged.exists(), uninstall)
+            assertTrue(broken.isFile && records(kept).size == 1)
+        }
+    }
+
+    @Test
+    fun `an unreadable target gives permission advice and keeps its record`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val original = jars("Fixture").keys.single()
+        val installed = records("Fixture").single()
+        publish("Fixture", "2.0", "1.0")
+        withUnreadable(original) {
+            for (action in listOf("update", "uninstall")) {
+                val reply = text(console("pp $action Fixture"))
+                assertTrue("permissions" in reply && "Fixture" in reply && "/pp install" !in reply, reply)
+                assertEquals(listOf(installed), records("Fixture"))
+                assertTrue(original.isFile)
+            }
+        }
+    }
+
+    @Test
+    fun `an unreadable JAR does not stop renaming another installed plugin`() {
+        for (name in listOf("Broken", "Fixture")) {
+            publish(name, "1.0")
+            console("pp install $name")
+        }
+        val broken = jars("Broken").keys.single()
+        withUnreadable(broken) {
+            withJarFormat("{plugin-name}") { LocalPluginCache.applyConfiguredNames() }
+            assertTrue(broken.isFile)
+            assertTrue(File(TestServer.installDirectory, "Fixture.jar").isFile)
+        }
+    }
+
+    @Test
+    fun `an unreadable renamed JAR is still tracked when the next scan succeeds`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val original = jars("Fixture").keys.single()
+        val installed = records("Fixture").single()
+        val renamed = File(original.parentFile, "renamed.jar")
+        assertTrue(original.renameTo(renamed))
+        withUnreadable(renamed) {
+            startWithCache()
+            LocalPluginCache.reloadCache()
+            assertEquals(listOf(installed), records("Fixture"))
+        }
+        startWithCache()
+        assertEquals(installed.sha256, records("Fixture").single().sha256)
+    }
+
+    @Test
+    fun `an unreadable installed JAR prevents uninstall from removing just the staged copy`() {
+        publish("Fixture", "1.0")
+        console("pp install Fixture")
+        val original = jars("Fixture").keys.single()
+        publish("Fixture", "2.0", "1.0")
+        console("pp update Fixture")
+        val staged = File(TestServer.updateDirectory, original.name)
+        withUnreadable(original) {
+            val reply = text(console("pp uninstall Fixture"))
+            assertTrue("permissions" in reply, reply)
+            assertTrue(original.isFile && staged.isFile && records("Fixture").single().version == "2.0")
+        }
+    }
+
+    @Test
+    fun `an unreadable adapter JAR keeps its record and still allows finding another staged JAR`() {
+        val file = File(PortalApplication.runtime.dataFolder, "adapter-plugins.json")
+        val previous = file.readText()
+        val broken = replacement("Broken")
+        val staged = File(TestServer.updateDirectory, "Fixture.jar").apply { parentFile.mkdirs(); writeBytes(api.pluginJar("Fixture", "1.0")) }
+        try {
+            val saved = """[{"platformId":"broken","name":"Broken","version":"1.0","platform":"GITHUB","sha512":"","sha256":"${sha256(broken)}"}]"""
+            file.writeText(saved)
+            withUnreadable(broken) {
+                AdapterPluginCache.load()
+                TestServer.awaitWorkers()
+                val record = AdapterPluginCache.single { it.platformId == "broken" }
+                assertEquals(saved, file.readText())
+                assertEquals(staged, record.copy(sha256 = sha256(staged)).findFile())
+                assertNull(record.findFile())
+            }
+        } finally {
+            TestServer.awaitWorkers()
+            AdapterPluginCache.clear()
+            file.writeText(previous)
+        }
     }
 
     @Test
@@ -214,6 +335,12 @@ class ManagedPluginsTest {
             assertEquals(listOf(installed), records("Fixture"))
             assertEquals(saved, cache.readText())
             assertTrue(gg.flyte.pluginportal.common.logging.RecentFailures.lines().any { folder.path in it })
+            publish("Fixture", "2.0", "1.0")
+            for (action in listOf("update", "uninstall")) {
+                val reply = text(console("pp $action Fixture"))
+                assertTrue("permissions" in reply && "/pp install" !in reply, reply)
+                assertEquals(listOf(installed), records("Fixture"))
+            }
         } finally {
             java.nio.file.Files.setPosixFilePermissions(folder.toPath(), permissions)
         }

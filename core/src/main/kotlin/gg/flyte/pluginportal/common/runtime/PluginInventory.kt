@@ -118,7 +118,7 @@ class PluginInventory(private val runtime: PortalRuntime) {
         val descriptor = file.getPluginYML(runtime.serverTypes)
         val names = listOfNotNull(descriptor?.get("name")?.toString(), descriptor?.get("id")?.toString())
             .map(String::lowercase).toSet()
-        val jar = Jar(file, names, descriptor?.get("version")?.toString(), runCatching { HashType.SHA256.hash(file) }.getOrNull())
+        val jar = Jar(file, names, descriptor?.get("version")?.toString(), HashType.SHA256.hashOrNull(file))
         jars[file] = CachedJar(modified, size, jar)
         return jar
     }

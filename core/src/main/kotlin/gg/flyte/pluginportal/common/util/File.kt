@@ -2,6 +2,7 @@ package gg.flyte.pluginportal.common.util
 
 import gg.flyte.pluginportal.common.logging.logText
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -148,5 +149,7 @@ private fun calculateSHA512(file: File): String = hash(file.readBytes(), "SHA-51
 enum class HashType(val hash: (File) -> String) {
     SHA256(::calculateSHA256),
     SHA1(::calculateSHA1),
-    SHA512(::calculateSHA512)
+    SHA512(::calculateSHA512);
+
+    fun hashOrNull(file: File): String? = try { hash(file) } catch (_: IOException) { null }
 }
