@@ -46,7 +46,7 @@ class UpgradeSubCommand {
         thread {
             try {
                 // The same signed-manifest check the bootstrap runs at startup, without the gradual rollout.
-                val decision = updater.check(requestedChannel, true)
+                val decision = PluginPortalSelfUpdateManager.checkForUpgrade(updater, requestedChannel)
                 val target = decision.target
                 if (target == null) {
                     return@thread if (decision.forced || updater.lastError() != null || decision.reason.startsWith("Self-update is off")) {

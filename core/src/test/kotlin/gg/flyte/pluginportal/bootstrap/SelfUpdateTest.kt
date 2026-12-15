@@ -1,6 +1,9 @@
 package gg.flyte.pluginportal.bootstrap
 
 import com.sun.net.httpserver.HttpServer
+import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.managers.PeriodicCheck
+import gg.flyte.pluginportal.common.managers.PluginPortalSelfUpdateManager
 import gg.flyte.pluginportal.common.runtime.StagedUpdates
 import gg.flyte.pluginportal.common.types.enums.ServerType
 import java.io.ByteArrayOutputStream
@@ -13,6 +16,9 @@ import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.Signature
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import java.util.logging.Handler
@@ -880,6 +886,69 @@ class SelfUpdateTest {
             updater.applyOwnPending()
             assertContentEquals(running, host.jarFile.readBytes())
             assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+        }
+    }
+
+    @Test fun `a manual pull also clears the join offer before the timer runs`() {
+        val updater = SelfUpdate(host("4.0.0"))
+        val oldAvailable = PluginPortalBase.updateIsAvailable
+        val oldVersion = PluginPortalBase.latestVersion
+        try {
+            PluginPortalBase.updateIsAvailable = true
+            PluginPortalBase.latestVersion = "4.0.1"
+            serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
+            PluginPortalSelfUpdateManager.checkForUpgrade(updater, "stable")
+            assertFalse(PluginPortalBase.updateIsAvailable)
+            assertNull(PluginPortalBase.latestVersion)
+        } finally {
+            PluginPortalBase.updateIsAvailable = oldAvailable
+            PluginPortalBase.latestVersion = oldVersion
+        }
+    }
+
+    @Test fun `a withdrawn join offer is reported once`() {
+        val host = host("4.0.0")
+        File(host.dataFolder, "config.yml").apply { parentFile.mkdirs(); writeText("EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: false") }
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1")))), null)
+        val updater = SelfUpdate(host)
+        assertEquals(SelfUpdate.Action.NOTIFY, updater.boot().action)
+        serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
+        assertEquals(SelfUpdate.Action.NONE, updater.recheck()?.action)
+        assertNull(updater.recheck())
+    }
+
+    @Test fun `a stopped periodic check cannot publish a blocked download or hold up the executor`() {
+        val host = host("4.0.0")
+        serve(manifest(emptyList()), null)
+        val updater = SelfUpdate(host).apply { boot() }
+        val bytes = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", bytes))), null)
+        val waiting = CountDownLatch(1)
+        val releaseDownload = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        routes["/PluginPortal.jar"] = {
+            waiting.countDown()
+            releaseDownload.await(10, TimeUnit.SECONDS)
+            it.respond(bytes)
+        }
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        val timer = PeriodicCheck({ _, task -> executor.schedule(task, 0, TimeUnit.MILLISECONDS) }) {
+            try { updater.recheck(it) } finally { done.countDown() }
+        }
+        try {
+            timer.start()
+            assertTrue(waiting.await(5, TimeUnit.SECONDS))
+            timer.stop()
+            executor.shutdown()
+            val terminated = executor.awaitTermination(1, TimeUnit.SECONDS)
+            releaseDownload.countDown()
+            assertTrue(done.await(5, TimeUnit.SECONDS))
+            assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+            assertTrue(terminated)
+        } finally {
+            releaseDownload.countDown()
+            timer.stop()
+            executor.shutdownNow()
         }
     }
 

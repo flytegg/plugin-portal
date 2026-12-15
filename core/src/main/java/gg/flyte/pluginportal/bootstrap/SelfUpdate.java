@@ -27,6 +27,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -186,6 +187,7 @@ public final class SelfUpdate {
     private volatile boolean rolledBack;
     /** The last version a check told operators about without staging it. */
     private volatile String notified;
+    private volatile Manifest lastManifest;
 
     public SelfUpdate(Host host) {
         this.host = host;
@@ -256,10 +258,20 @@ public final class SelfUpdate {
      * included), and names a version it can't stage only once. Returns the decision when it staged or tried to
      * stage a release, or named a new one; null when there is nothing new. Never throws.
      */
-    public synchronized Decision recheck() {
+    public Decision recheck() {
+        return recheck(() -> false);
+    }
+
+    public synchronized Decision recheck(BooleanSupplier stopped) {
+        if (stopped.getAsBoolean()) return null;
         try {
-            Decision decision = check(installedChannel(host.version), false);
-            if (decision.action == Action.NONE) return null;
+            Decision previous = last;
+            Decision decision = check(installedChannel(host.version), false, stopped);
+            if (stopped.getAsBoolean()) return null;
+            if (decision.action == Action.NONE) {
+                notified = null;
+                return previous != null && previous.target != null ? decision : null;
+            }
             if (decision.action == Action.NOTIFY) {
                 if (decision.target.version.equals(notified)) return null;
                 notified = decision.target.version;
@@ -269,11 +281,11 @@ public final class SelfUpdate {
             if (alreadyStaged(decision)) return null;
             log(Level.WARNING, decision.reason);
             try {
-                stage(decision);
+                stage(decision, stopped);
             } catch (IOException | RuntimeException alreadyLogged) {
                 // stage() logged why; the next check tries again.
             }
-            return decision;
+            return stopped.getAsBoolean() ? null : decision;
         } catch (Throwable t) {
             fail("Could not check for Plugin Portal updates: " + describe(t) + ". Plugin Portal checks again in about 12 hours.");
             return null;
@@ -329,6 +341,10 @@ public final class SelfUpdate {
 
     /** Fetches and verifies the manifest, then decides. {@code manual} is {@code /pp upgrade}. */
     public synchronized Decision check(String channel, boolean manual) throws IOException, GeneralSecurityException {
+        return check(channel, manual, () -> false);
+    }
+
+    private Decision check(String channel, boolean manual, BooleanSupplier stopped) throws IOException, GeneralSecurityException {
         Map<String, PublicKey> keys = keys();
         if (keys.isEmpty()) {
             return remember(new Decision(Action.NONE, null, false, "Self-update is off: this build has no release keys."));
@@ -338,13 +354,22 @@ public final class SelfUpdate {
             throw new SecurityException("the release manifest is not signed by a key this JAR trusts, so it was ignored");
         }
         Manifest manifest = parseManifest(signed.manifest);
-        acceptNewest(manifest.updated);
-        last = null;
         Set<String> failed = failedVersions();
-        reconcilePending(manifest, failed);
+        synchronized (stopped) {
+            if (stopped.getAsBoolean()) return null;
+            acceptNewest(manifest.updated);
+            last = null;
+            lastManifest = manifest;
+            reconcilePending(manifest, failed);
+        }
         lastError = null;
         return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failed,
                 host.platform, host.minecraft, host.java, host.command));
+    }
+
+    public boolean isPulled(String version) {
+        Manifest manifest = lastManifest;
+        return manifest != null && pulled(manifest, version);
     }
 
     /** Revalidate an update left by a kill against the signed bytes before it can be applied. */
@@ -381,6 +406,10 @@ public final class SelfUpdate {
 
     /** Downloads, checks and stages the decision's target. Throws with a reason when it can't. */
     public synchronized File stage(Decision decision) throws IOException {
+        return stage(decision, () -> false);
+    }
+
+    private File stage(Decision decision, BooleanSupplier stopped) throws IOException {
         if (decision != last) throw new IOException("The update changed. Run /" + host.command + " upgrade again.");
         Release release = decision.target;
         if (pending != null && pending.sha256.equals(release.sha256)) {
@@ -395,8 +424,12 @@ public final class SelfUpdate {
             try {
                 download(release, part);
                 checkJar(part, release, host.platform, host.minecraft, host.java);
-                move(part, pendingFile);
-                pending = release;
+                // The timer stops under this same lock. Never hold it across a network read.
+                synchronized (stopped) {
+                    if (stopped.getAsBoolean()) return null;
+                    move(part, pendingFile);
+                    pending = release;
+                }
             } finally {
                 Files.deleteIfExists(part.toPath());
             }

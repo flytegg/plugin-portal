@@ -4,9 +4,12 @@ import gg.flyte.pluginportal.bootstrap.SelfUpdate
 import gg.flyte.pluginportal.common.PluginPortalBase
 import gg.flyte.pluginportal.common.notifications.DiscordWebhookNotifier
 import gg.flyte.pluginportal.common.util.async
+import java.util.concurrent.Executor
 import java.util.concurrent.Future
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.function.BooleanSupplier
+import kotlin.concurrent.thread
 import kotlin.random.Random
 
 /**
@@ -27,13 +30,23 @@ object PluginPortalSelfUpdateManager {
         report(updater.last())
         periodic?.stop()
         periodic = PeriodicCheck({ delay, task -> executor.schedule(task, delay, TimeUnit.MILLISECONDS) }) {
-            updater.recheck()?.let(::report)
+            updater.recheck(it)?.let(::report)
         }.also { it.start() }
     }
 
     fun stopPeriodicCheck() {
         periodic?.stop()
         periodic = null
+    }
+
+    /** A manual check can learn about a pull before the next scheduled check. */
+    fun checkForUpgrade(updater: SelfUpdate, channel: String): SelfUpdate.Decision {
+        val decision = updater.check(channel, true)
+        if (PluginPortalBase.latestVersion?.let(updater::isPulled) == true) {
+            PluginPortalBase.updateIsAvailable = false
+            PluginPortalBase.latestVersion = null
+        }
+        return decision
     }
 
     /** Telemetry and the Discord webhook for a staged update; the join notice for one that isn't staged. */
@@ -77,10 +90,12 @@ object PluginPortalSelfUpdateManager {
 internal class PeriodicCheck(
     private val schedule: (Long, Runnable) -> Future<*>,
     private val random: Random = Random.Default,
-    private val check: () -> Unit,
-) {
+    // HttpURLConnection reads can outlive cancellation. Keep them off the pool that shutdown drains.
+    private val worker: Executor = Executor { task -> thread(isDaemon = true, name = "PluginPortal-self-update") { task.run() } },
+    private val check: (BooleanSupplier) -> Unit,
+) : BooleanSupplier {
     private var next: Future<*>? = null
-    private var stopped = false
+    @Volatile private var stopped = false
 
     fun start() = scheduleNext()
 
@@ -92,15 +107,17 @@ internal class PeriodicCheck(
     @Synchronized private fun scheduleNext() {
         if (stopped) return
         next = schedule(INTERVAL_MS - JITTER_MS + random.nextLong(2 * JITTER_MS)) {
-            try {
-                if (!isStopped()) check()
-            } finally {
-                scheduleNext()
+            worker.execute {
+                try {
+                    if (!stopped) check(this)
+                } finally {
+                    scheduleNext()
+                }
             }
         }
     }
 
-    @Synchronized private fun isStopped() = stopped
+    override fun getAsBoolean() = stopped
 
     companion object {
         val INTERVAL_MS = TimeUnit.HOURS.toMillis(12)
