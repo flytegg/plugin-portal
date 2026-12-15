@@ -967,6 +967,24 @@ class SelfUpdateTest {
         assertContentEquals(update, host.jarFile.readBytes())
     }
 
+    @Test fun `a pull at boot removes a pending Bukkit JAR even if its release left the manifest`() {
+        val host = host("4.0.0")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(jar("4.0.1")) }
+        serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
+        SelfUpdate(host).boot()
+        assertFalse(pending.exists())
+    }
+
+    @Test fun `a rejected legacy pending JAR does not block a valid replacement`() {
+        val host = host("4.0.0", applyOwnPending = true, platform = "velocity")
+        val invalid = jar("4.0.1", missing = "PortalEntry")
+        val fix = jar("4.0.2")
+        val pending = File(host.stagingDir, host.jarFile.name).apply { parentFile.mkdirs(); writeBytes(invalid) }
+        serve(manifest(listOf(entry("4.0.1", invalid), entry("4.0.2", fix))), fix)
+        SelfUpdate(host).boot()
+        assertContentEquals(fix, pending.readBytes())
+    }
+
     // Fixtures
 
     private fun host(version: String, applyOwnPending: Boolean = false, platform: String = "paper", minecraft: String = "1.21.4"): SelfUpdate.Host {

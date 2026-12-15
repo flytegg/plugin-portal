@@ -387,9 +387,14 @@ public final class SelfUpdate {
                     break;
                 }
             }
-            if (staged == null || failed.contains(staged.version) || host.version.equals(staged.version)) {
+            if (staged == null) {
+                // Bukkit shares its update folder with other plugins. Identify an unlisted JAR before removing it.
+                if (host.applyOwnPending || withdrawnBukkitJar(manifest)) Files.deleteIfExists(pendingFile.toPath());
+                return;
+            }
+            if (failed.contains(staged.version) || host.version.equals(staged.version)) {
                 // An abandoned file has no current owner approval to retry a failed version.
-                if (host.applyOwnPending) Files.deleteIfExists(pendingFile.toPath());
+                Files.deleteIfExists(pendingFile.toPath());
                 return;
             }
         }
@@ -399,8 +404,22 @@ public final class SelfUpdate {
             log(Level.WARNING, "Plugin Portal " + staged.version + " was pulled after it was staged, so it was removed. Plugin Portal "
                     + host.version + " keeps running.");
         } else if (pending == null) {
-            checkJar(pendingFile, staged, host.platform, host.minecraft, host.java);
-            pending = staged;
+            try {
+                checkJar(pendingFile, staged, host.platform, host.minecraft, host.java);
+                pending = staged;
+            } catch (IOException invalid) {
+                // Older updaters accepted JARs this loader cannot start. Let a valid release replace them.
+                Files.deleteIfExists(pendingFile.toPath());
+            }
+        }
+    }
+
+    private boolean withdrawnBukkitJar(Manifest manifest) throws IOException {
+        try (JarFile jar = new JarFile(pendingFile)) {
+            if (jar.getEntry("plugin.yml") == null) return false;
+            String yml = new String(entryBytes(jar, "plugin.yml"), StandardCharsets.UTF_8);
+            String version = yamlValue(yml, null, "version");
+            return "PluginPortal".equals(yamlValue(yml, null, "name")) && version != null && pulled(manifest, version);
         }
     }
 
