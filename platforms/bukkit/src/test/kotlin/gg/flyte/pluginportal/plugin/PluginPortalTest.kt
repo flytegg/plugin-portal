@@ -92,6 +92,17 @@ class PluginPortalTest {
     }
 
     @Test
+    fun `keyless info links to the account page only when there is no key`() {
+        val dashboard = "https://pluginportal.link/dashboard?tab=account"
+        val info = text(console("pp info"))
+        assertTrue("API keys" in info && dashboard.removePrefix("https://") in info, info)
+        assertTrue(dashboard in dispatchAs("pp", "pp info").flatMap(::clicks))
+        Config.setApiKey(UUID.randomUUID().toString())
+        assertFalse(PortalApplication.refreshEntitlement())
+        assertFalse(dashboard in dispatchAs("pp", "pp info").flatMap(::clicks))
+    }
+
+    @Test
     fun `remove completes and uninstalls with the same help as delete`() {
         TestServer.catalog("Fixture", TestServer.version("Fixture", "1.0"))
         console("pp install Fixture")
