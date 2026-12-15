@@ -188,7 +188,7 @@ fun Plugin.getImageComponent(answer: V4Resolve? = null): Component {
             }
         }.setLine(description.size + 3, textSecondary("Downloads: ${totalDownloads.format()}"))
         .setLine(description.size + 4, textSecondary("Platforms: ${platforms.available.joinToString()}"))
-        .setLine(description.size + 5, textSecondary("Version: ${answer?.pick?.version ?: "No compatible version"}")
+        .setLine(description.size + 5, textSecondary(versionLine(answer))
             .hoverEvent(HoverEvent.showText(versionTooltip(answer)))).setLine(
             11, centerComponentLine(
                 text("").let {
@@ -204,6 +204,19 @@ fun Plugin.getImageComponent(answer: V4Resolve? = null): Component {
             )
         ).build()
     return image
+}
+
+/** "Version: 5.4.150 (1.18.2 - 26.3)" when it fits the card's 160 px text column; the range stays in the hover either way. */
+internal fun versionLine(answer: V4Resolve?): String {
+    val pick = answer?.pick ?: return "Version: No compatible version"
+    val releases = pick.minecraftVersions.orEmpty()
+    val range = when {
+        releases.isEmpty() -> null
+        releases.first() == releases.last() -> releases.first()
+        else -> "${releases.last()} - ${releases.first()}"
+    }
+    val plain = "Version: ${pick.version}"
+    return range?.let { "$plain ($it)" }?.takeIf { it.pixelLength() <= 160 } ?: plain
 }
 
 internal fun versionTooltip(answer: V4Resolve?): Component {

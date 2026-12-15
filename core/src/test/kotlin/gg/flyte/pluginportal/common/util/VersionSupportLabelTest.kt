@@ -33,6 +33,21 @@ class VersionSupportLabelTest {
         assertTrue("Folia: No" in text)
     }
 
+    private fun line(pick: String?): String = versionLine(
+        GSON_COMPACT.fromJson("""{"reason":"newest stable build","pick":${pick ?: "null"}}""", V4Resolve::class.java),
+    )
+
+    @Test
+    fun `the version line carries the Minecraft range when it fits the card`() {
+        assertEquals("Version: 5.4.150 (1.18.2 - 26.3)", line("""{"version":"5.4.150","minecraftVersions":["26.3","1.21.11","1.18.2"]}"""))
+        assertEquals("Version: 2.0 (1.21.4)", line("""{"version":"2.0","minecraftVersions":["1.21.4"]}"""))
+        assertEquals("Version: 2.0", line("""{"version":"2.0","minecraftVersions":[]}"""))
+        assertEquals("Version: No compatible version", line(null))
+        // A long version number keeps the line on one row; the range stays in the hover.
+        val long = "5.13.1-SNAPSHOT+1164-build"
+        assertEquals("Version: $long", line("""{"version":"$long","minecraftVersions":["26.3","1.8.8"]}"""))
+    }
+
     @Test
     fun `proxies fall back to server types and unknown support is omitted`() {
         val proxy = hover("""{"minecraftVersions":[],"servers":["velocity"]}""")
