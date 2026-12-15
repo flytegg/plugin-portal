@@ -13,7 +13,9 @@
 - Check for Plugin Portal updates every 12 hours, not only at startup.
 - Check that Plugin Portal can load a downloaded JAR. Withdraw pulled updates and skip releases below the minimum safe version.
 - On Velocity and Sponge, apply Plugin Portal's own updates only at a clean stop during normal operation. Check an interrupted update against the latest signed release list before keeping it.
-- Count failed starts on Sponge too. After two unfinished starts, try a staged fix or restore a different working version immediately. Skip backups that failed twice. A recovery start skips enable only when it placed a replacement. Restart again to load it. Otherwise Plugin Portal warns you and tries to start so you can run `/pp upgrade --yes` or `/ppv upgrade --yes` on Velocity. If the move failed, stop the server or proxy and copy the JAR between the paths in the console before starting again.
+- Cancel a staged self-update if you replace or remove the installed JAR while Plugin Portal runs. Keep manually added JARs in the Bukkit update folder.
+- Count failed starts on Sponge too. After two unfinished starts, try a staged fix, then the last working JAR of a different version. Skip backups that failed twice. Velocity and Sponge put the restored JAR in place at once. Paper, Folia and Spigot apply it from the update folder at the next restart.
+- Skip the rest of startup only when recovery placed a replacement. Restart the server or proxy to load it. Otherwise Plugin Portal warns you and tries to start so you can run `/pp upgrade --yes` or `/ppv upgrade --yes` on Velocity. If the move failed, stop the server or proxy and copy the JAR between the paths in the console before starting again.
 - Turn automatic updates off for empty or unknown `AUTOMATICALLY_UPDATE_PPP` values. Omitting the setting keeps them on.
 - Send no license key data with telemetry. Keyless `/pp info` links to the account's API keys.
 - Support Minecraft 26.4.
