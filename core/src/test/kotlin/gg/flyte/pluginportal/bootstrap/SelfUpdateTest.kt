@@ -27,6 +27,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SelfUpdateTest {
+    private companion object {
+        const val BUKKIT_MAIN = "gg.flyte.pluginportal.plugin.PluginPortal"
+        const val VELOCITY_MAIN = "gg.flyte.pluginportal.velocity.VelocityPluginPortal"
+        const val SPONGE_MAIN = "gg.flyte.pluginportal.sponge.SpongePluginPortal"
+    }
+
     private val release = ed25519()
     private val stranger = ed25519()
     private val second = ed25519()
@@ -195,7 +201,7 @@ class SelfUpdateTest {
     // Download and staging
 
     @Test fun `boot downloads, checks and stages the signed release under the running JAR's name`() {
-        val bytes = jar("new")
+        val bytes = jar("4.0.1")
         serve(manifest(listOf(entry("4.0.1", bytes))), bytes)
         val host = host("4.0.0")
         File(host.dataFolder, "self-update").mkdirs()
@@ -211,7 +217,7 @@ class SelfUpdateTest {
     }
 
     @Test fun `a fresh install keeps the JAR it was installed with as its rollback copy`() {
-        val bytes = jar("new")
+        val bytes = jar("4.0.1")
         serve(manifest(listOf(entry("4.0.1", bytes))), bytes)
         val host = host("4.0.0") // never started here: no healthy version, no copy
 
@@ -222,7 +228,7 @@ class SelfUpdateTest {
     }
 
     @Test fun `a version that never started cleanly keeps the earlier rollback copy`() {
-        val bytes = jar("new")
+        val bytes = jar("4.0.1")
         serve(manifest(listOf(entry("4.0.1", bytes))), bytes)
         val host = host("4.0.0")
         val state = File(host.dataFolder, "self-update").apply { mkdirs() }
@@ -269,8 +275,50 @@ class SelfUpdateTest {
         assertNoPartials(paper)
     }
 
+    /** Boots [platform] on Java 17 against a manifest whose 4.0.1 is [bytes]; returns the logged reason when nothing was staged. */
+    private fun refused(bytes: ByteArray, platform: String = "paper", minecraft: String = "1.21.4"): String {
+        serve(manifest(listOf(entry("4.0.1", bytes, servers = if (platform == "sponge") listOf("sponge") else listOf("paper", "folia", "velocity")))), bytes)
+        val host = host("4.0.0", platform = platform, applyOwnPending = platform == "velocity" || platform == "sponge", minecraft = minecraft)
+            .apply { java = 17 }
+        val updater = SelfUpdate(host).also { it.boot() }
+        assertFalse(File(host.stagingDir, "PluginPortal.jar").exists(), "staged on $platform")
+        assertNoPartials(host)
+        return assertNotNull(updater.lastError())
+    }
+
+    @Test fun `a JAR whose main class or bootstrap needs a newer Java is never staged`() {
+        assertTrue("needs Java 21" in refused(jar("4.0.1", java = 21)))
+        assertTrue("needs Java 21" in refused(jar("4.0.1", bootstrapJava = 21), platform = "velocity"))
+        assertTrue("needs Java 25" in refused(spongeJar("4.0.1", java = 25), platform = "sponge"))
+    }
+
+    @Test fun `a JAR whose descriptor names another version is never staged`() {
+        assertTrue("4.0.0" in refused(jar("4.0.0")))
+        assertTrue("4.0.0" in refused(jar("4.0.1", velocity = """{"id":"pluginportal","version":"4.0.0","main":"$VELOCITY_MAIN"}"""), platform = "velocity"))
+        assertTrue("4.0.0" in refused(spongeJar("4.0.0"), platform = "sponge"))
+    }
+
+    @Test fun `a JAR that names another plugin or main class is never staged`() {
+        assertTrue("name" in refused(jar("4.0.1", name = "PluginPortal2")))
+        assertTrue("main" in refused(jar("4.0.1", main = "gg.flyte.pluginportal.plugin.Other")))
+        assertTrue("main" in refused(jar("4.0.1", velocity = """{"id":"pluginportal","version":"4.0.1","main":"x.Y"}"""), platform = "velocity"))
+        assertTrue("id" in refused(jar("4.0.1", velocity = """{"id":"other","version":"4.0.1","main":"$VELOCITY_MAIN"}"""), platform = "velocity"))
+        assertTrue("entrypoint" in refused(spongeJar("4.0.1", entrypoint = "x.Y"), platform = "sponge"))
+        assertTrue("velocity-plugin.json" in refused(jar("4.0.1", velocity = "not json"), platform = "velocity"))
+    }
+
+    @Test fun `a JAR the Bukkit loader would refuse is never staged`() {
+        assertTrue("1.22" in refused(jar("4.0.1", extraYaml = "api-version: '1.22'\n")))
+        assertTrue("folia-supported" in refused(jar("4.0.1", extraYaml = "api-version: 1.13\n"), platform = "folia"))
+        // The same JAR is fine where those don't apply.
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1", extraYaml = "api-version: 1.13\n"), servers = emptyList()))), jar("4.0.1", extraYaml = "api-version: 1.13\n"))
+        val paper = host("4.0.0").apply { java = 17 }
+        SelfUpdate(paper).boot()
+        assertTrue(File(paper.stagingDir, "PluginPortal.jar").isFile)
+    }
+
     @Test fun `a Sponge server downloads, checks and stages the Sponge JAR`() {
-        val bytes = spongeJar("new")
+        val bytes = spongeJar("4.0.1")
         serve(manifest(listOf(entry("4.0.1", jar("main")), entry("4.0.1", bytes, servers = listOf("sponge"), path = "/PluginPortal-Sponge.jar"))), null)
         routes["/PluginPortal-Sponge.jar"] = { it.respond(bytes) }
         val host = host("4.0.0", platform = "sponge", applyOwnPending = true)
@@ -554,12 +602,12 @@ class SelfUpdateTest {
 
     // Fixtures
 
-    private fun host(version: String, applyOwnPending: Boolean = false, platform: String = "paper"): SelfUpdate.Host {
+    private fun host(version: String, applyOwnPending: Boolean = false, platform: String = "paper", minecraft: String = "1.21.4"): SelfUpdate.Host {
         val plugins = File(root, "plugins").apply { mkdirs() }
         val jar = File(plugins, "PluginPortal.jar").apply { writeBytes(jar("running $version")) }
         return SelfUpdate.Host(
             logger, File(plugins, "PluginPortal"), jar, File(plugins, if (applyOwnPending) "PluginPortal/pending-updates" else "update"),
-            version, platform, "1.21.4", "pp", applyOwnPending,
+            version, platform, minecraft, "pp", applyOwnPending,
         ).apply {
             apiBase = base
             keys = trusted()
@@ -621,19 +669,36 @@ ${releases.joinToString(",\n")}
 }
 """.replace("BASE", base)
 
-    private fun jar(content: String): ByteArray = ByteArrayOutputStream().also { out ->
+    /** Shaped like the main JAR: both descriptors for [version], and class files that need Java [java]. */
+    private fun jar(
+        version: String, java: Int = 17, bootstrapJava: Int = java, name: String = "PluginPortal", main: String = BUKKIT_MAIN,
+        velocity: String = """{"id":"pluginportal","name":"PluginPortal","version":"$version","main":"$VELOCITY_MAIN"}""",
+        extraYaml: String = "api-version: 1.13\nfolia-supported: true\n",
+    ): ByteArray = ByteArrayOutputStream().also { out ->
         JarOutputStream(out).use { jar ->
-            jar.putNextEntry(JarEntry("plugin.yml")); jar.write("name: PluginPortal\nversion: $content\n".toByteArray())
-            jar.putNextEntry(JarEntry("velocity-plugin.json")); jar.write("""{"id":"pluginportal"}""".toByteArray())
+            jar.putNextEntry(JarEntry("plugin.yml")); jar.write("name: $name\nmain: $main\nauthor: Flyte\nversion: $version\n$extraYaml".toByteArray())
+            jar.putNextEntry(JarEntry("velocity-plugin.json")); jar.write(velocity.toByteArray())
+            jar.classFile(BUKKIT_MAIN, java)
+            jar.classFile(VELOCITY_MAIN, java)
+            jar.classFile("gg.flyte.pluginportal.bootstrap.SelfUpdate", bootstrapJava)
         }
     }.toByteArray()
 
     /** Shaped like the Sponge JAR: a Sponge descriptor and no Bukkit or Velocity one. */
-    private fun spongeJar(content: String): ByteArray = ByteArrayOutputStream().also { out ->
+    private fun spongeJar(version: String, java: Int = 17, entrypoint: String = SPONGE_MAIN): ByteArray = ByteArrayOutputStream().also { out ->
         JarOutputStream(out).use { jar ->
-            jar.putNextEntry(JarEntry("META-INF/sponge_plugins.json")); jar.write("""{"plugins":[{"id":"pluginportal","version":"$content"}]}""".toByteArray())
+            jar.putNextEntry(JarEntry("META-INF/sponge_plugins.json"))
+            jar.write("""{"loader":{"name":"java_plain","version":"1.0"},"plugins":[{"id":"pluginportal","version":"$version","entrypoint":"$entrypoint"}]}""".toByteArray())
+            jar.classFile(SPONGE_MAIN, java)
+            jar.classFile("gg.flyte.pluginportal.bootstrap.SelfUpdate", java)
         }
     }.toByteArray()
+
+    /** A class file header: enough for the Java version check, which reads nothing else. */
+    private fun JarOutputStream.classFile(name: String, java: Int) {
+        putNextEntry(JarEntry(name.replace('.', '/') + ".class"))
+        write(byteArrayOf(0xCA.toByte(), 0xFE.toByte(), 0xBA.toByte(), 0xBE.toByte(), 0, 0, 0, (44 + java).toByte()))
+    }
 
     private fun sign(text: String, keyId: String, key: PrivateKey): Array<String> {
         val signer = Signature.getInstance("Ed25519").apply { initSign(key); update(text.toByteArray()) }

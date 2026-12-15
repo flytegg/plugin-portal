@@ -68,6 +68,12 @@ public final class SelfUpdate {
     private static final int READ_TIMEOUT_MS = 15_000;
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern VERSION = Pattern.compile("[0-9A-Za-z.+-]{1,64}");
+    /** Each platform's main class, as its descriptor must name it. */
+    static final String BUKKIT_MAIN = "gg.flyte.pluginportal.plugin.PluginPortal";
+    static final String VELOCITY_MAIN = "gg.flyte.pluginportal.velocity.VelocityPluginPortal";
+    static final String SPONGE_MAIN = "gg.flyte.pluginportal.sponge.SpongePluginPortal";
+    /** Classes the main class runs before the rest of Plugin Portal: they must load for rollback and updates to work. */
+    private static final String BOOTSTRAP_CLASSES = "gg/flyte/pluginportal/bootstrap/";
     /** Failed starts in a row before the JAR that last started is restored. */
     static final int FAILED_STARTS_BEFORE_ROLLBACK = 2;
 
@@ -293,7 +299,7 @@ public final class SelfUpdate {
             File part = File.createTempFile("PluginPortal-", ".part", host.stagingDir);
             try {
                 download(release, part);
-                checkJar(part, host.platform);
+                checkJar(part, release, host.platform, host.minecraft, host.java);
                 move(part, target);
             } finally {
                 Files.deleteIfExists(part.toPath());
@@ -643,15 +649,94 @@ public final class SelfUpdate {
         }
     }
 
-    /** The download must be the JAR this server runs: the Sponge JAR on Sponge, the main JAR everywhere else. */
-    static void checkJar(File file, String platform) throws IOException {
+    /**
+     * The download must be the JAR this server runs (the Sponge JAR on Sponge, the main JAR everywhere else),
+     * and must load here. A JAR the server refuses before Plugin Portal's main class runs can't count a failed
+     * start, roll back or update again, so this checks what the server reads first: this platform's descriptor
+     * (name, main class, version and loader fields) and the Java version the main class and the bootstrap need.
+     */
+    static void checkJar(File file, Release release, String platform, String minecraft, int java) throws IOException {
         try (JarFile jar = new JarFile(file)) {
             boolean sponge = jar.getEntry("META-INF/sponge_plugins.json") != null;
             boolean main = jar.getEntry("plugin.yml") != null && jar.getEntry("velocity-plugin.json") != null;
             if ("sponge".equals(platform) ? !sponge || main : !main || sponge) {
                 throw new IOException("the download is not the Plugin Portal JAR for " + platform);
             }
+            String mainClass;
+            if ("sponge".equals(platform)) {
+                Map<String, Object> plugin = null;
+                for (Object p : list(jsonEntry(jar, "META-INF/sponge_plugins.json").get("plugins"), "sponge_plugins.json plugins")) {
+                    if (p instanceof Map && "pluginportal".equals(((Map<?, ?>) p).get("id"))) plugin = object(p, "plugin");
+                }
+                if (plugin == null) throw new IOException("its sponge_plugins.json has no pluginportal plugin");
+                expect("sponge_plugins.json", "entrypoint", plugin.get("entrypoint"), SPONGE_MAIN);
+                expect("sponge_plugins.json", "version", plugin.get("version"), release.version);
+                mainClass = SPONGE_MAIN;
+            } else if ("velocity".equals(platform)) {
+                Map<String, Object> descriptor = jsonEntry(jar, "velocity-plugin.json");
+                expect("velocity-plugin.json", "id", descriptor.get("id"), "pluginportal");
+                expect("velocity-plugin.json", "main", descriptor.get("main"), VELOCITY_MAIN);
+                expect("velocity-plugin.json", "version", descriptor.get("version"), release.version);
+                mainClass = VELOCITY_MAIN;
+            } else {
+                String yml = new String(entryBytes(jar, "plugin.yml"), StandardCharsets.UTF_8);
+                expect("plugin.yml", "name", yamlValue(yml, null, "name"), "PluginPortal");
+                expect("plugin.yml", "main", yamlValue(yml, null, "main"), BUKKIT_MAIN);
+                expect("plugin.yml", "version", yamlValue(yml, null, "version"), release.version);
+                String api = yamlValue(yml, null, "api-version");
+                if (api != null && minecraft != null && compareVersions(api, minecraft) > 0) {
+                    throw new IOException("its plugin.yml needs api-version " + api + " and this server runs Minecraft " + minecraft + ", so the server would refuse it");
+                }
+                if ("folia".equals(platform) && !"true".equalsIgnoreCase(yamlValue(yml, null, "folia-supported"))) {
+                    throw new IOException("its plugin.yml doesn't say folia-supported: true, so Folia would refuse it");
+                }
+                mainClass = BUKKIT_MAIN;
+            }
+            int needs = javaNeeded(jar, mainClass);
+            if (needs > java) throw new IOException("it needs Java " + needs + " and this server runs Java " + java + ", so the server would refuse it");
         }
+    }
+
+    private static void expect(String descriptor, String field, Object actual, String wanted) throws IOException {
+        if (!wanted.equals(actual)) {
+            throw new IOException("its " + descriptor + " " + field + " is " + (actual == null ? "missing" : actual) + ", not " + wanted);
+        }
+    }
+
+    private static Map<String, Object> jsonEntry(JarFile jar, String name) throws IOException {
+        try {
+            return object(Json.parse(new String(entryBytes(jar, name), StandardCharsets.UTF_8)), name);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("its " + name + " can't be read: " + e.getMessage());
+        }
+    }
+
+    private static byte[] entryBytes(JarFile jar, String name) throws IOException {
+        java.util.zip.ZipEntry entry = jar.getEntry(name);
+        if (entry == null) throw new IOException("it has no " + name);
+        try (InputStream in = jar.getInputStream(entry)) {
+            return in.readAllBytes();
+        }
+    }
+
+    /** The Java version the main class and every bootstrap class need, from their class-file versions. */
+    private static int javaNeeded(JarFile jar, String mainClass) throws IOException {
+        String mainEntry = mainClass.replace('.', '/') + ".class";
+        if (jar.getEntry(mainEntry) == null) throw new IOException("it has no main class " + mainClass);
+        int needs = 0;
+        for (java.util.Enumeration<java.util.jar.JarEntry> e = jar.entries(); e.hasMoreElements(); ) {
+            String name = e.nextElement().getName();
+            if (!name.equals(mainEntry) && !(name.startsWith(BOOTSTRAP_CLASSES) && name.endsWith(".class"))) continue;
+            byte[] head;
+            try (InputStream in = jar.getInputStream(jar.getEntry(name))) {
+                head = in.readNBytes(8);
+            }
+            if (head.length < 8 || (head[0] & 0xFF) != 0xCA || (head[1] & 0xFF) != 0xFE || (head[2] & 0xFF) != 0xBA || (head[3] & 0xFF) != 0xBE) {
+                throw new IOException(name + " is not a class file");
+            }
+            needs = Math.max(needs, (((head[6] & 0xFF) << 8) | (head[7] & 0xFF)) - 44);
+        }
+        return needs;
     }
 
     // Local state: start marker, rollback, healthy version, previous JAR
