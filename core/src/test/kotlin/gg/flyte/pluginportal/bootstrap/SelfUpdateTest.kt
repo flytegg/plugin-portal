@@ -660,14 +660,16 @@ class SelfUpdateTest {
     @Test fun `Velocity killed after staging keeps the JAR that is running as its rollback copy`() {
         val update = jar("4.0.1")
         serve(manifest(listOf(entry("4.0.1", update))), update)
-        val host = host("4.0.0", applyOwnPending = true)
+        val host = host("4.0.0", applyOwnPending = true, platform = "velocity")
         val running = host.jarFile.readBytes()
         val state = File(host.dataFolder, "self-update").apply { mkdirs() }
         File(state, "healthy").writeText("4.0.0")
 
         SelfUpdate(host).boot() // stages 4.0.1, then the proxy is killed before its shutdown move
+        logs.clear()
         val restarted = SelfUpdate(host).apply { boot() }
         assertContentEquals(running, host.jarFile.readBytes())
+        assertTrue(logs.single().let { "4.0.1" in it && "verified" in it && "clean stop" in it }, logs.toString())
         restarted.applyOwnPending()
 
         assertContentEquals(update, host.jarFile.readBytes())
@@ -851,12 +853,35 @@ class SelfUpdateTest {
         assertContentEquals(host.jarFile.readBytes(), previous.readBytes())
     }
 
-    @Test fun `two kills with no backup still allow the owner to run upgrade`() {
+    @Test fun `a second failed enable keeps the earlier working backup for a failing fix`() {
+        val host = host("4.0.1", true, "velocity")
+        val state = File(host.dataFolder, "self-update").apply { mkdirs() }
+        File(state, "previous.jar").writeBytes(jar("4.0.0"))
+        File(state, "healthy").writeText("4.0.1")
+        File(state, "start-marker").writeText("4.0.1\n1")
+        val fix = jar("4.0.2")
+        serve(manifest(listOf(entry("4.0.2", fix))), fix)
+        SelfUpdate(host).apply { boot(); enabling(); failed() }
+        assertContentEquals(fix, host.jarFile.readBytes())
+        val next = host("4.0.2", true, "velocity").apply { keys = emptyMap() }
+        repeat(2) { SelfUpdate(next).apply { boot(); enabling() } }
+        val recovery = SelfUpdate(next).apply { boot() }
+        assertFalse(recovery.enabling(), logs.toString())
+        assertContentEquals(jar("4.0.0"), host.jarFile.readBytes())
+    }
+
+    @Test fun `the first failed start gives a step that works without commands`() {
+        val host = host("4.0.1", true, "velocity").apply { keys = emptyMap() }
+        SelfUpdate(host).apply { boot(); enabling(); failed() }
+        assertTrue("Restart the proxy" in logs.last() && "plugins/" in logs.last() && "/pp" !in logs.last(), logs.toString())
+    }
+
+    @Test fun `two kills with no backup still allow enable and give offline recovery steps`() {
         val host = host("4.0.1").apply { keys = emptyMap() }
         repeat(2) { SelfUpdate(host).apply { boot(); enabling() } }
         val recovery = SelfUpdate(host).apply { boot() }
         assertTrue(recovery.enabling())
-        assertTrue(logs.any { "4.0.1" in it && "twice" in it && "no other version" in it && "/pp upgrade --yes" in it }, logs.toString())
+        assertTrue(logs.any { "4.0.1" in it && "twice" in it && "no other version" in it && "plugins/" in it && "/pp" !in it }, logs.toString())
         recovery.started()
         assertTrue(recovery.failedVersions().isEmpty())
         assertFalse(File(host.dataFolder, "self-update/start-marker").exists())
@@ -902,6 +927,17 @@ class SelfUpdateTest {
         assertTrue(logs.any { "Restored 4.0.1" in it })
     }
 
+    @Test fun `a recovery start gives no command even when a release is available for manual upgrade`() {
+        val host = host("4.0.0", true, "sponge")
+        File(host.dataFolder, "config.yml").apply { parentFile.mkdirs(); writeText("EnabledFeatures: {AUTOMATICALLY_UPDATE_PPP: false}") }
+        File(host.dataFolder, "self-update/start-marker").apply { parentFile.mkdirs(); writeText("4.0.0\n2") }
+        val update = spongeJar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update, servers = listOf("sponge")))), update)
+        SelfUpdate(host).apply { boot(); enabling(); failed() }
+        assertFalse(logs.any { "/pp " in it }, logs.toString())
+        assertTrue("mods/" in logs.last(), logs.toString())
+    }
+
     @Test fun `a recovery enable that throws gives one warning and a step that works while disabled`() {
         val host = host("4.0.1").apply { keys = emptyMap() }
         File(host.dataFolder, "self-update/start-marker").apply { parentFile.mkdirs(); writeText("4.0.1\n2") }
@@ -909,7 +945,7 @@ class SelfUpdateTest {
         assertTrue(recovery.enabling())
         recovery.failed()
         assertEquals(1, logs.count { "no other version" in it }, logs.toString())
-        assertTrue("off for this start" in logs.last() && "startup error" in logs.last() && "/pp" !in logs.last(), logs.toString())
+        assertTrue("off for this start" in logs.last() && "plugins/" in logs.last() && "/pp" !in logs.last(), logs.toString())
     }
 
     @Test fun `an update removed before Bukkit recovery cannot close the enable gate`() {
@@ -1588,6 +1624,7 @@ class SelfUpdateTest {
                 updater.applyOwnPending()
             }.get(2, TimeUnit.SECONDS)
             assertTrue(updater.enabling()) // the old download cannot publish into a new enable
+            executor.submit { updater.started() }.get(2, TimeUnit.SECONDS)
             release.countDown()
             assertNull(staged.get(5, TimeUnit.SECONDS))
             assertFalse(File(host.stagingDir, host.jarFile.name).exists())

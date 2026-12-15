@@ -240,9 +240,17 @@ public final class SelfUpdate {
             cleanParts(stateDir, "(?:PluginPortal|previous)-");
             if (host.applyOwnPending) cleanParts(host.jarFile.getAbsoluteFile().getParentFile(), "PluginPortal-");
             Decision decision = check(installedChannel(host.version), false);
-            if (lastError == null) log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
+            if (decision.action == Action.STAGE && alreadyStaged(decision)) {
+                String when = host.applyOwnPending ? "It applies at the next clean stop." : "It loads on the next restart.";
+                log(Level.INFO, "Kept the verified Plugin Portal " + decision.target.version + " update. " + when);
+                return decision;
+            }
+            // A recovery start may never reach command registration.
+            if (lastError == null && (!crashedTwice || decision.action == Action.STAGE)) {
+                log(decision.action == Action.NONE ? Level.INFO : Level.WARNING, decision.reason);
+            }
             if (decision.action == Action.NOTIFY) notified = decision.target.version;
-            if (decision.action == Action.STAGE && !alreadyStaged(decision)) {
+            if (decision.action == Action.STAGE) {
                 try {
                     stage(decision);
                 } catch (OwnerChange changed) {
@@ -364,7 +372,10 @@ public final class SelfUpdate {
                     if (enableFailed) fail(disabledAdvice());
                     return;
                 }
-                if (unfinishedStarts() < FAILED_STARTS_BEFORE_ROLLBACK) return;
+                if (unfinishedStarts() < FAILED_STARTS_BEFORE_ROLLBACK) {
+                    if (enableFailed) fail("Restart the " + serverType() + " to try again. " + manualRecovery());
+                    return;
+                }
                 recoveryAttempted = true;
                 rollback(enableFailed);
             }
@@ -374,13 +385,15 @@ public final class SelfUpdate {
     }
 
     /** Plugin Portal enabled without an error: clear the start marker and remember this version as healthy. */
-    public synchronized void started() {
+    public void started() {
         try {
-            Files.deleteIfExists(new File(stateDir, "start-marker").toPath());
-            Set<String> failed = failedVersions();
-            if (failed.remove(host.version)) write(new File(stateDir, "failed-versions"), String.join("\n", failed));
-            write(new File(stateDir, "healthy"), host.version);
-            if (pending != null) rememberPrevious();
+            synchronized (publication) {
+                Files.deleteIfExists(new File(stateDir, "start-marker").toPath());
+                Set<String> failed = failedVersions();
+                if (failed.remove(host.version)) write(new File(stateDir, "failed-versions"), String.join("\n", failed));
+                write(new File(stateDir, "healthy"), host.version);
+                if (pending != null) rememberPrevious();
+            }
         } catch (Throwable t) {
             fail("Could not clear the Plugin Portal start marker: " + describe(t));
         }
@@ -403,10 +416,10 @@ public final class SelfUpdate {
             throw new SecurityException("the release manifest is not signed by a key this JAR trusts, so it was ignored");
         }
         Manifest manifest = parseManifest(signed.manifest);
-        Set<String> failed = failedVersions();
         synchronized (stopped) {
             synchronized (publication) {
                 if (shutdown.get() || stopped.getAsBoolean()) return null;
+                Set<String> failed = failedVersions();
                 acceptNewest(manifest.updated);
                 last = null;
                 lastManifest = manifest;
@@ -520,7 +533,8 @@ public final class SelfUpdate {
         if (pulled(manifest, staged.version)) {
             discardPull(staged.version);
         } else if (failed.contains(staged.version)) {
-            discard(staged.version, "it failed to start twice here. Run /" + host.command + " upgrade --yes to retry it");
+            String retry = failed.contains(host.version) ? "" : ". Run /" + host.command + " upgrade --yes to retry it";
+            discard(staged.version, "it failed to start twice here" + retry);
         } else if (host.version.equals(staged.version)) {
             discard(staged.version, "it is already running");
         } else {
@@ -539,7 +553,7 @@ public final class SelfUpdate {
                             : "the current update is " + automatic.target.version;
                     Decision manual = decide(manifest, host.version, staged.channel, auto, true,
                             id, failed, host.platform, host.minecraft, host.java, host.command);
-                    if (manual.target != null && staged.sha256.equals(manual.target.sha256)) {
+                    if (!failed.contains(host.version) && manual.target != null && staged.sha256.equals(manual.target.sha256)) {
                         String flag = staged.channel.equals(channel) ? "" : " --channel " + staged.channel;
                         why += ". Run /" + host.command + " upgrade --yes" + flag + " to stage it again";
                     }
@@ -1209,13 +1223,20 @@ public final class SelfUpdate {
         write(new File(stateDir, "start-marker"), host.version + "\n" + starts);
     }
 
+    private String manualRecovery() {
+        String folder = "sponge".equals(host.platform) ? "mods/" : "plugins/";
+        return "If it still fails, stop the " + serverType() + ". Replace the Plugin Portal JAR in " + folder
+                + " with another release by hand. Start the " + serverType() + " again.";
+    }
+
     private String disabledAdvice() {
-        return "Plugin Portal is off for this start. Fix the startup error and restart the " + serverType() + ".";
+        return "Plugin Portal is off for this start. Fix the startup error and restart the " + serverType() + ". " + manualRecovery();
     }
 
     /** A verified fix beats the backup. Only a successful placement closes the enable gate. */
     private void rollback(boolean enableFailed) throws IOException {
         addFailedVersion(host.version);
+        restoreEarlierBackup();
         if (ownerChange() != null) return;
         String failure = null;
         if (pending != null) {
@@ -1247,8 +1268,7 @@ public final class SelfUpdate {
             fail(failure);
             return;
         }
-        String advice = enableFailed ? disabledAdvice()
-                : "Check the startup errors and run /" + host.command + " upgrade --yes to install an available fix.";
+        String advice = enableFailed ? disabledAdvice() : "Trying this version again. " + manualRecovery();
         log(Level.WARNING, "Plugin Portal " + host.version + " did not finish starting twice. There is no other version to go back to. " + advice);
     }
 
