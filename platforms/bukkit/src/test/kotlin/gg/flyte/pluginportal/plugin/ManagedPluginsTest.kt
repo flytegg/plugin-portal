@@ -446,6 +446,18 @@ class ManagedPluginsTest {
     }
 
     @Test
+    fun `install, update and uninstall each leave one line in the history`() {
+        val history = File(gg.flyte.pluginportal.common.PluginPortalBase.plugin.dataFolder, "history.log")
+        fun lines(action: String) = history.readLines().count { " $action Audited " in it }
+        publish("Audited", "1.0")
+        console("pp install Audited")
+        publish("Audited", "2.0", "1.0")
+        console("pp update Audited")
+        console("pp uninstall Audited")
+        assertEquals(listOf(1, 1, 1), listOf("INSTALL", "UPDATE", "DELETE").map(::lines), history.readText())
+    }
+
+    @Test
     fun `list offers an update only for the JAR the check was about`() {
         val updates = gg.flyte.pluginportal.common.managers.MarketplacePluginCache
         publish("Fixture", "1.0")

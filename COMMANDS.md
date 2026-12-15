@@ -371,6 +371,7 @@ If you replace or remove the installed JAR while Plugin Portal runs, the next ch
 On Paper, Folia and Spigot, a crash before that check or clean stop can still let the server overwrite your replacement. The server applies updates before Plugin Portal starts.
 To replace Plugin Portal safely, stop the server first. Check the update folder for a staged copy before starting again.
 Plugin Portal records the version and SHA-256 of its staged JAR so it can withdraw a pulled update even after a plugin reload.
+A full server `/reload` on Paper, Folia or Spigot loads the update folder at once, so a staged update runs right away. If that release is pulled later, the next automatic check stages a safe release when one is listed.
 If you put a different Plugin Portal JAR in the update folder yourself, self-updates pause until it loads or you delete it.
 If that file is unreadable or belongs to another plugin, Plugin Portal names it in the console and can replace it with a verified update.
 Velocity and Sponge apply Plugin Portal's own update only at a clean stop during normal operation.

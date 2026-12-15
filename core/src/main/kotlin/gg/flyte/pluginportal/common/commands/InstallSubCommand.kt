@@ -1,5 +1,6 @@
 package gg.flyte.pluginportal.common.commands
 
+import gg.flyte.pluginportal.common.logging.PortalLogger
 import gg.flyte.pluginportal.common.Config
 import gg.flyte.pluginportal.common.Constants
 import gg.flyte.pluginportal.common.chat.*
@@ -107,10 +108,14 @@ class InstallSubCommand {
                     )
                     val result = PluginChanges.install(V4Target.of(plugin), platform, options) {
                         audience.sendMessage(progress("Installing", plugin.name))
+                        PortalLogger.log(audience, PortalLogger.Action.INITIATED_INSTALL,
+                            "${plugin.name} from ${targetPlatform.platform} with ID ${targetPlatform.platformId}")
                     }
                     when (result) {
                         is ChangeResult.Done -> {
                             val newPlugin = result.plugin
+                            PortalLogger.log(audience, PortalLogger.Action.INSTALL,
+                                "${plugin.name} from ${newPlugin.platform} with ID ${newPlugin.platformId}")
                             audience.sendMessage(SharedComponents.successfullyInstalledPlugin(plugin.name, newPlugin.version, newPlugin.platform))
                             changeNotes(plugin.name, result.pick, result.answer, options).forEach { audience.sendNote(it) }
                             PluginPortalBase.plugin.missingDependencies(result.file)
