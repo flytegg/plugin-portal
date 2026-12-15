@@ -80,7 +80,10 @@ data class V4Pick(
     val version: String,
     val channel: String,
     val publishedAt: String?,
-    /** "listed", "likely" or "unknown": how sure the API is that it runs on this Minecraft version. */
+    /**
+     * Whether the build supports the server's Minecraft version: "listed", "likely", "unsupported" (picked only
+     * for an exact version) or "unknown" (the build lists none, or no version was sent).
+     */
     val mc: String?,
     val sources: List<V4Source>?,
     /** The file to download. Null when only a manual download exists. */
@@ -121,6 +124,7 @@ data class V4ListedVersion(
     val channel: String?,
     val publishedAt: String?,
     val marketplaces: List<String>?,
+    /** Whether the build supports the server's Minecraft version, as [V4Pick.mc]. [skip] says whether this server gets it. */
     val mc: String?,
     val skip: V4VersionSkip?,
 )
