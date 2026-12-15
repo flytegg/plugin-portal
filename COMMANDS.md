@@ -93,6 +93,9 @@ They look for plugins that fit this server. If none has the name, `view` and `in
 | `/pp install-url <url>` | `pluginportal.manage.install-url` | Downloads a JAR from a direct URL. Requires the console. |
 | `/pp upgrade [--yes] [--channel <stable\|beta>]` | `pluginportal.admin` | Checks for a Plugin Portal update. Add `--yes` to download it. Add `--channel beta` to get beta releases. |
 
+`/pp update` checks the tracked JAR before reporting that a plugin is current or already on the requested version.
+If it cannot verify the file, check the permissions on the JARs it names.
+
 After an install, update, uninstall, platform change, or self-upgrade, restart the server or proxy.
 Plugin Portal stages Paper updates in its update folder, normally `plugins/update/`.
 It stages Velocity updates in `plugins/pluginportal/pending-updates/`, and Sponge updates in `config/pluginportal/pending-updates/`.
@@ -365,9 +368,13 @@ With automatic updates off, the console tells you about each new version once. R
 Plugin Portal still looks for a replacement if its version was pulled or falls below the minimum safe version.
 Each check removes an update Plugin Portal staged if the signed release list pulls it or raises the minimum above it.
 If you replace or remove the installed JAR while Plugin Portal runs, the next check or clean stop cancels its staged update.
-On Paper, Folia and Spigot, Plugin Portal leaves manually added JARs in the update folder alone.
+On Paper, Folia and Spigot, a crash before that check or clean stop can still let the server overwrite your replacement. The server applies updates before Plugin Portal starts.
+To replace Plugin Portal safely, stop the server first. Check the update folder for a staged copy before starting again.
+Plugin Portal records the version and SHA-256 of its staged JAR so it can withdraw a pulled update even after a plugin reload.
+If you put a different Plugin Portal JAR in the update folder yourself, self-updates pause until it loads or you delete it.
+If that file is unreadable or belongs to another plugin, Plugin Portal names it in the console and can replace it with a verified update.
 Velocity and Sponge apply Plugin Portal's own update only at a clean stop during normal operation.
-After an interrupted stop, they keep a pending JAR only if the latest verified release list still selects it for automatic installation.
+After an interrupted stop, they keep a pending JAR only if the latest verified release list still selects it for automatic installation. The console says when the verified update will apply.
 
 ### Recovering from a failed start
 
@@ -379,7 +386,8 @@ If the updater placed a replacement during startup, it skips the rest of Plugin 
 If it could not place a replacement, it warns you and tries to start the installed version so you can still use the commands.
 
 - Check the console for startup errors. If the console names two paths for a failed move, stop the server or proxy. Copy the first JAR over the installed JAR at the second path. Start the server or proxy again.
-- If Plugin Portal could not start, fix the startup error and restart the server or proxy.
+- If Plugin Portal could not start, restart the server or proxy to try again. If it still fails, stop it. Replace the Plugin Portal JAR in `plugins/` with another release by hand. On Sponge, use `mods/`. Start the server or proxy again.
+- `/pp info` omits a release that failed to start twice here. Once Plugin Portal starts, `/pp upgrade` can still offer it with a warning.
 - To retry a failed version that is still available, run `/pp upgrade --yes` or `/ppv upgrade --yes` on Velocity. Restart after the download finishes.
 - A successful start clears that version's failure record. Plugin Portal keeps recovery files in `self-update` inside its data folder.
 

@@ -5,17 +5,21 @@
 - Name managed JARs with `JarNames` in `config.yml`: a format with `{plugin-name}`, `{source}` and `{version}`, and groups per plugin. Updates are staged under the installed name. Plugin Portal renames only the JARs it named, only when the server stops, and never onto a file that exists.
 - Follow a plugin's JAR when the owner replaces it by hand. Two JARs for one plugin hold its updates, and `list`, `update` and `recognize` name both files.
 - Download into a `.part` file, so a crash never leaves a half-written JAR in `plugins/`.
-- Keep tracked plugins when a JAR or the plugins folder can't be read, and let other plugins install, update and uninstall. Name the file and give permission advice.
+- Keep tracked plugins when a JAR or the plugins folder can't be read, and let other plugins install, update and uninstall. Name the file and give permission advice. Verify the tracked JAR before reporting a plugin is current.
 - Check both the installed and the staged JAR before an external uninstall, and say how to finish a refused one.
 - Refuse `/pp reload` while a plugin change is saving.
 - Accept `remove` as an alias for `uninstall`.
 - Say when a search got no answer, instead of "No plugin matches".
 - Check for Plugin Portal updates every 12 hours, not only at startup.
 - Check that Plugin Portal can load a downloaded JAR. Withdraw pulled updates and skip releases below the minimum safe version.
-- On Velocity and Sponge, apply Plugin Portal's own updates only at a clean stop during normal operation. Check an interrupted update against the latest signed release list before keeping it.
-- Cancel a staged self-update if you replace or remove the installed JAR while Plugin Portal runs. Keep manually added JARs in the Bukkit update folder.
+- On Velocity and Sponge, apply Plugin Portal's own updates only at a clean stop during normal operation. Check an interrupted update against the latest signed release list before keeping it. Tell the owner when it will apply.
+- Cancel a staged self-update at the next check or clean stop if you replace or remove the installed JAR. On Paper, Folia and Spigot, a crash before then can still let the server apply the staged update over your replacement.
+- Remember staged updates across plugin reloads. Pause self-updates while a manually added Plugin Portal JAR waits in the Bukkit update folder. Name unreadable or unrelated files there and allow a verified update to replace them.
 - Count failed starts on Sponge too. After two unfinished starts, try a staged fix, then the last working JAR of a different version. Skip backups that failed twice. Velocity and Sponge put the restored JAR in place at once. Paper, Folia and Spigot apply it from the update folder at the next restart.
-- Skip the rest of startup only when recovery placed a replacement. Restart the server or proxy to load it. Otherwise Plugin Portal warns you and tries to start so you can run `/pp upgrade --yes` or `/ppv upgrade --yes` on Velocity. If the move failed, stop the server or proxy and copy the JAR between the paths in the console before starting again.
+- Skip the rest of startup only when recovery placed a replacement. Restart the server or proxy to load it. Otherwise Plugin Portal warns you and tries to start. If the move failed, stop the server or proxy and copy the JAR between the paths in the console before starting again. If startup keeps failing, replace the Plugin Portal JAR by hand.
+- Keep the older working backup when startup fails with a fix pending. Close only resources that started. Re-enabling Plugin Portal no longer waits for a cancelled download.
+- Hide releases that failed to start twice here from `/pp info`. Show a warning when `/pp upgrade` offers a retry.
+- Name the Sponge console in the action log.
 - Turn automatic updates off for empty or unknown `AUTOMATICALLY_UPDATE_PPP` values. Omitting the setting keeps them on.
 - Send no license key data with telemetry. Keyless `/pp info` links to the account's API keys.
 - Support Minecraft 26.4.
