@@ -177,7 +177,7 @@ val helpTopics: List<CommandHelp> = listOf(
             HelpOption("add geysermc", "<id> …", "Add a GeyserMC source", "/pp external add geysermc <id> <project> <artifact>"),
             HelpOption("import github", "<id> …", "Track an installed JAR", "Same as add, with <file> before flags.", advanced = true),
             HelpOption("import geysermc", "<id> …", "Track an installed JAR", "Same as add, with <file> at the end.", advanced = true),
-            HelpOption("uninstall", "<id>", "Remove verified JARs", "Checks the installed JAR and any staged update against their saved hashes. Keeps the configuration.", advanced = true),
+            HelpOption("uninstall", "<id>", "Remove verified JARs", "Checks installed and staged JARs by hash. Keeps configuration.", advanced = true),
             HelpOption("invalidate", "<id>", "Download again next update", advanced = true),
             HelpOption("updateAll", text = "Update every entry", note = "Entries with manual or auto policies.", advanced = true),
             HelpOption("reload", text = "Reload the configuration", advanced = true),
