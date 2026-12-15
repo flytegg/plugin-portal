@@ -74,7 +74,12 @@ class V4LiveApiTest {
         val updates = assertIs<V4Answer.Ok<V4Updates>>(V4Api.updates(installed, paper)).value.plugins
         assertEquals(4, updates.size)
         assertIs<UpdateAllStep.Install>(updateAllStep(updates[0]), updates[0].toString())
-        assertIs<UpdateAllStep.Report>(updateAllStep(updates[1]), updates[1].toString())
+        // An older major gets the newest build of its own major when one exists; a newer major is only reported.
+        val olderMajor = updates[1]
+        val offered = assertNotNull(olderMajor.update, olderMajor.toString())
+        val step = updateAllStep(olderMajor)
+        assertTrue(step is UpdateAllStep.Install || step is UpdateAllStep.Report, olderMajor.toString())
+        assertEquals(offered.version.substringBefore('.') == "4", step is UpdateAllStep.Install, olderMajor.toString())
         assertEquals(UpdateAllStep.Current, updateAllStep(updates[2]), updates[2].toString())
         assertEquals(UpdateAllStep.Skip("not recognised"), updateAllStep(updates[3]))
 
