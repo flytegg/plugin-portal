@@ -381,7 +381,7 @@ public final class SelfUpdate {
                     return;
                 }
                 if (unfinishedStarts() < FAILED_STARTS_BEFORE_ROLLBACK) {
-                    if (enableFailed) fail("Restart the " + serverType() + " to try again. " + manualRecovery());
+                    if (enableFailed) fail("Restart to try again. After two failed starts Plugin Portal restores the last working version if it has one.");
                     return;
                 }
                 recoveryAttempted = true;
@@ -1239,7 +1239,7 @@ public final class SelfUpdate {
     }
 
     private String disabledAdvice() {
-        return "Plugin Portal is off for this start. Fix the startup error and restart the " + serverType() + ". " + manualRecovery();
+        return "Plugin Portal is off for this start. Fix the startup error and restart the " + serverType() + ".";
     }
 
     /** A verified fix beats the backup. Only a successful placement closes the enable gate. */
@@ -1277,7 +1277,7 @@ public final class SelfUpdate {
             fail(failure);
             return;
         }
-        String advice = enableFailed ? disabledAdvice() : "Trying this version again. " + manualRecovery();
+        String advice = (enableFailed ? disabledAdvice() : "Trying this version again.") + " " + manualRecovery();
         log(Level.WARNING, "Plugin Portal " + host.version + " did not finish starting twice. There is no other version to go back to. " + advice);
     }
 

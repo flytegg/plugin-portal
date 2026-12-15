@@ -906,7 +906,7 @@ class SelfUpdateTest {
     @Test fun `the first failed start gives a step that works without commands`() {
         val host = host("4.0.1", true, "velocity").apply { keys = emptyMap() }
         SelfUpdate(host).apply { boot(); enabling(); failed() }
-        assertTrue("Restart the proxy" in logs.last() && "plugins/" in logs.last() && "/pp" !in logs.last(), logs.toString())
+        assertTrue("Restart" in logs.last() && "last working version" in logs.last() && "plugins/" !in logs.last() && "/pp" !in logs.last(), logs.toString())
     }
 
     @Test fun `two kills with no backup still allow enable and give offline recovery steps`() {
@@ -968,7 +968,7 @@ class SelfUpdateTest {
         serve(manifest(listOf(entry("4.0.1", update, servers = listOf("sponge")))), update)
         SelfUpdate(host).apply { boot(); enabling(); failed() }
         assertFalse(logs.any { "/pp " in it }, logs.toString())
-        assertTrue("mods/" in logs.last(), logs.toString())
+        assertEquals(1, logs.count { "mods/" in it }, logs.toString())
     }
 
     @Test fun `a recovery enable that throws gives one warning and a step that works while disabled`() {
@@ -978,7 +978,8 @@ class SelfUpdateTest {
         assertTrue(recovery.enabling())
         recovery.failed()
         assertEquals(1, logs.count { "no other version" in it }, logs.toString())
-        assertTrue("off for this start" in logs.last() && "plugins/" in logs.last() && "/pp" !in logs.last(), logs.toString())
+        assertEquals(1, logs.count { "plugins/" in it }, logs.toString())
+        assertTrue("off for this start" in logs.last() && "/pp" !in logs.last(), logs.toString())
     }
 
     @Test fun `an update removed before Bukkit recovery cannot close the enable gate`() {
