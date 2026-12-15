@@ -158,9 +158,9 @@ class UpgradeSubCommand {
                     Component.empty()
                         .append(text("[", DARK_GRAY))
                         .append(
-                            text("Fill in upgrade command", AQUA, TextDecoration.UNDERLINED)
+                            text("Upgrade to ${versions.first().version}", AQUA, TextDecoration.UNDERLINED)
                                 .clickEvent(ClickEvent.suggestCommand(upgradeCommand))
-                                .hoverEvent(HoverEvent.showText(text("Fill in $upgradeCommand", AQUA)))
+                                .hoverEvent(HoverEvent.showText(text("Click to fill in $upgradeCommand", AQUA)))
                         )
                         .append(text("]", DARK_GRAY))
                 )

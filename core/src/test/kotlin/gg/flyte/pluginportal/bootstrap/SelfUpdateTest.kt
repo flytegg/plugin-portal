@@ -1363,7 +1363,7 @@ class SelfUpdateTest {
             listOfNotNull(line.takeIf { it.clickEvent() != null }) + line.children().flatMap(::clicks)
         val button = clicks(messages.next()).single()
         assertEquals(ClickEvent.suggestCommand("/pp upgrade --yes --channel beta"), button.clickEvent())
-        assertTrue("Fill in" in PlainTextComponentSerializer.plainText().serialize(button))
+        assertTrue("4.0.1" in PlainTextComponentSerializer.plainText().serialize(button))
     }
 
     @Test fun `an upgrade on Velocity asks the owner to restart the proxy`() {
