@@ -35,6 +35,9 @@ Network commands still require `pluginportal.network` and a hosted entitlement.
 5. Run `/pp install ViaVersion --from modrinth` to download it.
 6. Restart the server to load the new JAR.
 
+On Spigot, the first start needs HTTPS access to `repo.maven.apache.org`, where the server downloads Adventure.
+If the console shows `Could not load 'plugins/PluginPortal.jar'` and `Error resolving libraries`, allow that host. Then restart the server.
+
 Plugin Portal supports marketplace plugins from Modrinth, Hangar, SpigotMC, and free Voxel Shop (formerly Polymart) entries.
 A marketplace entry must supply a JAR that you can download.
 Plugin Portal does not support paid Voxel Shop downloads.

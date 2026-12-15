@@ -54,6 +54,10 @@ Local checks start the plugin and run its commands on Paper 1.18.2 (Java 17), 1.
 The network checks use Paper 1.21.11 and Velocity 3.4.0 with Java 21.
 Paper 1.17 is not supported.
 On Spigot, the first start downloads Adventure from Maven Central. Paper, Folia, and Velocity use their own Adventure.
+For that first start, the Spigot server must reach `repo.maven.apache.org` on HTTPS (port 443).
+If it cannot, the console shows `Could not load 'plugins/PluginPortal.jar'` and `Error resolving libraries`, and `pp` is an unknown command.
+Allow HTTPS to `repo.maven.apache.org`. Then restart the server.
+Spigot keeps the download in its `libraries/` folder, so later starts do not need that host.
 Other Bukkit-family servers can run the plugin, but their runtime checks are separate.
 
 This release does not support Java 8, BungeeCord, datapacks, or paid Voxel Shop downloads.
