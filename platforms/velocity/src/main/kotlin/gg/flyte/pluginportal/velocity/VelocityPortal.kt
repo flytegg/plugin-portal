@@ -112,7 +112,7 @@ internal class VelocityRuntime(
     override val backends get() = proxy.allServers.map { proxyBackend(it.serverInfo.name, it.serverInfo.address) }
     override fun close() {
         super.close()
-        if (!executor.isTerminated || !PortalApplication.network.isStopped) {
+        if (!executor.isTerminated || !PortalApplication.networkStopped) {
             logger.warning("Pending updates retained because plugin tasks did not stop. Apply them while the proxy is stopped.")
             return
         }

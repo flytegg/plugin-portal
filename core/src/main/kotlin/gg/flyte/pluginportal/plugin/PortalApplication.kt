@@ -39,13 +39,16 @@ object PortalApplication {
     fun planLabel() = entitlement.planLabel()
     fun refreshEntitlement() = entitlement.refresh() is EntitlementState.Valid
     fun lockedPremiumMessage() = entitlement.lockedMessage()
+    val networkStopped get() = !::network.isInitialized || network.isStopped
+
     fun stop() {
+        if (!::runtime.isInitialized) return
         if (::network.isInitialized) network.close()
         TypedSocketManager.stop()
         PluginPortalBase.onDisable()
         runtime.close()
         // After Velocity and Sponge apply staged updates, and only once no plugin task can still change files.
-        if (runtime.serverStopping && runtime.executor.isTerminated && (!::network.isInitialized || network.isStopped)) {
+        if (runtime.serverStopping && runtime.executor.isTerminated && networkStopped) {
             LocalPluginCache.applyConfiguredNames()
         }
     }

@@ -133,7 +133,7 @@ internal class SpongeRuntime(
 
     override fun close() {
         super.close()
-        if (!executor.isTerminated || !PortalApplication.network.isStopped) {
+        if (!executor.isTerminated || !PortalApplication.networkStopped) {
             logger.warning("Pending updates retained because plugin tasks did not stop. Apply them while the server is stopped.")
             return
         }
