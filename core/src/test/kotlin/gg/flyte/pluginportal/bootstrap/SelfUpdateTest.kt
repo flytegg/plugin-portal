@@ -339,6 +339,34 @@ class SelfUpdateTest {
         assertEquals("existing-id", SelfUpdate(host).installId())
     }
 
+    // Automatic updates setting
+
+    @Test fun `automatic updates read off the way YAML writes false`() {
+        val host = host("4.0.0")
+        val config = File(host.dataFolder, "config.yml").apply { parentFile.mkdirs() }
+        fun auto(yaml: String) = config.writeText(yaml).let { SelfUpdate(host).autoUpdate() }
+        listOf(
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: false\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: \"false\"\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: 'False'\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: no\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: OFF\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: false # updates off\n",
+            "﻿EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: false\n",
+            "EnabledFeatures: # features\n  AUTOMATICALLY_UPDATE_PPP: false\n",
+            "EnabledFeatures:\n  \"AUTOMATICALLY_UPDATE_PPP\": false\n",
+            "EnabledFeatures:\r\n  AUTOMATICALLY_UPDATE_PPP : false\r\n",
+            "Other:\n  AUTOMATICALLY_UPDATE_PPP: true\nEnabledFeatures:\n  INSTALL: true\n  AUTOMATICALLY_UPDATE_PPP: false\n",
+        ).forEach { yaml -> assertFalse(auto(yaml), yaml) }
+        listOf(
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: true\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: yes\n",
+            "EnabledFeatures:\n  INSTALL: false\n",
+            "Other:\n  AUTOMATICALLY_UPDATE_PPP: false\n",
+            "EnabledFeatures:\n  AUTOMATICALLY_UPDATE_PPP: \"false # not a comment\"\n",
+        ).forEach { yaml -> assertTrue(auto(yaml), yaml) }
+    }
+
     // Replayed manifests
 
     @Test fun `a signed manifest older than one this install accepted is refused`() {

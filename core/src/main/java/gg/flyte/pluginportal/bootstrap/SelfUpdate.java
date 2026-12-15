@@ -759,9 +759,12 @@ public final class SelfUpdate {
         if (failed.add(version)) write(new File(stateDir, "failed-versions"), String.join("\n", failed));
     }
 
-    /** {@code EnabledFeatures.AUTOMATICALLY_UPDATE_PPP} in config.yml; on unless it says false. */
+    /** {@code EnabledFeatures.AUTOMATICALLY_UPDATE_PPP} in config.yml; on unless it says false, no or off, as YAML does. */
     boolean autoUpdate() throws IOException {
-        return !"false".equalsIgnoreCase(configValue("EnabledFeatures", "AUTOMATICALLY_UPDATE_PPP"));
+        String value = configValue("EnabledFeatures", "AUTOMATICALLY_UPDATE_PPP");
+        if (value == null) return true;
+        String off = value.toLowerCase(Locale.ROOT);
+        return !off.equals("false") && !off.equals("no") && !off.equals("off");
     }
 
     /**
@@ -782,23 +785,57 @@ public final class SelfUpdate {
     /** Reads one {@code section: key: value} from config.yml without a YAML library. */
     private String configValue(String section, String key) throws IOException {
         File config = new File(host.dataFolder, "config.yml");
-        if (!config.isFile()) return null;
+        return config.isFile() ? yamlValue(read(config), section, key) : null;
+    }
+
+    /**
+     * One scalar from block-style YAML, without a YAML library: a top-level {@code key}, or {@code key} one level
+     * under the top-level {@code section}. Handles what hand edits add: comments, quoted keys and values, a space
+     * before the colon, a byte order mark. Null when the key isn't there.
+     */
+    static String yamlValue(String text, String section, String key) {
         boolean inSection = false;
-        for (String line : read(config).split("\n")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+        for (String line : text.replace("﻿", "").replace("\r", "").split("\n")) {
+            String[] entry = yamlEntry(line);
+            if (entry == null) continue;
             boolean topLevel = !Character.isWhitespace(line.charAt(0));
-            if (topLevel) {
-                inSection = trimmed.equals(section + ":");
-                continue;
-            }
-            if (inSection && trimmed.startsWith(key + ":")) {
-                String value = trimmed.substring(key.length() + 1).trim();
-                if (value.length() >= 2 && (value.startsWith("'") || value.startsWith("\""))) value = value.substring(1, value.length() - 1);
-                return value;
+            if (section == null) {
+                if (topLevel && entry[0].equals(key)) return entry[1];
+            } else if (topLevel) {
+                inSection = entry[0].equals(section);
+            } else if (inSection && entry[0].equals(key)) {
+                return entry[1];
             }
         }
         return null;
+    }
+
+    /** {key, value} from one {@code key: value} line, quotes and comment removed; null for anything else. */
+    private static String[] yamlEntry(String line) {
+        String rest = line.trim();
+        if (rest.isEmpty() || rest.startsWith("#")) return null;
+        String key;
+        if (rest.startsWith("\"") || rest.startsWith("'")) {
+            int end = rest.indexOf(rest.charAt(0), 1);
+            if (end < 0) return null;
+            key = rest.substring(1, end);
+            rest = rest.substring(end + 1).trim();
+            if (!rest.startsWith(":")) return null;
+            rest = rest.substring(1);
+        } else {
+            int colon = rest.indexOf(':');
+            while (colon >= 0 && colon + 1 < rest.length() && !Character.isWhitespace(rest.charAt(colon + 1))) colon = rest.indexOf(':', colon + 1);
+            if (colon < 0) return null;
+            key = rest.substring(0, colon).trim();
+            rest = rest.substring(colon + 1);
+        }
+        String value = rest.trim();
+        if (value.startsWith("\"") || value.startsWith("'")) {
+            int end = value.indexOf(value.charAt(0), 1);
+            return new String[]{key, end < 0 ? value.substring(1) : value.substring(1, end)};
+        }
+        int comment = value.startsWith("#") ? 0 : value.indexOf(" #");
+        return new String[]{key, (comment < 0 ? value : value.substring(0, comment)).trim()};
     }
 
     // Helpers
