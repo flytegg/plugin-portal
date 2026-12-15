@@ -35,13 +35,14 @@ object PluginPortalSelfUpdateManager {
     }
 
     fun stopPeriodicCheck() {
+        updater()?.stop()
         periodic?.stop()
         periodic = null
     }
 
     /** A manual check can learn about a pull before the next scheduled check. */
-    fun checkForUpgrade(updater: SelfUpdate, channel: String): SelfUpdate.Decision {
-        val decision = updater.check(channel, true)
+    fun checkForUpgrade(updater: SelfUpdate, channel: String): SelfUpdate.Decision? {
+        val decision = updater.check(channel, true) ?: return null
         if (PluginPortalBase.latestVersion?.let(updater::isPulled) == true) {
             PluginPortalBase.updateIsAvailable = false
             PluginPortalBase.latestVersion = null
@@ -51,13 +52,13 @@ object PluginPortalSelfUpdateManager {
 
     /** Telemetry and the Discord webhook for a staged update; the join notice for one that isn't staged. */
     private fun report(decision: SelfUpdate.Decision?) {
-        val current = PluginPortalBase.plugin.description.version
         val target = decision?.target
         val staged = decision?.staged != null
         PluginPortalBase.updateIsAvailable = target != null && !staged
         PluginPortalBase.latestVersion = target?.version?.takeIf { PluginPortalBase.updateIsAvailable }
         when {
             target != null && staged -> {
+                val current = PluginPortalBase.plugin.description.version
                 ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
                 async {
                     ServerTelemetryManager.recordUpdateQueued(target.version)

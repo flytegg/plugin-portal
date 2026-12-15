@@ -2,10 +2,15 @@ package gg.flyte.pluginportal.bootstrap
 
 import com.sun.net.httpserver.HttpServer
 import gg.flyte.pluginportal.common.PluginPortalBase
+import gg.flyte.pluginportal.common.commands.UpgradeSubCommand
+import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
 import gg.flyte.pluginportal.common.managers.PeriodicCheck
 import gg.flyte.pluginportal.common.managers.PluginPortalSelfUpdateManager
 import gg.flyte.pluginportal.common.runtime.StagedUpdates
 import gg.flyte.pluginportal.common.types.enums.ServerType
+import net.kyori.adventure.audience.Audience
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetSocketAddress
@@ -993,7 +998,8 @@ class SelfUpdateTest {
         serve(manifest(listOf(entry("4.0.2", fix, path = "/fix")), bad = listOf("4.0.1"), updated = "2026-12-09T00:00:00Z"), null)
         routes["/fix"] = { it.respond(fix) }
         updater.recheck()
-        assertFailsWith<java.io.IOException> { updater.stage(old) }
+        val superseded = assertFailsWith<SelfUpdate.Superseded> { updater.stage(old) }
+        assertTrue("another" in superseded.message!!.lowercase() && "out of date" in superseded.message!!)
         assertContentEquals(fix, File(host.stagingDir, host.jarFile.name).readBytes())
     }
 
@@ -1207,6 +1213,84 @@ class SelfUpdateTest {
         updater.applyOwnPending()
         assertFalse(pending.exists())
         assertContentEquals(jar("4.0.0"), host.jarFile.readBytes())
+    }
+
+    @Test fun `shutdown cancels a manual download without waiting for the network`() {
+        val host = host("4.0.0", true, "velocity")
+        serve(manifest(emptyList()), null)
+        val updater = SelfUpdate(host).apply { boot() }
+        val update = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", update))), null)
+        val decision = updater.check("stable", true)
+        val waiting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        routes["/PluginPortal.jar"] = {
+            waiting.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            it.respond(update)
+        }
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val staged = executor.submit<File?> { updater.stage(decision) }
+            assertTrue(waiting.await(5, TimeUnit.SECONDS))
+            executor.submit {
+                PluginPortalSelfUpdateManager.stopPeriodicCheck()
+                updater.applyOwnPending()
+            }.get(2, TimeUnit.SECONDS)
+            release.countDown()
+            assertNull(staged.get(5, TimeUnit.SECONDS))
+            assertFalse(File(host.stagingDir, host.jarFile.name).exists())
+            assertContentEquals(jar("4.0.0"), host.jarFile.readBytes())
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun `report clears both parts of the join notice after an offer is withdrawn`() {
+        val host = host("4.0.0")
+        File(host.dataFolder, "config.yml").apply { parentFile.mkdirs(); writeText("EnabledFeatures: {AUTOMATICALLY_UPDATE_PPP: false}") }
+        serve(manifest(listOf(entry("4.0.1", jar("4.0.1")))), null)
+        val updater = SelfUpdate(host).apply { boot() }
+        val oldAvailable = PluginPortalBase.updateIsAvailable
+        val oldVersion = PluginPortalBase.latestVersion
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        try {
+            PluginPortalSelfUpdateManager.start(executor)
+            assertTrue(PluginPortalBase.updateIsAvailable)
+            assertEquals("4.0.1", PluginPortalBase.latestVersion)
+            serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
+            assertEquals(SelfUpdate.Action.NONE, updater.recheck()?.action)
+            PluginPortalSelfUpdateManager.start(executor)
+            assertFalse(PluginPortalBase.updateIsAvailable)
+            assertNull(PluginPortalBase.latestVersion)
+        } finally {
+            PluginPortalSelfUpdateManager.stopPeriodicCheck()
+            executor.shutdownNow()
+            PluginPortalBase.updateIsAvailable = oldAvailable
+            PluginPortalBase.latestVersion = oldVersion
+        }
+    }
+
+    @Test fun `a superseded manual offer gives a new check command without counting a download failure`() {
+        val host = host("4.0.0")
+        val bytes = jar("4.0.1")
+        serve(manifest(listOf(entry("4.0.1", bytes))), bytes)
+        val updater = SelfUpdate(host)
+        val old = updater.check("stable", true)
+        serve(manifest(emptyList(), bad = listOf("4.0.1")), null)
+        updater.recheck()
+        val before = ServerTelemetryManager.outcomes().selfUpdate
+        val lines = mutableListOf<String>()
+        val audience = object : Audience {
+            override fun sendMessage(message: Component) {
+                lines += PlainTextComponentSerializer.plainText().serialize(message)
+            }
+        }
+        UpgradeSubCommand().performUpgrade(audience, updater, old)
+        assertEquals(before, ServerTelemetryManager.outcomes().selfUpdate)
+        assertTrue("out of date" in lines.last() && "/pp upgrade" in lines.last(), lines.toString())
+        assertFalse("download" in lines.last())
     }
 
     // Fixtures

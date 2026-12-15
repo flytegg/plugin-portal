@@ -43,10 +43,10 @@ class UpgradeSubCommand {
 
         audience.sendInfo("Checking for updates...")
 
-        thread {
+        thread(isDaemon = true, name = "PluginPortal-upgrade") {
             try {
                 // The same signed-manifest check the bootstrap runs at startup, without the gradual rollout.
-                val decision = PluginPortalSelfUpdateManager.checkForUpgrade(updater, requestedChannel)
+                val decision = PluginPortalSelfUpdateManager.checkForUpgrade(updater, requestedChannel) ?: return@thread
                 val target = decision.target
                 if (target == null) {
                     return@thread if (decision.forced || updater.lastError() != null || decision.reason.startsWith("Self-update is off")) {
@@ -173,7 +173,7 @@ class UpgradeSubCommand {
         audience.sendMessage(message)
     }
     
-    private fun performUpgrade(audience: Audience, updater: SelfUpdate, decision: SelfUpdate.Decision) {
+    internal fun performUpgrade(audience: Audience, updater: SelfUpdate, decision: SelfUpdate.Decision) {
         val versionString = decision.target.version
 
         audience.sendMessage(
@@ -188,12 +188,13 @@ class UpgradeSubCommand {
         )
 
         try {
-            val currentVersion = PluginPortalBase.plugin.description.version
-            PluginPortalBase.plugin.logger.info("Downloading Plugin Portal update $currentVersion -> $versionString")
-            updater.stage(decision)
+            updater.stage(decision) ?: return
+            val currentVersion = updater.version()
             ServerTelemetryManager.recordSucceeded(ServerTelemetryManager.Change.SELF_UPDATE)
             DiscordWebhookNotifier.pluginPortalUpdated(currentVersion, versionString, automatic = false)
             sendUpgradeSuccess(audience, versionString)
+        } catch (e: SelfUpdate.Superseded) {
+            audience.sendFailure(e.message!!, "Check again with ", e.command)
         } catch (e: Exception) {
             ServerTelemetryManager.recordFailed(ServerTelemetryManager.Change.SELF_UPDATE, "download_failed")
             val reason = e.message ?: e::class.simpleName

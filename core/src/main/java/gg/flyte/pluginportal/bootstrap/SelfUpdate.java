@@ -181,6 +181,9 @@ public final class SelfUpdate {
     private volatile Decision last;
     private volatile String lastError;
     private final File pendingFile;
+    // Shutdown must serialize with disk changes without waiting for a manifest or JAR download.
+    private final Object publication = new Object();
+    private volatile boolean stopping;
     /** Only a release verified by this bootstrap may replace the installed file at shutdown. */
     private volatile Release pending;
     /** A file left by another process has no continuing owner approval. */
@@ -276,7 +279,7 @@ public final class SelfUpdate {
         try {
             Decision previous = last;
             Decision decision = check(installedChannel(host.version), false, stopped);
-            if (stopped.getAsBoolean()) return null;
+            if (decision == null || stopped.getAsBoolean()) return null;
             if (decision.action == Action.NONE) {
                 notified = null;
                 return previous != null && previous.target != null ? decision : null;
@@ -294,7 +297,7 @@ public final class SelfUpdate {
             } catch (IOException | RuntimeException alreadyLogged) {
                 // stage() logged why; the next check tries again.
             }
-            return stopped.getAsBoolean() ? null : decision;
+            return stopping || stopped.getAsBoolean() ? null : decision;
         } catch (Throwable t) {
             fail("Could not check for Plugin Portal updates: " + describe(t) + ". Plugin Portal checks again in about 12 hours.");
             return null;
@@ -331,7 +334,9 @@ public final class SelfUpdate {
      */
     public void failed() {
         try {
-            if (unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK) rollback();
+            synchronized (publication) {
+                if (unfinishedStarts() >= FAILED_STARTS_BEFORE_ROLLBACK) rollback();
+            }
         } catch (Throwable t) {
             fail("Could not restore the last working Plugin Portal JAR: " + describe(t));
         }
@@ -356,6 +361,7 @@ public final class SelfUpdate {
     }
 
     private Decision check(String channel, boolean manual, BooleanSupplier stopped) throws IOException, GeneralSecurityException {
+        if (stopping) return null;
         Map<String, PublicKey> keys = keys();
         if (keys.isEmpty()) {
             return remember(new Decision(Action.NONE, null, false, "Self-update is off: this build has no release keys."));
@@ -367,11 +373,13 @@ public final class SelfUpdate {
         Manifest manifest = parseManifest(signed.manifest);
         Set<String> failed = failedVersions();
         synchronized (stopped) {
-            if (stopped.getAsBoolean()) return null;
-            acceptNewest(manifest.updated);
-            last = null;
-            lastManifest = manifest;
-            reconcilePending(manifest, failed);
+            synchronized (publication) {
+                if (stopping || stopped.getAsBoolean()) return null;
+                acceptNewest(manifest.updated);
+                last = null;
+                lastManifest = manifest;
+                reconcilePending(manifest, failed);
+            }
         }
         lastError = null;
         return remember(decide(manifest, host.version, channel, autoUpdate(), manual, installId(), failed,
@@ -469,19 +477,38 @@ public final class SelfUpdate {
         log(Level.WARNING, "Removed " + name + " from pending updates because " + reason + ".");
     }
 
+    public static final class Superseded extends IOException {
+        public final String command;
+
+        Superseded(String command) {
+            super("Another check ran, so this update offer is out of date.");
+            this.command = "/" + command + " upgrade";
+        }
+    }
+
+    /** Stop outstanding checks and downloads from changing any files after shutdown. */
+    public void stop() {
+        synchronized (publication) {
+            stopping = true;
+        }
+    }
+
     /** Downloads, checks and stages the decision's target. Throws with a reason when it can't. */
     public synchronized File stage(Decision decision) throws IOException {
         return stage(decision, () -> false);
     }
 
     private File stage(Decision decision, BooleanSupplier stopped) throws IOException {
-        if (decision != last) throw new IOException("The update changed. Run /" + host.command + " upgrade again.");
         Release release = decision.target;
-        if (pending != null && pending.sha256.equals(release.sha256)) {
-            stagedHere = true;
-            log(Level.INFO, "Plugin Portal " + release.version + " is already staged. It loads on the next restart.");
-            decision.staged = pendingFile;
-            return pendingFile;
+        synchronized (publication) {
+            if (stopping || stopped.getAsBoolean()) return null;
+            if (decision != last) throw new Superseded(host.command);
+            if (pending != null && pending.sha256.equals(release.sha256)) {
+                stagedHere = true;
+                log(Level.INFO, "Plugin Portal " + release.version + " is already staged. It loads on the next restart.");
+                decision.staged = pendingFile;
+                return pendingFile;
+            }
         }
         try {
             host.stagingDir.mkdirs();
@@ -491,14 +518,16 @@ public final class SelfUpdate {
                 checkJar(part, release, host.platform, host.minecraft, host.java);
                 // The timer stops under this same lock. Never hold it across a network read.
                 synchronized (stopped) {
-                    if (stopped.getAsBoolean()) return null;
-                    move(part, pendingFile);
-                    pending = release;
-                    stagedHere = true;
-                    try {
-                        rememberPrevious();
-                    } catch (IOException e) {
-                        fail("Could not save the rollback copy of Plugin Portal " + host.version + ": " + describe(e));
+                    synchronized (publication) {
+                        if (stopping || stopped.getAsBoolean()) return null;
+                        move(part, pendingFile);
+                        pending = release;
+                        stagedHere = true;
+                        try {
+                            rememberPrevious();
+                        } catch (IOException e) {
+                            fail("Could not save the rollback copy of Plugin Portal " + host.version + ": " + describe(e));
+                        }
                     }
                 }
             } finally {
@@ -515,7 +544,9 @@ public final class SelfUpdate {
 
     /** Velocity and Sponge leave updates revocable until shutdown, even after an unclean stop. */
     public void applyOwnPending() {
-        if (host.applyOwnPending && pending != null) installPending();
+        synchronized (publication) {
+            if (host.applyOwnPending && pending != null) installPending();
+        }
     }
 
     private boolean installPending() {
