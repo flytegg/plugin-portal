@@ -1,0 +1,44 @@
+DownloadPlatforms:
+  # Platforms listed here will be ignored for plugin downloads.
+  # Example:
+  # Disabled:
+  #   - SPIGOTMC
+  #   - HANGAR
+  Disabled: []
+
+UpdateAll:
+  # Plugin names that /pp updateAll skips. Names match /pp list and ignore case.
+  # /pp update <name> still updates a listed plugin.
+  # Example:
+  # Exclude:
+  #   - ViaVersion
+  Exclude: []
+
+JarNames:
+  # Use {plugin-name}, {source} and {version}. Plugin Portal adds .jar if needed.
+  Format: "[PP] {plugin-name} ({source}).jar"
+  # Rename the JARs Plugin Portal named when the server stops. Spigot cannot report a stop, so it keeps names.
+  # A rename never overwrites a file.
+  RenameExisting: true
+  # The first group that lists a plugin wins. Names match /pp list and ignore case.
+  # Groups:
+  #   Network:
+  #     Format: "{plugin-name}-{version}.jar"
+  #     Plugins:
+  #       - ViaVersion
+  Groups: {}
+
+Telemetry:
+  # At startup and when a Plugin Portal update is queued, sends a random server ID,
+  # Plugin Portal, server, Minecraft and Java versions, platform, plugin counts,
+  # and install and update totals by outcome. No plugin names or license key data.
+  Enabled: true
+
+DiscordWebhook:
+  # Optional Discord webhook URL for install, update, platform-switch, and PluginPortal update notifications.
+  Url: ""
+
+RemoteControl:
+  # Enable explicitly with /pp control enable (or /ppv control enable) in this console.
+  # Approval covers plugin changes from both the account dashboard and network controllers.
+  AllowWrites: false
