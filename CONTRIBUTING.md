@@ -5,7 +5,7 @@ Thanks for working on Plugin Portal.
 ## Development
 
 - Use the Gradle wrapper included in this repository.
-- Keep plugin changes scoped to `plugin/` and shared runtime code in `common/`.
+- Keep shared services in `core/`, platform APIs in `platforms/bukkit/` or `platforms/velocity/`, and packaging in `distribution/`. `build-logic/` holds Gradle conventions. `plugin/` keeps compatibility task aliases.
 - Do not commit built JARs, server run folders, API keys, or local config files.
 - Public plugin builds should use production Plugin Portal endpoints by default.
 - Localhost API/socket URLs should require the development flag, for example `-Dpluginportal.dev=true`.
@@ -16,13 +16,13 @@ Thanks for working on Plugin Portal.
 The API endpoint configuration is located in:
 
 ```text
-common/src/main/kotlin/gg/flyte/pluginportal/common/util/HttpInfo.kt
+core/src/main/kotlin/gg/flyte/pluginportal/common/util/HttpInfo.kt
 ```
 
 Release builds use:
 
-- API: `https://v3.pluginportal.link`
-- WebSocket: `wss://v3.pluginportal.link`
+- API: `https://api.pluginportal.link` (`https://v3.pluginportal.link` serves the same API for 3.x installs)
+- WebSocket: `wss://api.pluginportal.link`
 - Dashboard/editor links: `https://pluginportal.link`
 
 Local development uses localhost only when the server starts with:
@@ -62,7 +62,7 @@ Run tests:
 Build the release JAR:
 
 ```bash
-./gradlew :plugin:shadowJar
+./gradlew :distribution:shadowJar
 ```
 
 Run a local Paper test server:
@@ -80,7 +80,18 @@ Run the automated Paper startup and command smoke test:
 This starts a disposable Paper 1.21.11 server. It checks startup, command aliases,
 command help, list options, flag order, compatible Modrinth downloads, explicit
 reinstall, and bulk-update exclusions. It stops the server and removes the test
-folder. It requires Bun, internet access, and a healthy public API.
+folder. It requires Bun and internet access.
+
+The smoke test uses the local dev API at `http://localhost:3001` with
+`-Dpluginportal.dev=true`. Run `make seed` and `make up` in the workspace first.
+To use the production API instead, opt in explicitly:
+
+```bash
+./gradlew :plugin:paperSmoke -PsmokeApi=production
+PP_SMOKE_API=production bun scripts/smoke-run-paper.ts --server-jar /path/to/server.jar
+```
+
+CI opts in to production because it has no local API.
 
 To check an existing legacy Paper server JAR without changing its server folder:
 
@@ -107,7 +118,6 @@ then runs the read-only command checks. It skips successful install/update check
 Do not report that mode as full install support. The 26.3 production API passed the full check after the version-table update
 and marketplace metadata refresh.
 
-To test a separately started local API at `http://localhost:3001`, add `--dev`.
 The local API must contain compatible marketplace releases. The test does not
 start or seed the API. Public builds use production unless the development JVM
 property is set.
@@ -115,19 +125,50 @@ property is set.
 To check that an existing installation survives a JAR replacement:
 
 ```bash
-PAPER_JAVA_HOME=/path/to/jdk25 bun scripts/smoke-in-place-upgrade.ts 3.8.7 3.8.9 --server-jar /path/to/paper-26.3.jar --dev
+PAPER_JAVA_HOME=/path/to/jdk21 bun scripts/smoke-in-place-upgrade.ts 3.8.7 --server-jar /path/to/paper.jar
 ```
 
-This runs the released JAR first, installs ViaVersion, replaces only Plugin Portal,
-and checks the saved installation after restart.
+This runs the released JAR first, installs four plugins and blacklists one, replaces
+only Plugin Portal, then checks list, blacklist, update, uninstall, config and tracking
+after restart. It uses the local API by default; set `PP_SMOKE_API=production` to use
+production.
 
 The built plugin JAR is written to `out/PluginPortal-<version>.jar`.
+ProGuard removes unused library classes from it (`:distribution:shrinkJar`, run by
+`shadowJar`). It does not rename or change our own code. If a library loads a class by
+reflection, add a keep rule to `distribution/proguard-rules.pro`.
+
+## Chat gallery
+
+Use the chat gallery to review chat design from images. Run:
+
+```bash
+./gradlew :platforms:bukkit:chatGallery
+```
+
+The command runs real commands as an op player and as the console under MockBukkit. A loopback fake API answers them, so nothing leaves the machine. Each scenario's components go to `platforms/bukkit/build/chat-gallery/<scenario>.json`. `scripts/render-chat.py` then draws them as Minecraft Java chat in `platforms/bukkit/build/chat-gallery/png/`, with `index.png` as a contact sheet. Each image shows the chat, the hover and click targets, and each tooltip.
+
+The renderer needs only Python 3. On first run it downloads the official client from Mojang into `.cache/minecraft-font/` (gitignored) for the font and tooltip textures. Do not commit those files. Set `MC_VERSION` to render with another client version. Add scenarios in `ChatGalleryCapture.kt` and fixtures in `FakePortalApi.kt`. `./gradlew test` skips the gallery.
+
+## Full network integration
+
+With this repository beside `plugin-portal-api/` and OrbStack running:
+
+```bash
+./gradlew :distribution:shadowJar
+cd ../plugin-portal-api
+bun run smoke:network
+```
+
+The smoke runner starts isolated MongoDB, Redis, Paper, Velocity, the API, and a local Durable Object relay. It uses disposable credentials and real catalog downloads. It checks linking, permissions, one-use tickets, offline handling, inventory, artifact hashes, deduplication, blacklist enforcement, updates, restarts, and removal. It cleans up only its own containers. Failure logs are retained in the printed temporary folder.
+
+To use another local API in a container, pass both `-Dpluginportal.dev=true` and `-Dpluginportal.apiUrl=http://host.docker.internal:<port>`. Production builds ignore the override. Never use production credentials for smoke runs.
 
 ## Version Information
 
 The current plugin version is defined in `gradle.properties`.
 
-The build process automatically updates the version in `plugin.yml`.
+The build expands that version into both `plugin.yml` and `velocity-plugin.json`.
 
 Plugin Portal now builds one public JAR:
 
@@ -135,7 +176,7 @@ Plugin Portal now builds one public JAR:
 PluginPortal-<version>.jar
 ```
 
-Premium features are controlled by runtime entitlement and server-side API enforcement, not by a separate premium artifact.
+Local management is free. Paid network access is enforced by the hosted API and relay. Universal 4.x downloads are identical for every account; older releases retain their legacy download compatibility.
 
 ## Local Minecraft Panel
 

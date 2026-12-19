@@ -143,7 +143,9 @@ Options:
   --skip-build            Use existing out/PluginPortal-<version>.jar.
   --keep-runs             Keep temporary server directories.
   --strict-sha            Fail if staged update jar SHA differs from local out/ artifact.
-  --api <url>             Plugin Portal API base. Default: https://v3.pluginportal.link.
+  --api <url>             Plugin Portal API base. Default: http://localhost:3001 (the local dev
+                          API). Local runs use host networking and -Dpluginportal.dev=true.
+                          Pass --api https://v3.pluginportal.link only for release checks.
 
 Runtime ids:
   ${runtimes.map((runtime) => runtime.id).join("\n  ")}
@@ -162,7 +164,7 @@ Scenario ids:
     keepRuns: false,
     includeOptional: false,
     strictSha: false,
-    apiBase: "https://v3.pluginportal.link",
+    apiBase: "http://localhost:3001",
   };
 
   for (let index = 0; index < values.length; index++) {
@@ -181,7 +183,7 @@ Scenario ids:
     else fail(`Unknown argument: ${value}`);
   }
 
-  if (!parsed.version.match(/^\d+\.\d+\.\d+$/)) fail("--version must be a stable x.y.z version.");
+  if (!parsed.version.match(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/)) fail("--version must be an x.y.z or x.y.z-prerelease version.");
   if (!parsed.previousVersion.match(/^\d+\.\d+\.\d+$/)) fail("--previous-version must be a stable x.y.z version.");
   if (parsed.runtimes.length === 0) {
     parsed.runtimes = runtimes
@@ -190,7 +192,12 @@ Scenario ids:
   }
   if (parsed.scenarios.length === 0) parsed.scenarios = ["fresh-noauth", "beta-upgrade"];
   parsed.scenarios = [...new Set(parsed.scenarios)];
+  parsed.apiBase = parsed.apiBase.replace(/\/$/, "");
   return parsed;
+}
+
+function isLocalApi() {
+  return ["localhost", "127.0.0.1"].includes(new URL(args.apiBase).hostname);
 }
 
 function parseRuntime(value: string): RuntimeId {
@@ -302,6 +309,8 @@ async function startServer(runtime: Runtime, serverJar: string, plugins: string[
     "run",
     "--rm",
     "-i",
+    // Local runs reach the dev API on the host; server-port=0 avoids port clashes.
+    ...(isLocalApi() ? ["--network", "host"] : []),
     "-v",
     `${dir}:/server`,
     "-w",
@@ -310,6 +319,7 @@ async function startServer(runtime: Runtime, serverJar: string, plugins: string[
     "java",
     "-Xms1G",
     "-Xmx2G",
+    ...(isLocalApi() ? ["-Dpluginportal.dev=true", `-Dpluginportal.apiUrl=${args.apiBase}`] : []),
     "-jar",
     "server.jar",
   ], { stdio: ["pipe", "pipe", "pipe"] });
