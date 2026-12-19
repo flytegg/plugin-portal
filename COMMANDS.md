@@ -199,7 +199,7 @@ Use `JarNames` in `config.yml` to name marketplace downloads. This example gives
 ```yaml
 JarNames:
   Format: "[PP] {plugin-name} ({source}).jar"
-  RenameExisting: true
+  RenameExisting: false
   Groups:
     Network:
       Format: "{plugin-name}-{version}.jar"
@@ -211,10 +211,10 @@ The first group that lists a plugin wins. Use names from `/pp list`. Capitalizat
 Plugin Portal adds `.jar` if needed. Choose a pattern that gives each plugin a unique name.
 
 Run `/pp reload` to use new names for future installs. An update keeps the installed filename until the server applies it.
-When the server or proxy stops, Plugin Portal renames the files it named. Set `RenameExisting` to `false` to keep current names. It waits for the stop because a running plugin can still read its JAR by the old name.
+Existing files keep their names unless you set `RenameExisting` to `true`. Then, when the server or proxy stops, Plugin Portal renames every JAR it tracks, including files you added or named yourself. It waits for the stop because a running plugin can still read its JAR by the old name.
 Spigot cannot report a stop, so on Spigot existing files keep their names. New installs still use the format.
 A file with a staged update keeps its name until a stop after the server applies the update.
-Plugin Portal names a file when it installs it or when you run `/pp recognize` or `/pp recognizeAll`. A file you named stays as it is if you added it by hand, renamed it, or Plugin Portal found it on first start.
+When Plugin Portal skips a rename, the console says why.
 A rename never overwrites a file. If the destination exists, check the console and resolve the conflict by hand.
 Plugin Portal does not use a filename that an external plugin uses.
 

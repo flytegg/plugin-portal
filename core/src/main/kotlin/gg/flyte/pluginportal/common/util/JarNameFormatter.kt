@@ -6,7 +6,7 @@ import java.io.File
 
 internal class JarNames(
     private val format: String = JarNameFormatter.LEGACY_FORMAT,
-    val renameExisting: Boolean = true,
+    val renameExisting: Boolean = false,
     private val formats: Map<String, String> = emptyMap(),
 ) {
     fun template(name: String) = formats[name] ?: format
@@ -40,7 +40,7 @@ internal class JarNames(
                     else if (formats.putIfAbsent(name, template) != null) warn("Ignoring duplicate $name in $path. The first group wins.")
                 }
             }
-            return JarNames(format ?: JarNameFormatter.LEGACY_FORMAT, rename ?: true, formats)
+            return JarNames(format ?: JarNameFormatter.LEGACY_FORMAT, rename ?: false, formats)
         }
     }
 }

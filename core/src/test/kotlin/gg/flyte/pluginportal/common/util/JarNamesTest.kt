@@ -38,7 +38,7 @@ class JarNamesTest {
         val warnings = mutableListOf<String>()
         val names = JarNames.parse(mapOf("Format" to " ", "RenameExisting" to "no", "Groups" to true), warnings::add)
         assertEquals("[PP] {plugin-name} ({source}).jar", names.template("Example"))
-        assertEquals(true, names.renameExisting)
+        assertEquals(false, names.renameExisting, "renaming existing files is off unless the owner turns it on")
         assertEquals(3, warnings.size)
     }
 }

@@ -616,6 +616,7 @@ class ManagedPluginsTest {
         val previous = runtime.config.get("JarNames")
         try {
             runtime.config.set("JarNames.Format", format)
+            runtime.config.set("JarNames.RenameExisting", true)
             runtime.saveConfig()
             Config.reload()
             block()
@@ -694,8 +695,9 @@ class ManagedPluginsTest {
         }
     }
 
+    // 2026-12-19: Zoriot's JARs, found in his folder, never took his format. With RenameExisting on, every tracked JAR does.
     @Test
-    fun `only JARs Plugin Portal named take the configured name`() {
+    fun `every JAR Plugin Portal tracks takes the configured name, however it got there`() {
         premium()
         publish("Fixture", "1.0")
         publish("Renamed", "1.0")
@@ -717,8 +719,8 @@ class ManagedPluginsTest {
             LocalPluginCache.applyConfiguredNames()
             assertEquals("Fixture-1.0.jar", jars("Fixture").keys.single().name)
             assertEquals("Found-1.0.jar", jars("Found").keys.single().name)
-            assertEquals("Renamed-admin.jar", jars("Renamed").keys.single().name, "a file the admin renamed keeps its name")
-            assertNull(records("Renamed").single().fileName)
+            assertEquals("Renamed-1.0.jar", jars("Renamed").keys.single().name, "a file the admin renamed takes the format too")
+            assertEquals("Renamed-1.0.jar", records("Renamed").single().fileName)
         }
     }
 

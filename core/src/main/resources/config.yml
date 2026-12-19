@@ -17,9 +17,9 @@ UpdateAll:
 JarNames:
   # Use {plugin-name}, {source} and {version}. Plugin Portal adds .jar if needed.
   Format: "[PP] {plugin-name} ({source}).jar"
-  # Rename the JARs Plugin Portal named when the server stops. Spigot cannot report a stop, so it keeps names.
-  # A rename never overwrites a file.
-  RenameExisting: true
+  # true: when the server stops, rename every JAR Plugin Portal tracks to these names. Spigot cannot report a stop,
+  # so it keeps names. A rename never overwrites a file.
+  RenameExisting: false
   # The first group that lists a plugin wins. Names match /pp list and ignore case.
   # Groups:
   #   Network:

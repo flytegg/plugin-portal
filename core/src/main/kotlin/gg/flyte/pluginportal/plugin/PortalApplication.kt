@@ -62,8 +62,11 @@ object PortalApplication {
         PluginPortalBase.onDisable()
         runtime.close()
         // After Velocity and Sponge apply staged updates, and only once no plugin task can still change files.
-        if (runtime.serverStopping && runtime.executor.isTerminated && networkStopped) {
-            LocalPluginCache.applyConfiguredNames()
+        if (!Config.jarNames.renameExisting) return
+        when {
+            !runtime.serverStopping -> runtime.logger.info("Kept JAR names: the server did not report a full stop. Names change when the whole server stops.")
+            !runtime.executor.isTerminated || !networkStopped -> runtime.logger.info("Kept JAR names for now: a Plugin Portal task was still running.")
+            else -> LocalPluginCache.applyConfiguredNames()
         }
     }
 }

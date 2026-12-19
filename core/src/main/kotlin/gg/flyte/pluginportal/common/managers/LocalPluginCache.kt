@@ -247,27 +247,37 @@ object LocalPluginCache : PluginCache<LocalPlugin>() {
     }
 
     /**
-     * Renames the JARs Plugin Portal named to their configured names. Call it only as the server stops. Plugins that
+     * With RenameExisting on, renames every JAR Plugin Portal tracks to its configured name, however it got there.
+     * It is off by default because it renames files owners named. Call it only as the server stops. Plugins that
      * stop after Plugin Portal keep reading classes from the JAR they already opened; only one that reopens its JAR
      * by path while it stops misses it. Untested on Windows, which can refuse to rename an open file.
      * A rename is a plugin change that never waits for another: if one is still running, the names change at a later stop.
      */
     fun applyConfiguredNames() {
         if (!Config.jarNames.renameExisting) return
-        val ran = PluginModificationManager.tryExclusive(::renameOwnedJars)
+        val ran = PluginModificationManager.tryExclusive(::renameTrackedJars)
         if (!ran) logger.info("Kept JAR names for now: a plugin change was still running.")
     }
 
-    private fun renameOwnedJars() {
-        val owners = mapNotNull { plugin ->
-            val request = plugin.fileName?.let { File(pluginsFolder, it) }?.takeIf(File::isFile)?.let(plugin::renameRequest)
-                ?.takeIf { it.targetName != it.source.name } ?: return@mapNotNull null
-            // Hashed now, not from the startup cache: the file may have been replaced by hand since.
-            request.takeIf { HashType.SHA256.hashOrNull(it.source).equals(plugin.sha256, ignoreCase = true) }?.let { it to plugin }
+    private fun renameTrackedJars() {
+        // Hashed now, not from the startup cache: a file may have been replaced by hand since. Each JAR is hashed at
+        // most once, and only when a plugin's recorded file doesn't settle it.
+        val byHash by lazy { pluginsFolder.listPluginJars().orEmpty().groupBy { HashType.SHA256.hashOrNull(it)?.lowercase() } }
+        val requests = mapNotNull { plugin ->
+            if (plugin.isPluginPortal || plugin.manualUpdateUnresolved) return@mapNotNull null
+            val recorded = plugin.fileName?.let { File(pluginsFolder, it) }?.takeIf(File::isFile)
+            if (recorded?.name == Config.jarNames.fileName(plugin.name, plugin.platform, plugin.version)) return@mapNotNull null
+            val file = recorded?.takeIf { HashType.SHA256.hashOrNull(it).equals(plugin.sha256, ignoreCase = true) }
+                ?: byHash[plugin.sha256.lowercase()]?.firstOrNull()
+            if (file == null) {
+                logger.info("Kept ${plugin.name}'s JAR name: no file in the plugins folder matches the JAR Plugin Portal tracks.")
+                return@mapNotNull null
+            }
+            plugin.renameRequest(file)?.takeIf { it.targetName != file.name }?.let { it to plugin }
         }
-        val renamed = renameManagedJars(owners.map { it.first })
+        val renamed = renameManagedJars(requests.map { it.first })
         renamed.forEach { (source, target) ->
-            val plugin = owners.first { it.first.source.canonicalFile == source }.second
+            val plugin = requests.first { it.first.source.canonicalFile == source }.second
             remove(plugin)
             add(plugin.copy(fileName = target.name))
         }
