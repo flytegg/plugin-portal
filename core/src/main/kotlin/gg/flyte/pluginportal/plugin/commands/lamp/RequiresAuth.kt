@@ -15,9 +15,11 @@ class RequiresAuthValidator : CommandCondition<PortalCommandActor> {
         // Will `return` if it does not have a @RequiresAuth annotation
         context.command().annotations().get(RequiresAuth::class.java) ?: return
 
-        if (!PortalApplication.isAuthed() && !PortalApplication.refreshEntitlement()) {
-            throw LampExceptionHandler.UnauthenticatedException()
-        }
+        if (PortalApplication.isAuthed()) return
+
+        // Commands run on the server thread, so the key is checked in the background; the next try uses its answer.
+        PortalApplication.refreshEntitlementInBackground()
+        throw LampExceptionHandler.UnauthenticatedException()
 
     }
 }

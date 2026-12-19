@@ -10,7 +10,8 @@ import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
 
 class EntitlementManager(private val plugin: PortalRuntime) {
-    private var state: EntitlementState = EntitlementState.MissingKey
+    @Volatile private var state: EntitlementState = EntitlementState.MissingKey
+    private val checking = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private data class PremiumValidationResponse(val valid: Boolean?, val message: String?)
 
@@ -68,6 +69,23 @@ class EntitlementManager(private val plugin: PortalRuntime) {
         API.enableAuthenticatedClient(apiKey)
         state = validate(apiKey)
         return state
+    }
+
+    /**
+     * Checks the key on a worker thread, one check at a time, and returns at once. Startup and Premium commands use
+     * it: they run on the server thread, and waiting there on the API froze servers while a license vendor was down
+     * (2026-12-19). Until the answer arrives, a configured key reads as not verified.
+     */
+    fun refreshInBackground() {
+        if (Config.getApiKey().isNullOrBlank()) {
+            state = EntitlementState.MissingKey
+            return
+        }
+        if (!checking.compareAndSet(false, true)) return
+        if (state == EntitlementState.MissingKey) state = EntitlementState.ApiUnavailable("not checked yet")
+        plugin.executor.execute {
+            try { refresh() } finally { checking.set(false) }
+        }
     }
 
     fun hasPremiumAccess(): Boolean = state is EntitlementState.Valid

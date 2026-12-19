@@ -23,8 +23,12 @@ class EntitlementManagerTest {
     @TempDir lateinit var root: File
     private var status = 200
     private var body = """{"valid":true}"""
+    private val requests = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var held: java.util.concurrent.CountDownLatch? = null
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/premium/validate") { exchange ->
+            requests.incrementAndGet()
+            held?.await(5, java.util.concurrent.TimeUnit.SECONDS)
             val bytes = body.toByteArray()
             exchange.sendResponseHeaders(status, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
@@ -62,6 +66,25 @@ class EntitlementManagerTest {
         Config.init(runtime)
         Config.setApiKey("fixture-key")
         return EntitlementManager(runtime)
+    }
+
+    // 2026-12-19: the key check waited on a slow API on the server thread and Paper's watchdog dumped the server.
+    @Test fun `a background check returns at once, sends one request at a time, and its answer arrives later`() {
+        val entitlement = manager()
+        held = java.util.concurrent.CountDownLatch(1)
+
+        val started = System.nanoTime()
+        entitlement.refreshInBackground()
+        entitlement.refreshInBackground()
+        assertTrue(System.nanoTime() - started < 1_000_000_000, "returned without waiting for the API")
+        assertFalse(entitlement.hasPremiumAccess())
+        assertEquals("Free (key not verified)", entitlement.planLabel())
+
+        held!!.countDown()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!entitlement.hasPremiumAccess() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertTrue(entitlement.hasPremiumAccess())
+        assertEquals(1, requests.get())
     }
 
     @Test fun `an API outage keeps premium locked without calling the key invalid, and the next check recovers`() {

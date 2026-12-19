@@ -30,7 +30,7 @@ object PortalApplication {
         Config.init(runtime)
         entitlement = EntitlementManager(runtime)
         entitlement.loadConfiguredKey()
-        entitlement.refresh()
+        entitlement.refreshInBackground()
         PluginPortalBase.load(runtime, PluginPortalBase.PluginPortalInfo(
             runtime.jarFile, ::isAuthed, ::refreshEntitlement,
         ), arrayOf(
@@ -44,6 +44,7 @@ object PortalApplication {
     fun isAuthed() = entitlement.hasPremiumAccess()
     fun planLabel() = entitlement.planLabel()
     fun refreshEntitlement() = entitlement.refresh() is EntitlementState.Valid
+    fun refreshEntitlementInBackground() = entitlement.refreshInBackground()
     fun needsKey() = entitlement.needsKey()
 
     /** A Premium command's refusal: why, and the account page when the owner needs a key. */
