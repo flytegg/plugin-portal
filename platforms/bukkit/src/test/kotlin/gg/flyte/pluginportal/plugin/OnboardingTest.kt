@@ -95,6 +95,31 @@ class OnboardingTest {
         assertFalse(again.any { "recognized" in it }, "it runs once per server")
     }
 
+    // 2026-12-19: the startup key check moved off the server thread, and recognition skipped paying owners
+    // whenever it read the answer before it came back.
+    @Test
+    fun `the first start waits for the startup key check and sends no second one`() {
+        handInstalled()
+        api.validKey = "pp_fixture_premium"
+        gg.flyte.pluginportal.common.Config.setApiKey("pp_fixture_premium")
+        val held = java.util.concurrent.CountDownLatch(1)
+        api.premiumHeld = held
+        try {
+            PortalApplication.refreshEntitlementInBackground()
+            val onboarding = Thread { Onboarding.runAtStartup() }.apply { start() }
+            onboarding.join(300)
+            assertTrue(onboarding.isAlive, "recognition waits for the key check's answer")
+            held.countDown()
+            onboarding.join(5_000)
+        } finally {
+            held.countDown()
+            api.premiumHeld = null
+        }
+
+        assertEquals("1.0", LocalPluginCache.single { it.name == "Fixture" }.version)
+        assertEquals(1, api.requests.count { it == "/premium/validate" })
+    }
+
     @Test
     fun `with the API down it warns once and tries again next start`() {
         handInstalled()

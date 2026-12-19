@@ -31,8 +31,8 @@ object Onboarding {
             ServerTelemetryManager.pluginCounts = scan.tracked to scan.untracked.size
             if (done || !Features.RECOGNISE.isEnabled()) return
             // Recognition is Premium, and onboarding never advertises it (Dawson, 2026-12-08). Without a key it
-            // stays silent and runs on the first start after a key is added.
-            if (!PortalApplication.isAuthed()) return
+            // stays silent and runs on the first start after a key is added. The startup key check may still be running.
+            if (!PortalApplication.awaitAuthed()) return
 
             val recognition = Recognize.recognize(scan.untracked, channel = null, renameFiles = false)
                 ?: return runtime.logger.warning("Could not reach the Plugin Portal catalog to recognize your plugins. Plugin Portal tries again on the next start.")

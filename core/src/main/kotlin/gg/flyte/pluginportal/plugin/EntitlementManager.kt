@@ -8,10 +8,12 @@ import gg.flyte.pluginportal.common.util.HttpInfo
 import gg.flyte.pluginportal.common.util.PortalHttp
 import gg.flyte.pluginportal.common.util.PortalHttp.postJson
 import gg.flyte.pluginportal.common.runtime.PortalRuntime
+import java.util.concurrent.CompletableFuture
 
 class EntitlementManager(private val plugin: PortalRuntime) {
     @Volatile private var state: EntitlementState = EntitlementState.MissingKey
-    private val checking = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** The background check running now, or the last one. */
+    @Volatile private var check: CompletableFuture<*> = CompletableFuture.completedFuture(null)
 
     private data class PremiumValidationResponse(val valid: Boolean?, val message: String?)
 
@@ -81,14 +83,20 @@ class EntitlementManager(private val plugin: PortalRuntime) {
             state = EntitlementState.MissingKey
             return
         }
-        if (!checking.compareAndSet(false, true)) return
-        if (state == EntitlementState.MissingKey) state = EntitlementState.ApiUnavailable("not checked yet")
-        plugin.executor.execute {
-            try { refresh() } finally { checking.set(false) }
+        synchronized(this) {
+            if (!check.isDone) return
+            if (state == EntitlementState.MissingKey) state = EntitlementState.ApiUnavailable("not checked yet")
+            check = CompletableFuture.runAsync(::refresh, plugin.executor)
         }
     }
 
     fun hasPremiumAccess(): Boolean = state is EntitlementState.Valid
+
+    /** For work already off the server thread, such as first-start recognition: waits for a running check's answer. */
+    fun awaitPremiumAccess(): Boolean {
+        check.join()
+        return hasPremiumAccess()
+    }
 
     /** No key, or one the API refused, so the owner needs one from their account. An outage says nothing about the key. */
     fun needsKey(): Boolean = state == EntitlementState.MissingKey || state is EntitlementState.Invalid

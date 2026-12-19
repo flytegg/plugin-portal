@@ -54,6 +54,8 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
     @Volatile var tamperDownloads = false
     /** Answers every search with HTTP 503, as the API does while it is down. */
     @Volatile var searchDown = false
+    /** While set, the key check waits for it, as it did while a license vendor was down. */
+    @Volatile var premiumHeld: java.util.concurrent.CountDownLatch? = null
     /** Every request path, in arrival order, so tests can prove a call did or did not happen. */
     val requests = java.util.concurrent.ConcurrentLinkedQueue<String>()
     val telemetry = java.util.concurrent.ConcurrentHashMap<String, JsonObject>()
@@ -158,6 +160,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
                 "latest" to mapOf("version" to SELF_UPDATE_VERSION, "channel" to "stable", "downloadUrl" to "$url/missing.jar", "changelog" to null),
             ))
             path == "/premium/validate" -> {
+                premiumHeld?.await()
                 val valid = validKey.isNotEmpty() && exchange.requestHeaders.getFirst("x-api-key") == validKey
                 exchange.json(mapOf("valid" to valid, "message" to if (valid) null else "This key is not valid for premium features."))
             }

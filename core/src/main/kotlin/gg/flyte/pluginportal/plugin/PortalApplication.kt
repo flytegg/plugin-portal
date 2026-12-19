@@ -42,6 +42,7 @@ object PortalApplication {
     }
 
     fun isAuthed() = entitlement.hasPremiumAccess()
+    fun awaitAuthed() = entitlement.awaitPremiumAccess()
     fun planLabel() = entitlement.planLabel()
     fun refreshEntitlement() = entitlement.refresh() is EntitlementState.Valid
     fun refreshEntitlementInBackground() = entitlement.refreshInBackground()
