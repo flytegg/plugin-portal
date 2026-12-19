@@ -1020,8 +1020,8 @@ class ManagedPluginsTest {
     @Test
     fun `every install command offered after a refusal pastes into the real parser and installs`() {
         // Its only stable build is for another Minecraft version; the beta fits this server.
-        catalog("BetaOnly", version("BetaOnly", "1.1-beta", channel = "beta"), version("BetaOnly", "1.0", minecraft = listOf("1.8.8"), released = 1))
-        catalog("OldMinecraft", version("OldMinecraft", "1.0", minecraft = listOf("1.8.8")))
+        catalog("BetaOnly", version("BetaOnly", "1.1-beta", channel = "beta"), version("BetaOnly", "1.0", minecraft = TestServer.otherMinecraft, released = 1))
+        catalog("OldMinecraft", version("OldMinecraft", "1.0", minecraft = TestServer.otherMinecraft))
 
         // The API's override becomes the plugin's flag: --channel beta stays, --force is --ignoreMinecraftVersion.
         for ((name, flags) in listOf("BetaOnly" to " --channel release", "OldMinecraft" to "")) {
@@ -1082,9 +1082,9 @@ class ManagedPluginsTest {
         publish("Legacy", "1.0")
         console("pp install Legacy")
         TestServer.fixtures.removeIf { it.name == "Legacy" }
-        catalog("Legacy", version("Legacy", "2.0", minecraft = listOf("1.8.8"), released = 2_000_000_000_000), version("Legacy", "1.0", released = 1))
+        catalog("Legacy", version("Legacy", "2.0", minecraft = TestServer.otherMinecraft, released = 2_000_000_000_000), version("Legacy", "1.0", released = 1))
 
-        // A plain update keeps the check: 2.0 lists only 1.8.8, so 1.0 stays.
+        // A plain update keeps the check: 2.0 doesn't list this server's Minecraft line, so 1.0 stays.
         val plain = text(console("pp update Legacy"))
         assertEquals("1.0", records("Legacy").single().version, plain)
 

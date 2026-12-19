@@ -146,6 +146,12 @@ object TestServer {
 
     // ---- marketplace fixtures ----
 
+    /**
+     * Minecraft versions that leave this server out, as the API decides: its line falls between a newer and an older
+     * listed line. A list only older than the server would count as "likely" and be picked.
+     */
+    val otherMinecraft = listOf("26.9", "1.8.8")
+
     fun version(
         plugin: String,
         number: String,

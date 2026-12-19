@@ -273,7 +273,7 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
                 version != null && v.versionNumber != version -> false
                 types.isNotEmpty() && types.none { it in accepted(server) } -> false.also { skip(v, "built for ${types.joinToString("/")}, not $server") }
                 !v.releaseChannel.equals("release", true) && channel != "beta" && version == null -> false.also { skip(v, v.releaseChannel ?: "prerelease", "--channel beta") }
-                mc != null && !v.mcVersions.isNullOrEmpty() && mc !in v.mcVersions!! && version == null -> false.also { skip(v, "not listed for Minecraft $mc", "--force") }
+                mc != null && !v.mcVersions.isNullOrEmpty() && mc !in v.mcVersions!! && !newerThanListed(mc, v.mcVersions!!) && version == null -> false.also { skip(v, "not listed for Minecraft $mc", "--force") }
                 else -> true
             }
         }.filter { (_, v) -> current == null || (running?.let { v.releasedAt.after(it.releasedAt) } ?: (v.versionNumber != current)) }
@@ -291,11 +291,23 @@ class FakePortalApi(private val plugins: () -> List<Plugin>) : AutoCloseable {
                 "sha256" to hash("SHA-256", jar), "sha512" to hash("SHA-512", jar)))
         val stable = v.releaseChannel.equals("release", true)
         val pick = mapOf("id" to "ver_${v.versionNumber}", "version" to v.versionNumber, "channel" to if (stable) "stable" else v.releaseChannel,
-            "publishedAt" to null, "mc" to if (mc != null && v.mcVersions.orEmpty().contains(mc)) "listed" else "unknown",
+            "publishedAt" to null, "mc" to when {
+                mc != null && v.mcVersions.orEmpty().contains(mc) -> "listed"
+                mc != null && newerThanListed(mc, v.mcVersions.orEmpty()) -> "likely"
+                else -> "unknown"
+            },
             "minecraftVersions" to v.mcVersions.orEmpty(), "servers" to v.serverTypes.map { it.name.lowercase() },
             "sources" to listOf(source), "download" to source)
         val update = current?.let { mapOf("sameMajor" to (it.substringBefore('.') == v.versionNumber.substringBefore('.')), "renumbered" to false) }
-        return Picked(pick, "newest ${pick["channel"]} build for $server", newerSkips, update)
+        val likely = if (pick["mc"] == "likely") ", lists Minecraft up to ${v.mcVersions!!.first()}, not $mc" else ""
+        return Picked(pick, "newest ${pick["channel"]} build for $server$likely", newerSkips, update)
+    }
+
+    /** Like the API, a server newer than every version a build lists still gets it, as "likely". */
+    private fun newerThanListed(mc: String, listed: List<String>): Boolean {
+        val parts = { version: String -> version.split('.').map { it.toIntOrNull() ?: 0 } }
+        val newer = { a: List<Int>, b: List<Int> -> (0 until maxOf(a.size, b.size)).map { a.getOrElse(it) { 0 } - b.getOrElse(it) { 0 } }.firstOrNull { it != 0 }?.let { it > 0 } ?: false }
+        return listed.isNotEmpty() && listed.all { newer(parts(mc), parts(it)) }
     }
 
     private fun hash(algorithm: String, bytes: ByteArray) = MessageDigest.getInstance(algorithm).digest(bytes).joinToString("") { "%02x".format(it) }

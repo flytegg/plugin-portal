@@ -132,7 +132,9 @@ class ChatGalleryCapture {
         plugin("pluginportal", "PluginPortal", ModrinthPlatformEntry("68813756d1528bfc8a6782f6", MarketplacePlatform.MODRINTH,
             "5qkQnnWO", "Flyte", "Manage plugins from in game.", "${api.url}/icons/pluginportal.png", 250_000, released,
             listOf(version(PortalApplication.runtime.description.version, "PluginPortal")), 1_250, released)),
-        simple("legacykits", "LegacyKits", "OldSchool", "Kits for 1.8 PvP servers.", 12_040, "3.2.0", minecraft = listOf("1.8.8")),
+        // Lists 1.8.8 and 26.9, so this server's line falls between them and the build is refused, as the API does.
+        simple("legacykits", "LegacyKits", "OldSchool", "Kits for 1.8 PvP servers.", 12_040, "3.2.0", minecraft = listOf("26.9", "1.8.8")),
+        simple("simplehomes", "SimpleHomes", "Homely", "Set and teleport to homes.", 64_300, "1.6.0", minecraft = listOf("1.20.6", "1.20.4")),
         // Its stable Modrinth builds are Folia-only and its newer one a beta; Hangar has a stable build for this server.
         plugin("portalgate", "PortalGate",
             modrinth("pgate", "PortalGate", "Gatekeeper", "Linked portals between worlds.", 54_200,
@@ -341,6 +343,7 @@ class ChatGalleryCapture {
         add("install-already", "Install a plugin that is already installed", "/pp install LuckPerms")
         add("install-wrong-platform", "Install refused: no build for this server type", "/pp install Velocitab")
         add("install-wrong-version", "Install refused: no build for this Minecraft version", "/pp install LegacyKits")
+        add("install-unlisted-line", "Install a build that never lists this Minecraft version", "/pp install SimpleHomes")
         add("install-anyway", "Install anyway: skip the Minecraft check", "/pp install legacykits --from modrinth --byId --ignoreMinecraftVersion")
         add("install-other-marketplace", "Install refused on Modrinth; Hangar has a build", "/pp install PortalGate --from modrinth")
         add("console-install-other-marketplace", "Console: install refused on Modrinth; Hangar has a build", "/pp install PortalGate --from modrinth", console = true)

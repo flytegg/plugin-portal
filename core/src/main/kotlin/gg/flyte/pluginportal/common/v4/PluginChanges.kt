@@ -7,6 +7,7 @@ import gg.flyte.pluginportal.common.managers.ServerTelemetryManager
 import gg.flyte.pluginportal.common.types.InstallChoice
 import gg.flyte.pluginportal.common.types.LocalPlugin
 import gg.flyte.pluginportal.common.types.enums.MarketplacePlatform
+import gg.flyte.pluginportal.common.util.currentMinecraftVersion
 
 /** What an install or update did. Local commands, the editor and network operations all show these. */
 sealed interface ChangeResult {
@@ -134,13 +135,25 @@ fun V4Resolve.offeredChoice(): InstallChoice? = when (offeredOverride()?.second)
 /** One line said after an install or update; a warning when the build may not load. */
 data class ChangeNote(val text: String, val warning: Boolean = false)
 
-/** After an install: the API's reason, then the Minecraft and prerelease warnings that apply. */
-fun changeNotes(name: String, pick: V4Pick, answer: V4Resolve, options: ChangeOptions): List<ChangeNote> = listOfNotNull(
+/** After an install: the API's reason, then the Minecraft and prerelease warnings that apply. [mc] is this server's version. */
+fun changeNotes(name: String, pick: V4Pick, answer: V4Resolve, options: ChangeOptions, mc: String? = currentMinecraftVersion()): List<ChangeNote> = listOfNotNull(
     ChangeNote("${pick.version}: ${answer.reason}."),
-    if (options.ignoreMinecraftVersion) ChangeNote("$name ${pick.version} was installed without the Minecraft version check. It may not load; check the console after a restart.", warning = true) else null,
+    if (options.ignoreMinecraftVersion) ChangeNote("$name ${pick.version} was installed without the Minecraft version check. It may not load; check the console after a restart.", warning = true)
+    else if (mc != null && pick.skipsLine(mc)) ChangeNote("$name ${pick.version} may not load on Minecraft $mc. Check the console after a restart.", warning = true)
+    else null,
     if (options.channel == null && options.version == null && pick.channel != "stable")
         ChangeNote("This plugin has no stable release for your server, so $name ${pick.version} is a ${pick.channel} build.") else null,
 )
+
+/**
+ * The API picks a build for a server newer than everything it lists, since authors' lists lag, but a build that never
+ * lists the server's line (EssentialsX 2.22.0 lists up to 26.1.2, the server runs 26.4) often fails (2026-12-19).
+ */
+internal fun V4Pick.skipsLine(mc: String): Boolean {
+    val lists = minecraftVersions.orEmpty()
+    val line = { version: String -> version.split('.').take(2).joinToString(".") }
+    return this.mc == "likely" && lists.isNotEmpty() && lists.none { line(it) == line(mc) }
+}
 
 /** The notes as one line of text, for the dashboard and proxies. */
 fun List<ChangeNote>.text(): String? = joinToString(" ") { it.text }.ifEmpty { null }

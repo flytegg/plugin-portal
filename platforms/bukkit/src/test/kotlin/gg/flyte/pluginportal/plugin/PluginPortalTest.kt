@@ -367,7 +367,7 @@ class PluginPortalTest {
     fun `--version offers the API's version list, those that fit first, loaded once in the background`() {
         gg.flyte.pluginportal.common.v4.V4Versions.clear()
         TestServer.catalog("Versioned",
-            TestServer.version("Versioned", "3.0", minecraft = listOf("1.8.8"), released = 5),
+            TestServer.version("Versioned", "3.0", minecraft = TestServer.otherMinecraft, released = 5),
             TestServer.version("Versioned", "2.2-beta", channel = "beta", released = 4),
             TestServer.version("Versioned", "2.1", released = 3),
             TestServer.version("Versioned", "2.0", released = 2),
